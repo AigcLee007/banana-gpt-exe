@@ -64,6 +64,8 @@ MODEL_ADMIN_TRUST_PROXY=true
 
 两个容器需要加入同一 Docker 网络，管理服务不对公网映射端口，数据挂载到持久卷。生产入口必须使用 HTTPS；管理员 cookie 为 HttpOnly / SameSite=Strict / Secure，修改请求另验证来源和 CSRF。`MODEL_ADMIN_ORIGIN` 必须是浏览器访问的站点来源，不是容器内部地址。
 
+网页容器的 Nginx resolver 使用 Docker 内置 DNS `127.0.0.11`。不要混入 `1.1.1.1`、`8.8.8.8` 等公网 DNS：Nginx 会轮询所有配置的解析服务器，公网 DNS 无法解析 `model-catalog`，从而随机返回 502，使客户端回退到旧目录。外部域名由 Docker DNS 转发解析。遇到目录不同步时，先检查公开目录响应及网页容器日志中的 `model-catalog could not be resolved`，确认接口稳定返回已发布配置。
+
 仅在管理服务完全处于受信任的内部网络时启用 `MODEL_ADMIN_TRUST_PROXY`。外层站点 Nginx 必须用客户端真实地址覆盖 `X-Real-IP`（例如 `proxy_set_header X-Real-IP $remote_addr;`），内部网页 Nginx 才会将它转为专用客户端 IP 头，供登录限流使用。不要让管理服务端口或内部网页容器端口直接暴露公网。默认不信任任何代理头，也不会直接信任 `X-Forwarded-For`。
 
 管理服务就绪后，在该容器中运行 `node server/modelCatalogAdmin.mjs setup` 取得生产一次性链接。用户界面不提供管理入口，已发布目录是唯一匿名公开数据。未部署管理服务时，普通应用仍按缓存／内置目录运行，管理入口提示服务不可用。

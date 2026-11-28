@@ -80,6 +80,17 @@ describe('Docker API proxy config', () => {
   const nginxConfig = readFileSync(new URL('../../deploy/nginx.conf', import.meta.url), 'utf-8')
   const migrateApiEnvScript = readFileSync(new URL('../../deploy/migrate-api-env.envsh', import.meta.url), 'utf-8')
 
+  it('keeps private catalog service discovery on Docker DNS instead of rotating through public DNS', () => {
+    // Nginx rotates between every configured resolver; public DNS cannot resolve model-catalog.
+    const resolvers = [...nginxConfig.matchAll(/\bresolver\s+([^;]+);/g)]
+      .flatMap(match => match[1].trim().split(/\s+/).filter(token => !token.includes('=')))
+    expect([...new Set(resolvers)]).toEqual(['127.0.0.11'])
+    expect(nginxConfig).toContain('location ^~ /model-admin-api/')
+    expect(nginxConfig).toContain('location = /image-model-catalog.json')
+    expect(nginxConfig).toContain('set $model_catalog_admin ${MODEL_CATALOG_ADMIN_URL};')
+    expect(nginxConfig).toContain('set $model_catalog_public ${MODEL_CATALOG_ADMIN_URL};')
+  })
+
   it('allows proxied billing quota requests as GET-only endpoints', () => {
     expect(nginxConfig).toMatch(/location \/api-proxy\/dashboard\/billing\//)
     expect(nginxConfig).toMatch(/location \/api-proxy\/v1\/dashboard\/billing\//)
