@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "lines": [
+    {
+      "model": "nano-banana-pro-official-t3",
+      "familyId": "nano-banana-pro",
+      "lineLabel": "官方 T3",
+      "lineShortLabel": "官方 T3",
+      "providerRoute": "banana-t3-images",
+      "sizes": {
+        "1K": { "requestModel": "nano-banana-pro-T3", "credits": 10 },
+        "2K": { "requestModel": "nano-banana-pro-T3", "credits": 10 },
+        "4K": { "requestModel": "nano-banana-pro-T3-4K", "credits": 12.5 }
+      }
+    },
+    {
+      "model": "nano-banana-pro-better",
+      "familyId": "nano-banana-pro",
+      "lineLabel": "官方优质",
+      "lineShortLabel": "官方优质",
+      "providerRoute": "banana-t3-images",
+      "sizes": {
+        "1K": { "requestModel": "nano-banana-pro-better", "credits": 7 },
+        "2K": { "requestModel": "nano-banana-pro-better", "credits": 7 },
+        "4K": { "requestModel": "nano-banana-pro-better-4K", "credits": 9 }
+      }
+    },
+    {
+      "model": "gemini-3-pro-image-preview",
+      "familyId": "nano-banana-pro",
+      "lineLabel": "特价线路",
+      "lineShortLabel": "特价",
+      "providerRoute": "gemini-native",
+      "sizes": {
+        "1K": { "requestModel": "gemini-3-pro-image-preview", "credits": 5 },
+        "2K": { "requestModel": "gemini-3-pro-image-preview", "credits": 5 },
+        "4K": { "requestModel": "gemini-3-pro-image-preview", "credits": 5 }
+      }
+    },
+    {
+      "model": "nano-banana-pro",
+      "familyId": "nano-banana-pro",
+      "lineLabel": "稳定线路",
+      "lineShortLabel": "稳定",
+      "providerRoute": "visionary-images",
+      "sizes": {
+        "1K": { "requestModel": "nano-banana-pro", "credits": 5 },
+        "2K": { "requestModel": "nano-banana-pro", "credits": 5 },
+        "4K": { "requestModel": "nano-banana-pro", "credits": 5 }
+      }
+    },
+    {
+      "model": "nano-banana-2.1-T3",
+      "familyId": "nano-banana-2.1",
+      "lineLabel": "官方 T3",
+      "lineShortLabel": "官方 T3",
+      "providerRoute": "banana-t3-images",
+      "sizes": {
+        "1K": { "requestModel": "nano-banana-2.1-T3", "credits": 6 },
+        "2K": { "requestModel": "nano-banana-2.1-T3", "credits": 6 },
+        "4K": { "requestModel": "nano-banana-2.1-T3-4K", "credits": 8 }
+      }
+    },
+    {
+      "model": "nano-banana-2.1-better",
+      "familyId": "nano-banana-2.1",
+      "lineLabel": "官方优质",
+      "lineShortLabel": "官方优质",
+      "providerRoute": "banana-t3-images",
+      "sizes": {
+        "1K": { "requestModel": "nano-banana-2.1-better", "credits": 5 },
+        "2K": { "requestModel": "nano-banana-2.1-better", "credits": 5 },
+        "4K": { "requestModel": "nano-banana-2.1-better-4K", "credits": 6 }
+      }
+    },
+    {
+      "model": "nano-banana-2.1-L",
+      "familyId": "nano-banana-2.1",
+      "lineLabel": "特价线路",
+      "lineShortLabel": "特价",
+      "providerRoute": "gemini-native",
+      "sizes": {
+        "1K": { "requestModel": "gemini-nano-banana-2.1", "credits": 3.7 },
+        "2K": { "requestModel": "gemini-nano-banana-2.1", "credits": 3.7 },
+        "4K": { "requestModel": "gemini-nano-banana-2.1", "credits": 3.7 }
+      }
+    },
+    {
+      "model": "nano-banana-2.1-V",
+      "familyId": "nano-banana-2.1",
+      "lineLabel": "稳定线路",
+      "lineShortLabel": "稳定",
+      "providerRoute": "visionary-images",
+      "sizes": {
+        "1K": { "requestModel": "nano-banana-2.1", "credits": 3.7 },
+        "2K": { "requestModel": "nano-banana-2.1", "credits": 3.7 },
+        "4K": { "requestModel": "nano-banana-2.1", "credits": 3.7 }
+      }
+    }
+  ]
+}

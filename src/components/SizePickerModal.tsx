@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { calculateImageSize, normalizeImageSize, parseRatio, SIZE_TIERS, type SizeTier } from '../lib/size'
+import { calculateImageSize, normalize4KImageSize, normalizeImageSize, parseRatio, SIZE_TIERS, type SizeTier } from '../lib/size'
 import { usePreventBackgroundScroll } from '../hooks/usePreventBackgroundScroll'
 import ViewportTooltip from './ViewportTooltip'
 
@@ -70,6 +70,7 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
   }
 
   const availableTiers = supportedTiers.length ? supportedTiers : SIZE_TIERS
+  const only4K = availableTiers.length === 1 && availableTiers[0] === '4K'
   const maxTier = availableTiers.includes('4K') ? '4K' : availableTiers.includes('2K') ? '2K' : '1K'
   const currentPreset = findPresetForSize(currentSize, availableTiers)
   const currentParsedSize = parseSize(currentSize)
@@ -116,13 +117,14 @@ export default function SizePickerModal({ currentSize, onSelect, onClose, allowA
       const w = parseInt(customW, 10)
       const h = parseInt(customH, 10)
       if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
-        return normalizeImageSize(`${w}x${h}`, { maxTier })
+        const size = `${w}x${h}`
+        return only4K ? normalize4KImageSize(size) : normalizeImageSize(size, { maxTier })
       }
       return ''
     }
     
     return ''
-  }, [mode, tier, activeRatio, customW, customH, maxTier])
+  }, [mode, tier, activeRatio, customW, customH, maxTier, only4K])
 
   const isClamped = useMemo(() => {
     if (!previewSize || previewSize === 'auto') return false

@@ -5,6 +5,7 @@ import { formatImageRatio } from '../lib/size'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
 import { DEFAULT_IMAGES_MODEL, DEFAULT_FAL_MODEL } from '../lib/apiProfiles'
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
+import { getMidjourneyTaskParams, getMidjourneyVersionLabel } from '../lib/midjourneyVersions'
 import { getGalleryTaskState } from '../lib/galleryPresentation'
 import { CodeIcon, TransparentBgIcon } from './icons'
 import ViewportTooltip from './ViewportTooltip'
@@ -313,6 +314,7 @@ export default function TaskCard({
     : 'bg-gray-200 dark:bg-gray-700'
 
   const qualityDisplay = getParamDisplay(task, 'quality')
+  const midjourneyVersionLabel = (task.apiProvider ?? 'openai') === 'openai' ? getMidjourneyVersionLabel(getMidjourneyTaskParams(task), task.apiModel) : undefined
   const showQuality = task.params.quality !== 'auto' || qualityDisplay.isMismatch
 
   const sizeDisplay = getParamDisplay(task, 'size')
@@ -607,6 +609,7 @@ export default function TaskCard({
                 </span>
               )}
               {/* Mask */}
+              {midjourneyVersionLabel && <span className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/[0.04] text-xs text-gray-600 dark:text-gray-300">{midjourneyVersionLabel}</span>}
               {task.maskImageId && (
                 <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs flex-shrink-0">
                   <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { getBananaModelById, getBananaModelCreditLabel, normalizeBananaModelId } from '../lib/bananaModels'
+import { isSeedream55FamilyModel } from '../lib/seedream55'
 import {
-  IMAGE_MODEL_FAMILIES, getImageModelFamily, getImageModelSelectionLabel, getPreferredImageModel,
+  getImageModelFamilies, getImageModelFamily, getImageModelSelectionLabel, getPreferredImageModel,
   parseImageModelLineMemory, positionImageModelPicker, rememberImageModelLine,
   type ImageModelLineMemory,
 } from '../lib/imageModelSelection'
 import type { SizeTier } from '../lib/size'
 import { ChevronDownIcon } from './icons'
 import { isMidjourneyModel } from '../lib/midjourneyModels'
+import { imageLineCatalog, imageLineCatalogIsCached } from '../lib/imageLineCatalog'
+import { imageModelCatalogIsCached, type CatalogScope } from '../lib/imageModelCatalog'
 
 interface PickerContentProps {
+  scope?: CatalogScope
   value: string
   familyId: string
   rememberedModel?: string
@@ -20,8 +24,9 @@ interface PickerContentProps {
 }
 
 export function ImageModelPickerContent({
-  value, familyId, rememberedModel, imageSize, onFamilyChange, onChange,
+  value, familyId, rememberedModel, imageSize, onFamilyChange, onChange, scope = 'gallery',
 }: PickerContentProps) {
+  const IMAGE_MODEL_FAMILIES = getImageModelFamilies(scope)
   const family = IMAGE_MODEL_FAMILIES.find(item => item.id === familyId) ?? IMAGE_MODEL_FAMILIES[0]
   const selectedFamily = getImageModelFamily(value)
 
@@ -62,7 +67,7 @@ export function ImageModelPickerContent({
         </div>
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3 text-[10px] font-medium text-[color:var(--app-text-subtle)]">
-            <span>选择线路</span><span className="whitespace-nowrap">{family.id === 'midjourney-v82' ? '价格 / 组' : '积分 / 张'}</span>
+            <span>{family.id === 'midjourney-v82' ? '全系列入口' : '选择线路'}</span><span className="whitespace-nowrap">{family.id === 'midjourney-v82' ? '价格 / 图 · 组' : family.id === 'seedream-v5.5' ? '出图 + 参考图费用' : '积分 / 张'}</span>
           </div>
           <div role="radiogroup" aria-label={family.label + ' 线路'} onKeyDown={navigateColumn} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
             <div className="mb-2 px-1 text-xs font-semibold leading-5 text-[color:var(--app-text)]">{family.label}</div>
@@ -98,7 +103,9 @@ export function ImageModelPickerContent({
         </div>
       </div>
       <div className="shrink-0 border-t border-[color:var(--app-border)] px-3 py-2.5 text-[10px] text-[color:var(--app-text-subtle)]">
-        {family.id === 'midjourney-v82' ? '一组一次生成，通常 4 张 · 按组计费，全部图片均保留' : '选择线路后生效 · 价格随图片尺寸更新'}
+        {family.id === 'midjourney-v82' ? '一组为一次任务，通常 4 张 · 在参数区选择版本 · 3 💎/图，12 💎/组，实际扣费以本站规则为准' : family.id === 'seedream-v5.5' ? '各线路能力与价格分别配置 · 实际扣费以本站结算为准' : '选择线路后生效 · 价格随图片尺寸更新'}
+        {imageLineCatalogIsCached && imageLineCatalog.lines.some(line => line.familyId === family.id) && ' · 当前显示上次同步的价格'}
+        {imageModelCatalogIsCached && ' · 模型列表为上次同步配置'}
       </div>
     </>
   )
@@ -113,6 +120,8 @@ interface ImageModelPickerProps {
 }
 
 export default function ImageModelPicker({ value, imageSize, onChange, className = '', memoryScope = 'gallery' }: ImageModelPickerProps) {
+  const scope: CatalogScope = memoryScope === 'agent' ? 'agent' : 'gallery'
+  const IMAGE_MODEL_FAMILIES = getImageModelFamilies(scope)
   const id = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -130,15 +139,15 @@ export default function ImageModelPicker({ value, imageSize, onChange, className
   const activeLine = activeFamily?.lines.find(line => line.model === normalizedValue)
   const family = IMAGE_MODEL_FAMILIES.find(item => item.id === familyId) ?? IMAGE_MODEL_FAMILIES[0]
   const label = getImageModelSelectionLabel(value)
-  const title = label + ' · ' + getBananaModelCreditLabel(value, imageSize) + (isMidjourneyModel(value) ? '' : ' / 张')
+  const title = label + ' · ' + getBananaModelCreditLabel(value, imageSize) + (isMidjourneyModel(value) || isSeedream55FamilyModel(value) ? '' : ' / 张')
 
   useEffect(() => {
     let stored: ImageModelLineMemory = memoryRef.current
     try { stored = parseImageModelLineMemory(localStorage.getItem(storageKey)) } catch { /* Private storage may be unavailable. */ }
-    const next = rememberImageModelLine({ ...memoryRef.current, ...stored }, value)
+    const next = rememberImageModelLine({ ...memoryRef.current, ...stored }, value, scope)
     setMemory(next)
     try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* Selection also works without persistence. */ }
-  }, [storageKey, value])
+  }, [storageKey, value, scope])
 
   const close = useCallback((restoreFocus = false) => {
     setIsOpen(false)
@@ -240,7 +249,7 @@ export default function ImageModelPicker({ value, imageSize, onChange, className
           className="fixed z-[160] flex flex-col overflow-hidden rounded-2xl border border-[color:var(--app-border)] text-[color:var(--app-text)] shadow-[0_12px_48px_rgb(0,0,0,0.16)]"
           style={{ left: position.left, top: position.top, width: position.width, height: position.height, backgroundColor: 'var(--app-bg)' }}>
           <ImageModelPickerContent value={value} familyId={familyId} rememberedModel={memory[family.id]} imageSize={imageSize}
-            onFamilyChange={setFamilyId} onChange={selectLine} />
+            scope={scope} onFamilyChange={setFamilyId} onChange={selectLine} />
         </div>, document.body,
       )}
     </>

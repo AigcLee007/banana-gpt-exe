@@ -161,6 +161,13 @@ const TIER_PIXEL_BUDGET: Record<SizeTier, number> = {
   '4K': MAX_PIXELS,  // 8_294_400
 }
 
+export function normalize4KImageSize(size: string): string {
+  const normalized = normalizeImageSize(size)
+  const match = normalized.match(SIZE_PATTERN)
+  if (match && Number(match[1]) * Number(match[2]) > TIER_PIXEL_BUDGET['2K']) return normalized
+  return calculateImageSize('4K', normalized) ?? '2880x2880'
+}
+
 const MAX_RATIO_ERROR = 0.01
 
 export function calculateImageSize(tier: SizeTier, ratio: string) {

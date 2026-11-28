@@ -1,10 +1,12 @@
 import { DEFAULT_PARAMS, type ApiProfile, type AppSettings, type TaskParams } from '../types'
 import { getImageGenerationModel, isVectorOrAnimatedFormat, supportsGptImage26Params } from './imageModels'
 import { getActiveApiProfile } from './apiProfiles'
-import { getBananaMaxSizeTier, getBananaQualityOptions, usesGeminiImageParams } from './bananaModels'
+import { getBananaMaxSizeTier, getBananaQualityOptions, is4KOnlyImageModel, usesGeminiImageParams } from './bananaModels'
 import { getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize } from './geminiImageSizing'
-import { normalizeImageSize } from './size'
-import { getMidjourneyRatios, isMidjourneyModel, MIDJOURNEY_QUALITIES } from './midjourneyModels'
+import { normalize4KImageSize, normalizeImageSize } from './size'
+import { getMidjourneyRatios, isMidjourneyModel } from './midjourneyModels'
+import { resolveMidjourneyVersion } from './midjourneyVersions'
+import { getSeedream55LineSizeSelection, getSeedream55Size, isSeedream55FamilyModel, isSeedream55VisionaryModel, normalizeSeedream55Size, SEEDREAM_55_SIZES } from './seedream55'
 
 export const DEFAULT_FAL_IMAGE_SIZE = '1360x1024'
 export const MAX_FAL_OUTPUT_IMAGES = 4
@@ -21,13 +23,36 @@ export function normalizeParamsForSettings(
 ): TaskParams {
   const activeProfile = getActiveApiProfile(settings)
   const imageModel = getImageGenerationModel(activeProfile)
-  if (isMidjourneyModel(imageModel)) {
+  if (activeProfile.provider === 'openai' && isSeedream55FamilyModel(imageModel)) {
+    const visionary = isSeedream55VisionaryModel(imageModel)
+    const selection = getSeedream55LineSizeSelection(imageModel, params)
+    return {
+      ...DEFAULT_PARAMS,
+      n: Math.min(MAX_OPENAI_OUTPUT_IMAGES, Math.max(1, Math.trunc(params.n || 1))),
+      size: visionary ? selection.ratio : params.seedreamResolution
+        ? getSeedream55Size(params.seedreamResolution, SEEDREAM_55_SIZES.some(size => size === params.size) ? 'auto' : selection.ratio)
+        : normalizeSeedream55Size(params.size),
+      seedreamResolution: visionary ? selection.resolution as '1K' | '2K' : undefined,
+      midjourneyVersion: undefined,
+      midjourneyNijiVersion: undefined,
+      midjourneyQuality: undefined,
+      midjourneyHd: undefined,
+      geminiAspectRatio: undefined,
+      geminiImageSize: undefined,
+      geminiOutputPixels: undefined,
+    }
+  }
+  if (activeProfile.provider === 'openai' && isMidjourneyModel(imageModel)) {
+    const version = resolveMidjourneyVersion(params)
     return {
       ...DEFAULT_PARAMS,
       n: Math.min(MAX_OPENAI_OUTPUT_IMAGES, Math.max(1, Math.trunc(params.n || 1))),
       size: getMidjourneyRatios(imageModel).includes(params.size) ? params.size : '1:1',
-      midjourneyQuality: MIDJOURNEY_QUALITIES.includes(params.midjourneyQuality!) ? params.midjourneyQuality : '1',
-      midjourneyHd: params.midjourneyHd === true,
+      midjourneyVersion: version.version,
+      seedreamResolution: undefined,
+      midjourneyNijiVersion: version.niji_version,
+      midjourneyQuality: undefined,
+      midjourneyHd: undefined,
       geminiAspectRatio: undefined,
       geminiImageSize: undefined,
       geminiOutputPixels: undefined,
@@ -35,13 +60,17 @@ export function normalizeParamsForSettings(
   }
   const maxSizeTier = getBananaMaxSizeTier(imageModel)
   const outputImageLimit = getOutputImageLimitForSettings(settings)
+  const size = ((params.seedreamResolution !== undefined || params.midjourneyQuality !== undefined || params.midjourneyVersion !== undefined || params.midjourneyNijiVersion !== undefined) && params.size.includes(':')) || SEEDREAM_55_SIZES.some(size => size === params.size) ? DEFAULT_PARAMS.size : params.size
   const nextParams: TaskParams = {
     ...params,
+    seedreamResolution: undefined,
     midjourneyQuality: undefined,
     midjourneyHd: undefined,
-    size: normalizeImageSize(params.midjourneyQuality !== undefined && params.size.includes(':') ? DEFAULT_PARAMS.size : params.size, {
-      maxTier: maxSizeTier,
-    }) || DEFAULT_PARAMS.size,
+    midjourneyVersion: undefined,
+    midjourneyNijiVersion: undefined,
+    size: is4KOnlyImageModel(imageModel)
+      ? normalize4KImageSize(size)
+      : normalizeImageSize(size, { maxTier: maxSizeTier }) || DEFAULT_PARAMS.size,
     n: Math.min(outputImageLimit, Math.max(1, params.n || DEFAULT_PARAMS.n)),
     output_format: ['png', 'jpeg', 'webp', 'gif', 'svg'].includes(params.output_format) ? params.output_format : DEFAULT_PARAMS.output_format,
   }

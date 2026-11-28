@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "nano-banana-pro",
+      "label": "Nano Banana Pro",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "nano-banana-pro-official-t3",
+          "label": "官方 T3",
+          "shortLabel": "官方 T3",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "nano-banana-pro-better",
+          "label": "官方优质",
+          "shortLabel": "官方优质",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gemini-3-pro-image-preview",
+          "label": "特价线路",
+          "shortLabel": "特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "nano-banana-pro",
+          "label": "稳定线路",
+          "shortLabel": "稳定",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "nano-banana-2.1",
+      "label": "Nano Banana 2.1",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "nano-banana-2.1-T3",
+          "label": "官方 T3",
+          "shortLabel": "官方 T3",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "nano-banana-2.1-better",
+          "label": "官方优质",
+          "shortLabel": "官方优质",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "nano-banana-2.1-L",
+          "label": "特价线路",
+          "shortLabel": "特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "nano-banana-2.1-V",
+          "label": "稳定线路",
+          "shortLabel": "稳定",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpt-image-2.6-sunburst",
+      "label": "GPT-Image-2.6 Sunburst",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "gpt-image-2.6-sunburst-official",
+          "label": "官转线路",
+          "shortLabel": "官转",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.6-sunburst-better",
+          "label": "稳定优质",
+          "shortLabel": "稳定优质",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.6-sunburst-better-4K",
+          "label": "4K专线",
+          "shortLabel": "4K专线",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.6-sunburst",
+          "label": "特价线路",
+          "shortLabel": "特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.6-sunburst-1k",
+          "label": "1K动图线路",
+          "shortLabel": "1K动图",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "label": "GPT-Image-2.5 Sunburst",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "gpt-image-2.5-sunburst-official",
+          "label": "官转线路",
+          "shortLabel": "官转",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.5-sunburst-better",
+          "label": "稳定优质",
+          "shortLabel": "稳定优质",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.5-sunburst-better-4K",
+          "label": "4K专线",
+          "shortLabel": "4K专线",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2.5-sunburst",
+          "label": "特价线路",
+          "shortLabel": "特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "gpt-image-2",
+      "label": "GPT-Image-2",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "gpt-image-2-official",
+          "label": "官转线路",
+          "shortLabel": "官转",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2-better",
+          "label": "稳定优质",
+          "shortLabel": "稳定优质",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2-better-4K",
+          "label": "4K专线",
+          "shortLabel": "4K专线",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "gpt-image-2",
+          "label": "特价线路",
+          "shortLabel": "特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "seedream-v5.5",
+      "label": "Seedream 5.5",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "seedream-v5.5",
+          "label": "官转线路",
+          "shortLabel": "官转",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        },
+        {
+          "model": "seedream-5.5",
+          "label": "特价线路",
+          "shortLabel": "特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "midjourney-v82",
+      "label": "Midjourney 全系列",
+      "visibleIn": {
+        "gallery": true,
+        "agent": true
+      },
+      "lines": [
+        {
+          "model": "Midjourney-全系列",
+          "label": "全系列",
+          "shortLabel": "全系列",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -7,9 +7,13 @@ import { request } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { normalizeDevProxyConfig } from './src/lib/devProxy'
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import { createModelCatalogAdmin } from './server/modelCatalogAdmin.mjs'
 const { handleMidjourneyProxy } = createRequire(import.meta.url)('./electron/midjourney-proxy.cjs')
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
+const imageLineCatalogPath = new URL('./src/lib/imageLineCatalog.json', import.meta.url)
+const imageModelCatalogPath = new URL('./src/lib/imageModelCatalog.json', import.meta.url)
 const buildTime = new Date().toISOString()
 const buildId = buildTime
 const gitCommit = (() => {
@@ -161,6 +165,43 @@ export default defineConfig(({ command }) => {
     plugins: [
       react(),
       {
+        name: 'image-model-catalog-admin',
+        async configureServer(server) {
+          const origin = process.env.MODEL_ADMIN_ORIGIN || `http://127.0.0.1:${server.config.server.port ?? 5173}`
+          const admin = await createModelCatalogAdmin({ dataDir: process.env.MODEL_CATALOG_DATA_DIR || resolve('.local/model-catalog-admin'), origin })
+          server.httpServer?.once('close', () => { void admin.close() })
+          server.middlewares.use((req, res, next) => {
+            if (req.url?.split('?')[0] === '/model-admin/') { res.writeHead(302, { Location: '/model-admin' }); res.end(); return }
+            void admin.handle(req, res).then(handled => { if (!handled) next() }).catch(() => { res.statusCode = 503; res.end('{"error":"模型管理服务暂不可用"}') })
+          })
+        },
+        async configurePreviewServer(server) {
+          const origin = process.env.MODEL_ADMIN_ORIGIN || `http://127.0.0.1:${server.config.preview.port ?? 4173}`
+          const admin = await createModelCatalogAdmin({ dataDir: process.env.MODEL_CATALOG_DATA_DIR || resolve('.local/model-catalog-admin'), origin })
+          server.httpServer.once('close', () => { void admin.close() })
+          server.middlewares.use((req, res, next) => {
+            if (req.url?.split('?')[0] === '/model-admin/') { res.writeHead(302, { Location: '/model-admin' }); res.end(); return }
+            void admin.handle(req, res).then(handled => { if (!handled) next() }).catch(() => { res.statusCode = 503; res.end('{"error":"模型管理服务暂不可用"}') })
+          })
+        },
+        generateBundle() {
+          this.emitFile({ type: 'asset', fileName: 'image-model-catalog.json', source: readFileSync(imageModelCatalogPath) })
+        },
+      },
+      {
+        name: 'image-line-catalog',
+        configureServer(server) {
+          server.middlewares.use('/image-line-catalog.json', (_req, res) => {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8')
+            res.setHeader('Cache-Control', 'no-store')
+            res.end(readFileSync(imageLineCatalogPath))
+          })
+        },
+        generateBundle() {
+          this.emitFile({ type: 'asset', fileName: 'image-line-catalog.json', source: readFileSync(imageLineCatalogPath) })
+        },
+      },
+      {
         name: 'uguu-upload',
         configureServer(server) { server.middlewares.use(uguuUploadMiddleware) },
         configurePreviewServer(server) { server.middlewares.use(uguuUploadMiddleware) },
@@ -237,7 +278,7 @@ export default defineConfig(({ command }) => {
     ],
     base: './',
     test: {
-      include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)'],
+      include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'server/**/*.test.ts'],
       exclude: [...configDefaults.exclude, '**/.worktrees/**'],
       maxWorkers: 4,
     },

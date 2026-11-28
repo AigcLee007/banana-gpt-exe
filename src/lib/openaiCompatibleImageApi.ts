@@ -1,8 +1,10 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
-import { getBananaModelRoute, getBananaT3RequestModelForSize, isBananaT3ImagesModel, isGeminiNativeModel, normalizeBananaModelId } from './bananaModels'
+import { getBananaModelRoute, getBananaRequestModel, isBananaT3ImagesModel, isGeminiNativeModel, isVisionaryImagesModel, normalizeBananaModelId } from './bananaModels'
+import { getImageReferenceLimit } from './midjourneyModels'
 import { buildApiUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { desktopApiFetch } from './desktopApiFetch'
+import { buildSeedream55Request, buildSeedream55VisionaryRequest, isSeedream55FamilyModel, isSeedream55VisionaryModel, Seedream55VisionaryTimeoutError } from './seedream55'
 import { getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize } from './geminiImageSizing'
 import { isVectorOrAnimatedFormat } from './imageModels'
 import {
@@ -211,14 +213,15 @@ async function callGeminiNativeGenerateContent(opts: CallApiOptions, profile: Ap
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), profile.timeout * 1000)
-  const endpointUrl = `${getGeminiApiBaseUrl(profile, proxyConfig, useApiProxy)}/v1beta/models/${encodeURIComponent(profile.model)}:generateContent`
-  const urlWithKey = appendQuery(endpointUrl, { key: profile.apiKey.trim() })
   const requestSpec = resolveGeminiRequestSpec(opts.params)
+  const requestModel = getBananaRequestModel(profile.model, requestSpec.imageSize)
+  const endpointUrl = `${getGeminiApiBaseUrl(profile, proxyConfig, useApiProxy)}/v1beta/models/${encodeURIComponent(requestModel)}:generateContent`
+  const urlWithKey = appendQuery(endpointUrl, { key: profile.apiKey.trim() })
 
   try {
     if (import.meta.env.DEV) {
       console.debug('[gemini payload]', {
-        model: profile.model,
+        model: requestModel,
         'imageConfig.aspectRatio': requestSpec.aspectRatio,
         'imageConfig.imageSize': requestSpec.imageSize,
         expectedPixels: requestSpec.outputPixels,
@@ -273,10 +276,9 @@ async function normalizeBananaT3InputImages(inputImages: string[], signal: Abort
   }))
 }
 
-function buildBananaT3ImagesPayload(opts: CallApiOptions, inputImages = opts.inputImageDataUrls): Record<string, unknown> {
-  const requestSpec = resolveGeminiRequestSpec(opts.params)
+function buildBananaT3ImagesPayload(opts: CallApiOptions, requestModel: string, requestSpec: ReturnType<typeof resolveGeminiRequestSpec>, inputImages: string[]): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    model: getBananaT3RequestModelForSize(requestSpec.imageSize),
+    model: requestModel,
     prompt: opts.prompt,
     aspect_ratio: requestSpec.aspectRatio,
     aspectRatio: requestSpec.aspectRatio,
@@ -332,18 +334,44 @@ async function callGeminiNativeGenerateContentConcurrent(opts: CallApiOptions, p
   return { images, actualParams, actualParamsList, revisedPrompts, ...(rawImageUrls.length ? { rawImageUrls } : {}) }
 }
 
-async function callBananaT3ImagesGenerateContent(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
+function buildVisionaryImagesPayload(opts: CallApiOptions, profile: ApiProfile, requestModel: string, requestSpec: ReturnType<typeof resolveGeminiRequestSpec>) {
+  if (!opts.prompt.trim() || opts.prompt.length > 32768) throw new Error('稳定线路的提示词须为 1–32768 个字符')
+  if (opts.maskDataUrl) throw new Error('稳定线路的图片编辑使用参考图，请移除遮罩')
+  const images = opts.inputImageDataUrls
+  const limit = getImageReferenceLimit(profile.model)
+  if (images.length > limit) throw new Error(`稳定线路最多支持 ${limit} 张参考图`)
+  for (const image of images) {
+    if (isDataUrl(image)) {
+      if (!/^data:image\/[^;,]+;base64,/i.test(image)) throw new Error('稳定线路的参考图须为图片 Base64 或 HTTPS 地址')
+      if (getDataUrlDecodedByteSize(image) > 20 * 1024 * 1024) throw new Error('稳定线路的单张参考图不能超过 20 MiB')
+    } else if (!/^https:\/\//i.test(image)) {
+      throw new Error('稳定线路的参考图须为图片 Base64 或 HTTPS 地址')
+    }
+  }
+  return {
+    model: requestModel,
+    prompt: opts.prompt,
+    size: requestSpec.aspectRatio,
+    resolution: requestSpec.imageSize,
+    ...(images.length ? { images } : {}),
+  }
+}
+
+async function callBananaImages(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
+  const requestSpec = resolveGeminiRequestSpec(opts.params)
+  const requestModel = getBananaRequestModel(profile.model, requestSpec.imageSize)
+  const visionary = isVisionaryImagesModel(profile.model)
+  const visionaryPayload = visionary ? buildVisionaryImagesPayload(opts, profile, requestModel, requestSpec) : null
+  const path = visionaryPayload?.images?.length ? 'images/edits' : 'images/generations'
+  const requestUrl = buildApiUrl(profile.baseUrl, path, proxyConfig, useApiProxy)
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), profile.timeout * 1000)
-  const requestUrl = buildApiUrl(profile.baseUrl, 'images/generations', proxyConfig, useApiProxy)
-  const requestSpec = resolveGeminiRequestSpec(opts.params)
-  const requestModel = getBananaT3RequestModelForSize(requestSpec.imageSize)
 
   try {
     if (import.meta.env.DEV) {
-      console.debug('[banana t3 payload]', {
+      console.debug('[banana images payload]', {
         model: requestModel,
         aspect_ratio: requestSpec.aspectRatio,
         size: requestSpec.outputPixels,
@@ -353,7 +381,7 @@ async function callBananaT3ImagesGenerateContent(opts: CallApiOptions, profile: 
         hasInputImages: opts.inputImageDataUrls.length > 0,
       })
     }
-    const inputImageDataUrls = await normalizeBananaT3InputImages(opts.inputImageDataUrls, controller.signal)
+    const inputImageDataUrls = visionary ? opts.inputImageDataUrls : await normalizeBananaT3InputImages(opts.inputImageDataUrls, controller.signal)
     assertImageInputPayloadSize(
       inputImageDataUrls.reduce((sum, dataUrl) => sum + getDataUrlEncodedByteSize(dataUrl), 0) +
         (opts.maskDataUrl ? getDataUrlEncodedByteSize(opts.maskDataUrl) : 0),
@@ -366,15 +394,16 @@ async function callBananaT3ImagesGenerateContent(opts: CallApiOptions, profile: 
         'Content-Type': 'application/json',
       },
       cache: 'no-store',
-      body: JSON.stringify(buildBananaT3ImagesPayload(opts, inputImageDataUrls)),
+      body: JSON.stringify(visionaryPayload ?? buildBananaT3ImagesPayload(opts, requestModel, requestSpec, inputImageDataUrls)),
       signal: controller.signal,
     }, profile.baseUrl)
 
     if (!response.ok) {
+      if (visionary && [408, 504, 524].includes(response.status)) throw new Error('稳定线路等待结果超时，请先在 New API 查询原任务，避免重复生成和扣费')
       throw new Error(await getApiErrorMessage(response))
     }
 
-    const result = await parseImagesApiResponse(await response.json() as ImageApiResponse, MIME_MAP[opts.params.output_format], controller.signal)
+    const result = await parseImagesApiResponse(await response.json() as ImageApiResponse, MIME_MAP[opts.params.output_format], controller.signal, visionary)
     const images = result.images
     const rawImageUrls = result.rawImageUrls
     const actualParams = mergeActualParams(result.actualParams, {
@@ -389,12 +418,15 @@ async function callBananaT3ImagesGenerateContent(opts: CallApiOptions, profile: 
       actualParams,
       actualParamsList: images.map(() => actualParams),
     }
+  } catch (error) {
+    if (visionary && controller.signal.aborted) throw new Error('稳定线路等待结果超时，请先在 New API 查询原任务，避免重复生成和扣费')
+    throw error
   } finally {
     clearTimeout(timeoutId)
   }
 }
 
-async function callBananaT3ImagesGenerateContentConcurrent(opts: CallApiOptions, profile: ApiProfile, n: number): Promise<CallApiResult> {
+async function callBananaImagesConcurrent(opts: CallApiOptions, profile: ApiProfile, n: number): Promise<CallApiResult> {
   const singleOpts = {
     ...opts,
     params: {
@@ -403,7 +435,7 @@ async function callBananaT3ImagesGenerateContentConcurrent(opts: CallApiOptions,
     },
   }
   const results = await Promise.allSettled(
-    Array.from({ length: n }).map(() => callBananaT3ImagesGenerateContent(singleOpts, profile)),
+    Array.from({ length: n }).map(() => callBananaImages(singleOpts, profile)),
   )
   const successfulResults = results
     .filter((result): result is PromiseFulfilledResult<CallApiResult> => result.status === 'fulfilled')
@@ -561,7 +593,7 @@ function createResponsesImageTool(
     output_format: params.output_format,
     moderation: params.moderation,
   }
-  if (profile.imageGenerationModel?.trim()) tool.model = profile.imageGenerationModel.trim()
+  if (profile.imageGenerationModel?.trim()) tool.model = normalizeBananaModelId(profile.imageGenerationModel)
   applyGptImage26Params(tool, params, profile)
 
   if (includePartialImages) {
@@ -724,7 +756,7 @@ function formatResponsesImagePayloadShape(payload: ResponsesApiResponse): string
   return `Responses payload shape: outputCount=${shape.outputCount ?? 'unknown'}; outputs=${outputItems}`
 }
 
-async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, signal?: AbortSignal): Promise<CallApiResult> {
+async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, signal?: AbortSignal, keepRemoteUrls = false): Promise<CallApiResult> {
   const data = payload.data
   if (!Array.isArray(data) || !data.length) {
     const err = new Error('接口没有返回图片数据，请查看原始响应内容确认服务商实际返回的数据结构。如果使用的是中转或兼容接口，建议创建并使用「自定义服务商」配置。')
@@ -745,7 +777,7 @@ async function parseImagesApiResponse(payload: ImageApiResponse, mime: string, s
       }
 
       if (isHttpUrl(item.url) || isDataUrl(item.url)) {
-        images.push(await fetchImageUrlAsDataUrl(item.url, mime, signal))
+        images.push(keepRemoteUrls && isHttpUrl(item.url) ? item.url : await fetchImageUrlAsDataUrl(item.url, mime, signal))
         revisedPrompts.push(typeof item.revised_prompt === 'string' ? item.revised_prompt : undefined)
       }
     }
@@ -910,7 +942,7 @@ async function parseResponsesApiStreamResponse(
 }
 
 export async function callOpenAICompatibleImageApi(opts: CallApiOptions, profile: ApiProfile, customProvider?: CustomProviderDefinition | null): Promise<CallApiResult> {
-  const resolvedModel = normalizeBananaModelId(profile.model)
+  const resolvedModel = customProvider ? profile.model : normalizeBananaModelId(profile.model)
   const resolvedProfile = { ...profile, model: resolvedModel, ...(isVectorOrAnimatedFormat(opts.params.output_format) ? { streamImages: false } : {}) }
 
   if (customProvider) {
@@ -931,12 +963,14 @@ export async function callOpenAICompatibleImageApi(opts: CallApiOptions, profile
       : callGeminiNativeGenerateContent(opts, resolvedProfile)
   }
 
-  if (resolvedProfile.apiMode !== 'responses' && isBananaT3ImagesModel(resolvedProfile.model)) {
+  if (resolvedProfile.apiMode !== 'responses' && (isBananaT3ImagesModel(resolvedProfile.model) || isVisionaryImagesModel(resolvedProfile.model))) {
     const n = opts.params.n > 0 ? opts.params.n : 1
     return n > 1
-      ? callBananaT3ImagesGenerateContentConcurrent(opts, resolvedProfile, n)
-      : callBananaT3ImagesGenerateContent(opts, resolvedProfile)
+      ? callBananaImagesConcurrent(opts, resolvedProfile, n)
+      : callBananaImages(opts, resolvedProfile)
   }
+
+  if (isSeedream55FamilyModel(resolvedProfile.model)) return callImagesApi(opts, resolvedProfile)
 
   return resolvedProfile.apiMode === 'responses'
     ? callResponsesImageApi(opts, resolvedProfile)
@@ -996,7 +1030,40 @@ async function callImagesApiConcurrent(opts: CallApiOptions, profile: ApiProfile
   return { images, actualParams, actualParamsList, revisedPrompts, ...(rawImageUrls.length ? { rawImageUrls } : {}) }
 }
 
+async function callSeedream55ImagesSingle(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
+  const visionary = isSeedream55VisionaryModel(profile.model)
+  if (opts.maskDataUrl) throw new Error('Seedream 5.5 不支持局部遮罩，请使用参考图生成')
+  const body = visionary
+    ? buildSeedream55VisionaryRequest(opts.prompt, opts.params, opts.inputImageDataUrls, Boolean(profile.responseFormatB64Json))
+    : buildSeedream55Request(opts.prompt, opts.params.size, opts.inputImageDataUrls, Boolean(profile.responseFormatB64Json))
+  const proxyConfig = readClientDevProxyConfig()
+  const path = visionary && opts.inputImageDataUrls.length ? 'images/edits' : 'images/generations'
+  const requestUrl = buildApiUrl(profile.baseUrl, path, proxyConfig, shouldUseApiProxy(profile.apiProxy, proxyConfig))
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), profile.timeout * 1000)
+  try {
+    const response = await desktopApiFetch(requestUrl, {
+      method: 'POST',
+      headers: { ...createRequestHeaders(profile), 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    }, profile.baseUrl)
+    if (!response.ok) {
+      if (visionary && [408, 504, 524].includes(response.status)) throw new Seedream55VisionaryTimeoutError()
+      throw new Error(await getApiErrorMessage(response))
+    }
+    return await parseImagesApiResponse(await response.json() as ImageApiResponse, 'image/png', controller.signal, visionary)
+  } catch (error) {
+    if (visionary && (controller.signal.aborted || (error instanceof Error && ['AbortError', 'TimeoutError'].includes(error.name)))) throw new Seedream55VisionaryTimeoutError()
+    throw error
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, customProvider?: CustomProviderDefinition | null): Promise<CallApiResult> {
+  if (!customProvider && isSeedream55FamilyModel(profile.model)) return callSeedream55ImagesSingle(opts, profile)
   const { prompt: originalPrompt, params, inputImageDataUrls } = opts
   const prompt = profile.codexCli
     ? `${PROMPT_REWRITE_GUARD_PREFIX}\n${originalPrompt}`

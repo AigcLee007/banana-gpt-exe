@@ -7,10 +7,11 @@ import type { AppSettings } from '../types'
 import type { CallApiOptions, CallApiResult } from './imageApiShared'
 import { toApiInputImageDataUrl } from './canvasImage'
 import { normalizeParamsForSettings } from './paramCompatibility'
-import { isVectorOrAnimatedFormat, supportsGptImage26Params } from './imageModels'
-import { usesGeminiImageParams } from './bananaModels'
+import { getImageGenerationModel, isVectorOrAnimatedFormat, supportsGptImage26Params } from './imageModels'
+import { is4KOnlyImageModel, usesGeminiImageParams } from './bananaModels'
 import { callMidjourneyImageApi } from './midjourneyImageApi'
 import { isMidjourneyModel } from './midjourneyModels'
+import { isSeedream55VisionaryModel } from './seedream55'
 
 export type { CallApiOptions, CallApiResult } from './imageApiShared'
 export { normalizeBaseUrl } from './devProxy'
@@ -20,7 +21,11 @@ export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult>
   if (profile.provider === 'openai' && isMidjourneyModel(profile.model)) {
     return callMidjourneyImageApi(opts, profile)
   }
-  let params = supportsGptImage26Params(profile) || isVectorOrAnimatedFormat(opts.params.output_format)
+  if (profile.provider === 'openai' && isSeedream55VisionaryModel(profile.model)) {
+    // Validate original inputs before generic GIF/SVG conversion or GPT parameter normalization.
+    return callOpenAICompatibleImageApi(opts, profile)
+  }
+  let params = supportsGptImage26Params(profile) || isVectorOrAnimatedFormat(opts.params.output_format) || is4KOnlyImageModel(getImageGenerationModel(profile))
     ? normalizeParamsForSettings(opts.params, opts.settings, { hasInputImages: opts.inputImageDataUrls.length > 0, agent: opts.sourceMode === 'agent' })
     : opts.params
   if (!supportsGptImage26Params(profile) && !usesGeminiImageParams(profile.model)) {

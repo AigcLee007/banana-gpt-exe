@@ -12,51 +12,71 @@ describe('image model families and lines', () => {
     expect(ids.sort()).toEqual(BANANA_GALLERY_MODELS.map(line => line.model).sort())
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).not.toContain('gpt-5.5')
-    expect(IMAGE_MODEL_FAMILIES).toHaveLength(10)
+    expect(ids).not.toContain('seedream-5-pro')
+    expect(IMAGE_MODEL_FAMILIES).toHaveLength(7)
     expect(IMAGE_MODEL_FAMILIES.map(family => family.id)).toEqual([
       'nano-banana-pro',
+      'nano-banana-2.1',
       'gpt-image-2.6-sunburst',
-      'midjourney-v82',
-      'gpt-image-2.6-flare',
       'gpt-image-2.5-sunburst',
-      'gpt-image-2.5-flare',
       'gpt-image-2',
-      'seedream-5-pro',
-      'nano-banana-2',
-      'nano-banana-2-lite',
+      'seedream-v5.5',
+      'midjourney-v82',
     ])
   })
 
-  it('groups Nano Banana Pro routes and preserves distinct Nano Banana 2 and Lite models', () => {
+  it('groups Nano Banana Pro routes and removes the retired Nano Banana 2 models', () => {
     expect(getImageModelFamily('nano-banana-pro-official-t3')?.label).toBe('Nano Banana Pro')
     expect(getImageModelFamily('Nano Banana Pro')?.lines.map(line => line.model)).toEqual([
-      'gemini-3-pro-image-preview', 'nano-banana-pro-official-t3', 'nano-banana-pro',
+      'nano-banana-pro-official-t3', 'nano-banana-pro-better', 'gemini-3-pro-image-preview', 'nano-banana-pro',
     ])
-    expect(getImageModelFamily('gemini-3.1-flash-image-preview')?.id)
-      .not.toBe(getImageModelFamily('gemini-3.1-flash-lite-image')?.id)
-    expect(getImageModelFamily('gpt-image-2-official')?.lines.map(line => line.model)).toEqual([
-      'gpt-image-2', 'gpt-image-2-official', 'gpt-image-2-svip',
+    expect(getImageModelFamily('gemini-3.1-flash-image-preview')).toBeUndefined()
+    expect(getImageModelFamily('gemini-3.1-flash-lite-image')).toBeUndefined()
+  })
+
+  it.each(['gpt-image-2.5-sunburst', 'gpt-image-2'])('provides all four requested lines for %s in order', (model) => {
+    expect(getImageModelFamily(model)?.lines.map(({ model: id, label }) => [id, label])).toEqual([
+      [`${model}-official`, '官转线路'],
+      [`${model}-better`, '稳定优质'],
+      [`${model}-better-4K`, '4K专线'],
+      [model, '特价线路'],
     ])
   })
 
   it('keeps compact labels separate from prices and configured capability tags', () => {
     expect(getImageModelSelectionLabel('nano-banana-pro-official-t3')).toBe('Nano Banana Pro · 官方 T3')
-    expect(getImageModelSelectionLabel('gemini-3-pro-image-preview')).toBe('Nano Banana Pro · 优惠')
-    expect(getImageModelSelectionLabel('seedream-5-pro')).toBe('Seedream 5 Pro')
+    expect(getImageModelSelectionLabel('gemini-3-pro-image-preview')).toBe('Nano Banana Pro · 特价')
+    expect(getImageModelSelectionLabel('seedream-5-pro')).toBe('seedream-5-pro')
     expect(getImageModelSelectionLabel('unknown-model')).toBe('unknown-model')
-    expect(getImageModelFamily('gpt-image-2.5-sunburst')?.lines[1].capabilities).toContain('支持 Max')
-    expect(getImageModelFamily('seedream-5-pro')?.lines[0].capabilities).toContain('1K / 2K')
+    expect(getImageModelFamily('gpt-image-2.5-sunburst')?.lines[0].capabilities).toContain('支持 Max')
+    expect(getImageModelFamily('seedream-5-pro')).toBeUndefined()
   })
 
-  it.each([['1K', '6.2 💎'], ['2K', '7.5 💎'], ['4K', '8.7 💎']] as const)(
+  it('keeps the four Nano Banana 2.1 lines in their own family', () => {
+    const family = getImageModelFamily('nano-banana-2.1-T3')
+    expect(family?.label).toBe('Nano Banana 2.1')
+    expect(family?.lines.map(({ model, label }) => [model, label])).toEqual([
+      ['nano-banana-2.1-T3', '官方 T3'],
+      ['nano-banana-2.1-better', '官方优质'],
+      ['nano-banana-2.1-L', '特价线路'],
+      ['nano-banana-2.1-V', '稳定线路'],
+    ])
+  })
+
+  it.each([['1K', '10.0 💎'], ['2K', '10.0 💎'], ['4K', '12.5 💎']] as const)(
     'reuses configured T3 prices at %s without changing price formatting', (size, price) => {
-      const t3 = getImageModelFamily('nano-banana-pro-official-t3')!.lines[1]
+      const t3 = getImageModelFamily('nano-banana-pro-official-t3')!.lines[0]
       expect(getBananaModelCreditLabel(t3.model, size)).toBe(price)
     },
   )
 })
 
 describe('per-family line memory', () => {
+  it('restores the saved Sunburst 4K line with the corrected model ID', () => {
+    expect(parseImageModelLineMemory(JSON.stringify({ 'gpt-image-2.6-sunburst': 'gpt-image-2.6-sunburstbetter-4K' })))
+      .toEqual({ 'gpt-image-2.6-sunburst': 'gpt-image-2.6-sunburst-better-4K' })
+  })
+
   it('restores a family line without allowing another family or stale IDs to override it', () => {
     const memory = rememberImageModelLine({}, 'nano-banana-pro-official-t3')
     const family = getImageModelFamily('gemini-3-pro-image-preview')!

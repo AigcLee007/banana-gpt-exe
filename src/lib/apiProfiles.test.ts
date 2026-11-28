@@ -19,11 +19,51 @@ import {
 } from './apiProfiles'
 
 describe('mergeImportedSettings', () => {
+  it('replaces retired Seedream 5 Pro selections with the Seedream 5.5 official line', () => {
+    const former = createDefaultOpenAIProfile({ model: 'seedream-5-pro' })
+    const merged = mergeImportedSettings(DEFAULT_SETTINGS, {
+      profiles: [former], activeProfileId: former.id, agentImageModel: 'seedream-5-pro',
+    })
+    expect(merged.model).toBe('seedream-v5.5')
+    expect(merged.agentImageModel).toBe('seedream-v5.5')
+  })
+  it('restores retired Flare choices with the corresponding Sunburst lines', () => {
+    const gallery = createDefaultOpenAIProfile({ model: 'gpt-image-2.5-flare' })
+    const responses = createDefaultOpenAIProfile({
+      id: 'responses', apiMode: 'responses', model: 'gpt-6.1-sol', imageGenerationModel: 'gpt-image-2.6-flare-1k',
+    })
+    const merged = mergeImportedSettings(DEFAULT_SETTINGS, {
+      profiles: [gallery, responses], activeProfileId: gallery.id, agentImageModel: 'gpt-image-2.6-flare',
+    })
+
+    expect(merged.model).toBe('gpt-image-2.5-sunburst')
+    expect(merged.agentImageModel).toBe('gpt-image-2.6-sunburst')
+    expect(merged.profiles.find(profile => profile.id === responses.id)).toMatchObject({
+      model: 'gpt-6.1-sol', imageGenerationModel: 'gpt-image-2.6-sunburst-1k',
+    })
+  })
+
+  it('restores retired gallery and Agent selections to the default image model', () => {
+    const former = createDefaultOpenAIProfile({ model: 'openai/gemini-3.1-flash-image-preview' })
+    const lite = createDefaultOpenAIProfile({ id: 'lite', model: 'Nano Banana 2 Lite' })
+    const current = createDefaultOpenAIProfile({ id: 'current', model: 'nano-banana-2.1-T3' })
+    const merged = mergeImportedSettings(DEFAULT_SETTINGS, {
+      profiles: [former, lite, current],
+      activeProfileId: former.id,
+      agentImageModel: 'gemini-3.1-flash-lite-image',
+    })
+
+    expect(merged.model).toBe(DEFAULT_IMAGES_MODEL)
+    expect(merged.agentImageModel).toBe(DEFAULT_IMAGES_MODEL)
+    expect(merged.profiles.find(profile => profile.id === lite.id)?.model).toBe(DEFAULT_IMAGES_MODEL)
+    expect(merged.profiles.find(profile => profile.id === current.id)?.model).toBe(current.model)
+  })
+
   it('keeps profiles with different image tools or SVG authoring models distinct', () => {
     const first = createDefaultOpenAIProfile({ id: 'one', apiMode: 'responses', model: 'gpt-6.1-sol', imageGenerationModel: 'gpt-image-2.6-sunburst', svgModel: 'gpt-6.1-sol' })
     const current = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [first], activeProfileId: first.id })
     const merged = mergeImportedSettings(current, { profiles: [
-      { ...first, id: 'two', imageGenerationModel: 'gpt-image-2.6-flare' },
+      { ...first, id: 'two', imageGenerationModel: 'gpt-image-2.6-sunburst-better' },
       { ...first, id: 'three', svgModel: 'gpt-6-luna' },
     ] })
     expect(merged.profiles).toHaveLength(3)
@@ -664,12 +704,12 @@ describe('custom providers', () => {
     expect(normalizeSettings({ agentTextModel: 'unknown-model' }).agentTextModel).toBe('gpt-6-astra')
   })
 
-  it('keeps the new Seedream model when restoring Agent image settings', () => {
+  it('upgrades the retired Seedream model when restoring Agent image settings', () => {
     const normalized = normalizeSettings({
       agentImageModel: 'Seedream 5 Pro (1K/2K)',
     })
 
-    expect(normalized.agentImageModel).toBe('seedream-5-pro')
+    expect(normalized.agentImageModel).toBe('seedream-v5.5')
   })
 
   it('does not let legacy responses model override agentImageModel default', () => {

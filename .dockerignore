@@ -10,3 +10,4 @@ tmp
 output
 release
 deploy/static/studio
+.local

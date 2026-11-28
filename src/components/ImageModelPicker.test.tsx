@@ -10,18 +10,19 @@ function renderPanel(model = 'gemini-3-pro-image-preview', imageSize: '1K' | '2K
 }
 
 describe('image model picker', () => {
-  it('shows Midjourney group totals prominently with per-image equivalents', () => {
+  it('shows the confirmed Midjourney image and group prices without obsolete quality lines', () => {
     const html = renderToStaticMarkup(<ImageModelPickerContent value="Midjourney v8.2-Low" familyId="midjourney-v82" imageSize="2K" onFamilyChange={vi.fn()} onChange={vi.fn()} />)
-    for (const text of ['8 💎 / 组', '12 💎 / 组', '4 张 · 折合 2 💎 / 张', '4 张 · 折合 3 💎 / 张', '按组计费']) expect(html).toContain(text)
+    for (const text of ['3 💎/图，12 💎/组', '12 个版本', '一次通常 4 张']) expect(html).toContain(text)
     expect(html).not.toContain('价格待配置')
     const trigger = renderToStaticMarkup(<ImageModelPicker value="Midjourney v8.2-High" imageSize="2K" onChange={vi.fn()} />)
-    expect(trigger).toContain('12 💎 / 组')
+    expect(trigger).toContain('3 💎/图，12 💎/组')
+    for (const text of ['特惠版', '稳定版', '折合', '高清生成']) expect(html).not.toContain(text)
     expect(trigger).not.toContain('/ 组 / 次')
   })
   it('renders one accessible compact trigger with the model, line and price in its title', () => {
     const html = renderToStaticMarkup(<ImageModelPicker value="nano-banana-pro-official-t3" imageSize="2K" onChange={vi.fn()} />)
     expect(html).toContain('Nano Banana Pro · 官方 T3')
-    expect(html).toContain('7.5 💎')
+    expect(html).toContain('10.0 💎')
     expect(html).toContain('aria-haspopup="dialog"')
     expect(html).toContain('aria-expanded="false"')
     expect(html).toContain('data-current-line="官方 T3"')
@@ -30,12 +31,19 @@ describe('image model picker', () => {
 
   it('renders each model once and only the browsed family routes with right-aligned prices', () => {
     const html = renderPanel()
-    expect(html.match(/data-family-id=/g)).toHaveLength(10)
-    expect(html.match(/data-line-model=/g)).toHaveLength(3)
-    expect(html).toContain('优惠线路')
+    expect(html.match(/data-family-id=/g)).toHaveLength(7)
+    expect(html).not.toContain('data-family-id="seedream-5-pro"')
+    expect(html).not.toContain('Flare')
+    expect(html).not.toContain('data-family-id="nano-banana-2"')
+    expect(html).not.toContain('data-family-id="nano-banana-2-lite"')
+    expect(html.match(/data-line-model=/g)).toHaveLength(4)
+    expect(html).toContain('特价线路')
+    expect(html).toContain('稳定线路')
     expect(html).toContain('官方 T3')
+    expect(html).toContain('官方优质')
     expect(html).toContain('5.0 💎')
-    expect(html).toContain('7.5 💎')
+    expect(html).toContain('10.0 💎')
+    expect(html).toContain('7.0 💎')
     expect(html).toContain('1K / 2K / 4K')
     expect(html).not.toContain('更多线路')
     expect(html).not.toContain('收起备用线路')
@@ -43,30 +51,52 @@ describe('image model picker', () => {
     expect(html).toContain('data-line-model="nano-banana-pro"')
   })
 
-  it.each([
-    ['nano-banana-pro', 'gemini-3-pro-image-preview', 'nano-banana-pro'],
-    ['gpt-image-2', 'gpt-image-2', 'gpt-image-2-svip'],
-  ])('shows the backup alongside the primary routes for %s before it is selected', (familyId, value, backup) => {
+  it('shows Nano Banana 2.1 in second position and displays the 4K prices for its four lines', () => {
     const html = renderToStaticMarkup(<ImageModelPickerContent
-      value={value} familyId={familyId} imageSize="2K" onFamilyChange={vi.fn()} onChange={vi.fn()}
+      value="nano-banana-2.1-T3" familyId="nano-banana-2.1" imageSize="4K"
+      onFamilyChange={vi.fn()} onChange={vi.fn()}
     />)
-    expect(html.match(/data-line-model=/g)).toHaveLength(3)
-    expect(html).toContain('data-line-model="' + backup + '"')
-    expect(html).toContain('备用线路')
+    expect([...html.matchAll(/data-family-id="([^"]+)"/g)].slice(0, 2).map(match => match[1])).toEqual(['nano-banana-pro', 'nano-banana-2.1'])
+    expect(html.match(/data-line-model=/g)).toHaveLength(4)
+    expect(html).toContain('8.0 💎')
+    expect(html).toContain('6.0 💎')
+    expect(html.match(/3\.7 💎/g)).toHaveLength(2)
+  })
+
+  it('shows the four GPT-Image-2 lines and lists it immediately after GPT-Image-2.5 Sunburst', () => {
+    const html = renderToStaticMarkup(<ImageModelPickerContent
+      value="gpt-image-2" familyId="gpt-image-2" imageSize="2K" onFamilyChange={vi.fn()} onChange={vi.fn()}
+    />)
+    const families = [...html.matchAll(/data-family-id="([^"]+)"/g)].map(match => match[1])
+    expect(families[families.indexOf('gpt-image-2.5-sunburst') + 1]).toBe('gpt-image-2')
+    expect(html.match(/data-line-model=/g)).toHaveLength(4)
+    for (const line of ['官转线路', '稳定优质', '4K专线', '特价线路']) expect(html).toContain(line)
     expect(html).not.toContain('更多线路')
     expect(html).not.toContain('收起备用线路')
   })
 
-  it('preserves the current backup selection', () => {
+  it('shows stable and 4K-only Sunburst as separate lines with fixed prices', () => {
+    const html = renderToStaticMarkup(<ImageModelPickerContent
+      value="gemini-3-pro-image-preview" familyId="gpt-image-2.6-sunburst" imageSize="2K"
+      onFamilyChange={vi.fn()} onChange={vi.fn()}
+    />)
+    expect(html.match(/data-line-model=/g)).toHaveLength(5)
+    for (const text of ['官转线路', '稳定优质', '4K专线', '仅 4K', '特价线路', '1K动图线路', '10.0 💎', '3.75 💎', '5.0 💎', '3.7 💎', '1.5 💎']) {
+      expect(html).toContain(text)
+    }
+  })
+
+  it('preserves the stable selection saved under the previous backup ID', () => {
     const html = renderPanel('nano-banana-pro')
     expect(html).toContain('data-line-model="nano-banana-pro"')
     expect(html).toContain('aria-checked="true"')
-    expect(html).toContain('备用线路')
+    expect(html).toContain('稳定线路')
   })
 
   it('updates size-dependent prices without adding unsupported claims', () => {
-    expect(renderPanel('gemini-3-pro-image-preview', '1K')).toContain('6.2 💎')
-    expect(renderPanel('gemini-3-pro-image-preview', '4K')).toContain('8.7 💎')
+    expect(renderPanel('gemini-3-pro-image-preview', '1K')).toContain('10.0 💎')
+    expect(renderPanel('gemini-3-pro-image-preview', '4K')).toContain('12.5 💎')
+    expect(renderPanel('gemini-3-pro-image-preview', '4K')).toContain('9.0 💎')
     expect(renderPanel()).not.toMatch(/更稳定|最快|最高画质/)
   })
 

@@ -74,7 +74,7 @@ describe('parameter compatibility', () => {
       const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
       const params = { ...DEFAULT_PARAMS, output_format: 'webp' as const, output_compression: 75, moderation: 'low' as const, n: 2, quality: 'high' as const }
       expect(normalizeParamsForSettings(params, settings)).toMatchObject({
-        output_format: model.endsWith('-1k') ? 'webp' : 'png', output_compression: model.endsWith('-1k') ? 75 : null, moderation: model.endsWith('-1k') ? 'low' : 'auto', n: 2, quality: 'high',
+        output_format: model.endsWith('-1k') ? 'webp' : 'png', output_compression: model.endsWith('-1k') ? 75 : null, moderation: model.endsWith('-1k') ? 'low' : 'auto', n: 2, quality: ['seedream-v5.5', 'seedream-5.5'].includes(model) ? 'auto' : 'high',
       })
       expect(params).toMatchObject({ output_format: 'webp', output_compression: 75, moderation: 'low' })
     },

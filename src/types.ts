@@ -120,6 +120,11 @@ export const GIF_FRAME_DURATION_RANGE = { min: 20, max: 2000 }
 
 export interface TaskParams {
   size: string
+  /** Visionary Seedream uses a ratio in size and a separate resolution. */
+  seedreamResolution?: '1K' | '2K'
+  midjourneyVersion?: string
+  midjourneyNijiVersion?: string
+  /** Read-only compatibility for old saved parameters; never sent in new requests. */
   midjourneyQuality?: '0.25' | '0.5' | '1' | '2'
   midjourneyHd?: boolean
   geminiAspectRatio?: GeminiAspectRatio
@@ -193,6 +198,8 @@ export interface TaskRecord {
   apiModel?: string
   /** Public first-party task ID; never an upstream vendor ID. Persisted before polling. */
   midjourney?: {
+    version?: string
+    nijiVersion?: string
     taskId?: string
     phase: 'submitting' | 'polling' | 'success' | 'failure' | 'unknown'
     recoverable?: boolean
@@ -276,6 +283,8 @@ export interface AgentMessage {
 
 export interface AgentRound {
   id: string
+  /** Midjourney generation settings for history/regeneration; never contains credentials. */
+  midjourneyParams?: TaskParams
   index: number
   parentRoundId?: string | null
   userMessageId: string

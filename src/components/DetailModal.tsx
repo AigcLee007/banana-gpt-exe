@@ -14,6 +14,7 @@ import { createMaskPreviewDataUrl } from '../lib/canvasImage'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { downloadImageIds } from '../lib/downloadImages'
 import { isAgentTaskPromptPending } from '../lib/taskPromptDisplay'
+import { getMidjourneyTaskParams, getMidjourneyVersionLabel, isMidjourneyModel } from '../lib/midjourneyVersions'
 import { CloseIcon, CodeIcon, CopyIcon, DownloadIcon, EditIcon, LinkIcon, TrashIcon, UpscaleIcon } from './icons'
 
 import ViewportTooltip from './ViewportTooltip'
@@ -238,6 +239,8 @@ export default function DetailModal() {
   const taskGalleryModel = task.apiModel ? getBananaModelById(task.apiModel) : undefined
   const taskModelDisplayName = taskGalleryModel?.displayName ?? taskModel
   const isGeminiTask = usesGeminiImageParams(taskModel)
+  const isMidjourneyTask = isOpenAiTask && isMidjourneyModel(taskModel)
+  const midjourneyVersionLabel = isMidjourneyTask ? getMidjourneyVersionLabel(getMidjourneyTaskParams(task), taskModel) : undefined
   const geminiAspectRatioValue = isGeminiTask
     ? normalizeGeminiAspectRatio(
         task.params.geminiAspectRatio
@@ -961,8 +964,12 @@ export default function DetailModal() {
               </div>
             )}
             <div className="grid grid-cols-2 gap-2 text-xs mb-4">
+              {isMidjourneyTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
+                <span className="text-gray-400 dark:text-gray-500">版本</span><br />
+                <span className="font-medium">{midjourneyVersionLabel ?? '未记录'}</span>
+              </div>}
               <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
-                <span className="text-gray-400 dark:text-gray-500">{isGeminiTask ? '请求规格' : '尺寸'}</span>
+                <span className="text-gray-400 dark:text-gray-500">{isMidjourneyTask ? '比例' : isGeminiTask ? '请求规格' : '尺寸'}</span>
                 <br />
                 {isGeminiTask && geminiRequestSpec ? (
                   <span className="font-medium text-gray-700 dark:text-gray-300">{geminiRequestSpec}</span>
@@ -970,17 +977,17 @@ export default function DetailModal() {
                   <DetailParamValue task={task} paramKey="size" className="font-medium" actualParams={currentActualParams} />
                 )}
               </div>
-              {!isGeminiTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
+              {!isGeminiTask && !isMidjourneyTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
                 <span className="text-gray-400 dark:text-gray-500">质量</span>
                 <br />
                 <DetailParamValue task={task} paramKey="quality" className="font-medium" actualParams={currentActualParams} />
               </div>}
-              {!isGeminiTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
+              {!isGeminiTask && !isMidjourneyTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
                 <span className="text-gray-400 dark:text-gray-500">格式</span>
                 <br />
                 <DetailParamValue task={task} paramKey="output_format" className="font-medium" actualParams={currentActualParams} />
               </div>}
-              {!isGeminiTask && task.params.complexity && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
+              {!isGeminiTask && !isMidjourneyTask && task.params.complexity && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
                 <span className="text-gray-400 dark:text-gray-500">复杂度</span><br />
                 <DetailParamValue task={task} paramKey="complexity" className="font-medium" actualParams={currentActualParams} />
               </div>}
@@ -994,7 +1001,7 @@ export default function DetailModal() {
                   <span className="font-medium">{task.params.frame_duration_ms ?? 200} ms</span>
                 </div>
               </>}
-              {!isGeminiTask && (showOutputTransparency ? (
+              {!isGeminiTask && !isMidjourneyTask && (showOutputTransparency ? (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
                   <span className="text-gray-400 dark:text-gray-500">透明背景</span>
                   <br />
@@ -1012,14 +1019,14 @@ export default function DetailModal() {
                   <span className="font-medium text-gray-700 dark:text-gray-300">{outputCompressionText}</span>
                 </div>
               ) : null)}
-              {!isGeminiTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
+              {!isGeminiTask && !isMidjourneyTask && <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
                 <span className="text-gray-400 dark:text-gray-500">审核</span>
                 <br />
                 <DetailParamValue task={task} paramKey="moderation" className="font-medium" actualParams={currentActualParams} />
               </div>}
               {!isAgentTask && (
                 <div className="bg-gray-50 dark:bg-white/[0.03] rounded-lg px-3 py-2">
-                  <span className="text-gray-400 dark:text-gray-500">数量</span>
+                  <span className="text-gray-400 dark:text-gray-500">{isMidjourneyTask ? '生成组数/次数' : '数量'}</span>
                   <br />
                   <DetailParamValue task={task} paramKey="n" className="font-medium" />
                 </div>

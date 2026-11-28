@@ -1,0 +1,29 @@
+# Optional full local stack. A later production deployment must retain the existing site/proxy settings.
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      DEFAULT_API_URL: https://vip.aittco.com/v1
+      ENABLE_API_PROXY: "true"
+      LOCK_API_PROXY: "true"
+      API_PROXY_URL: https://vip.aittco.com/v1
+      MODEL_CATALOG_ADMIN_URL: http://model-catalog:5190
+    depends_on:
+      - model-catalog
+  model-catalog:
+    build:
+      context: ..
+      dockerfile: deploy/model-catalog.Dockerfile
+    environment:
+      MODEL_ADMIN_ORIGIN: ${MODEL_ADMIN_ORIGIN:-http://127.0.0.1:8080}
+      MODEL_ADMIN_SECURE_COOKIES: ${MODEL_ADMIN_SECURE_COOKIES:-false}
+      MODEL_ADMIN_TRUST_PROXY: "true"
+    volumes:
+      - model-catalog-data:/data
+    restart: unless-stopped
+volumes:
+  model-catalog-data:

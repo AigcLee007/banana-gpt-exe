@@ -14,8 +14,9 @@ import type {
   ReferenceImageEditAction,
 } from '../types'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES } from '../types'
-import { AGENT_FIXED_MODEL, AGENT_TEXT_MODELS, BANANA_GALLERY_MODELS, DEFAULT_GALLERY_MODEL, normalizeBananaModelId, type AgentTextModel } from './bananaModels'
+import { AGENT_FIXED_MODEL, AGENT_TEXT_MODELS, BANANA_SELECTABLE_MODELS, DEFAULT_GALLERY_MODEL, getBananaModelRoute, getRetiredImageModelReplacement, getVisibleImageModel, normalizeBananaModelId, type AgentTextModel } from './bananaModels'
 import { readRuntimeEnv } from './runtimeEnv'
+import { migrateMidjourneyModel } from './midjourneyVersions'
 
 const DEFAULT_BASE_URL = readRuntimeEnv(import.meta.env.VITE_DEFAULT_API_URL) || 'https://vip.aittco.com'
 const DEFAULT_OPENAI_API_PROXY = readRuntimeEnv(import.meta.env.VITE_API_PROXY_AVAILABLE) === 'true'
@@ -411,9 +412,9 @@ function normalizeProviderDraft(input: unknown, provider: ApiProvider, customPro
     baseUrl: provider === 'fal'
       ? baseUrl?.trim().replace(/\/+$/, '') || DEFAULT_FAL_BASE_URL
       : baseUrl ? normalizeOpenAIBaseUrl(baseUrl) : undefined,
-    model,
+    model: provider === 'openai' && model ? migrateMidjourneyModel(model) : model,
     apiMode,
-    imageGenerationModel: typeof input.imageGenerationModel === 'string' ? input.imageGenerationModel.trim() : undefined,
+    imageGenerationModel: typeof input.imageGenerationModel === 'string' ? (provider === 'openai' ? migrateMidjourneyModel(input.imageGenerationModel) : input.imageGenerationModel).trim() : undefined,
     svgModel: typeof input.svgModel === 'string' ? input.svgModel.trim() : undefined,
     codexCli: typeof input.codexCli === 'boolean' ? input.codexCli : fallback.codexCli,
     apiProxy: typeof input.apiProxy === 'boolean' ? input.apiProxy : fallback.apiProxy,
@@ -447,8 +448,8 @@ export function normalizeApiProfile(input: unknown, fallback?: Partial<ApiProfil
     provider,
     baseUrl: provider === 'fal' ? rawBaseUrl.trim().replace(/\/+$/, '') || DEFAULT_FAL_BASE_URL : normalizeOpenAIBaseUrl(rawBaseUrl),
     apiKey: typeof record.apiKey === 'string' ? record.apiKey : defaults.apiKey,
-    model: typeof record.model === 'string' && record.model.trim() ? record.model : defaults.model,
-    imageGenerationModel: typeof record.imageGenerationModel === 'string' ? record.imageGenerationModel.trim() : defaults.imageGenerationModel,
+    model: typeof record.model === 'string' && record.model.trim() ? (provider === 'openai' ? migrateMidjourneyModel(record.model) : record.model) : defaults.model,
+    imageGenerationModel: typeof record.imageGenerationModel === 'string' ? (provider === 'openai' ? migrateMidjourneyModel(record.imageGenerationModel) : record.imageGenerationModel).trim() : defaults.imageGenerationModel,
     svgModel: typeof record.svgModel === 'string' ? record.svgModel.trim() : defaults.svgModel,
     timeout: typeof record.timeout === 'number' && Number.isFinite(record.timeout) ? record.timeout : defaults.timeout,
     apiMode,
@@ -479,7 +480,7 @@ export function mergePortalProfile(input: Partial<AppSettings> | unknown, bootst
     locked: bootstrap.lockProfile !== false,
   })
 
-  return normalizeSettings({
+  return restoreSavedImageSelections(normalizeSettings({
     ...current,
     baseUrl: managed.baseUrl,
     apiKey: managed.apiKey,
@@ -491,7 +492,7 @@ export function mergePortalProfile(input: Partial<AppSettings> | unknown, bootst
     agentPersistInputOnRestart: current.agentPersistInputOnRestart ?? current.persistInputOnRestart,
     profiles: [managed, ...current.profiles.filter((profile) => profile.id !== managed.id && !isDefaultOpenAIProfile(profile))],
     activeProfileId: managed.id,
-  })
+  }))
 }
 
 export function redactManagedKeys(settings: AppSettings): AppSettings {
@@ -516,11 +517,11 @@ function validateImportedProfileRecord(input: unknown) {
   }
 }
 
-function normalizeAgentImageModel(value: unknown): string {
+export function normalizeAgentImageModel(value: unknown): string {
   if (typeof value !== 'string' || !value.trim()) return DEFAULT_GALLERY_MODEL
-  const normalized = normalizeBananaModelId(value)
+  const normalized = getRetiredImageModelReplacement(value) ?? normalizeBananaModelId(value)
   if (normalized === 'gpt-image-2' || normalized === 'gpt-image-2.5-sunburst') return normalized
-  return BANANA_GALLERY_MODELS.some((item) => item.model === normalized) ? normalized : DEFAULT_GALLERY_MODEL
+  return BANANA_SELECTABLE_MODELS.some((item) => item.model === normalized) ? normalized : DEFAULT_GALLERY_MODEL
 }
 
 function normalizeAgentTextModel(value: unknown): AgentTextModel {
@@ -538,7 +539,7 @@ export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSet
   const legacyProfile = createDefaultOpenAIProfile({
     baseUrl: typeof record.baseUrl === 'string' ? normalizeOpenAIBaseUrl(record.baseUrl) : DEFAULT_BASE_URL,
     apiKey: typeof record.apiKey === 'string' ? record.apiKey : '',
-    model: typeof record.model === 'string' && record.model.trim() ? record.model : DEFAULT_IMAGES_MODEL,
+    model: typeof record.model === 'string' && record.model.trim() ? migrateMidjourneyModel(record.model) : DEFAULT_IMAGES_MODEL,
     timeout: typeof record.timeout === 'number' && Number.isFinite(record.timeout) ? record.timeout : DEFAULT_API_TIMEOUT,
     apiMode: record.apiMode === 'responses' ? 'responses' : 'images',
     codexCli: Boolean(record.codexCli),
@@ -587,6 +588,25 @@ export function normalizeSettings(input: Partial<AppSettings> | unknown): AppSet
       ? record.theme
       : (record.theme === 'cream' || record.theme === 'sepia' ? 'sepia' : 'light'),
   }
+}
+
+export function restoreSavedImageSelections(settings: AppSettings): AppSettings {
+  const profiles = settings.profiles.map((profile) => {
+    if (profile.provider !== 'openai') return profile
+    if (profile.apiMode === 'images') {
+      const replacement = getRetiredImageModelReplacement(profile.model)
+      const candidate = replacement ?? normalizeBananaModelId(profile.model)
+      // Only compiled, built-in image models participate; custom providers and model IDs stay untouched.
+      const model = BANANA_SELECTABLE_MODELS.some(item => item.model === candidate) ? getVisibleImageModel(candidate, 'gallery') : profile.model
+      return model !== profile.model ? { ...profile, model } : profile
+    }
+    const imageGenerationModel = getRetiredImageModelReplacement(profile.imageGenerationModel ?? '')
+    return imageGenerationModel && getBananaModelRoute(imageGenerationModel) === 'openai-images'
+      ? { ...profile, imageGenerationModel }
+      : profile
+  })
+  const model = profiles.find((profile) => profile.id === settings.activeProfileId)?.model ?? settings.model
+  return { ...settings, profiles, model, agentImageModel: getVisibleImageModel(settings.agentImageModel, 'agent') }
 }
 
 export function getCustomProviderDefinition(settings: Partial<AppSettings> | unknown, provider: ApiProvider): CustomProviderDefinition | null {
@@ -832,7 +852,7 @@ export function mergeImportedSettings(currentSettings: Partial<AppSettings> | un
   })
 
   if (hasOnlyDefaultProfiles(current)) {
-    return imported
+    return restoreSavedImageSelections(imported)
   }
 
   const usedIds = new Set(current.profiles.map((profile) => profile.id))
@@ -850,15 +870,15 @@ export function mergeImportedSettings(currentSettings: Partial<AppSettings> | un
     }))
   const profiles = [...current.profiles, ...importedProfiles]
 
-  return normalizeSettings({
+  return restoreSavedImageSelections(normalizeSettings({
     ...current,
     customProviders,
     profiles,
     activeProfileId: current.activeProfileId,
-  })
+  }))
 }
 
-export const DEFAULT_SETTINGS: AppSettings = normalizeSettings({
+export const DEFAULT_SETTINGS: AppSettings = restoreSavedImageSelections(normalizeSettings({
   baseUrl: DEFAULT_BASE_URL,
   apiKey: '',
   model: DEFAULT_IMAGES_MODEL,
@@ -882,4 +902,4 @@ export const DEFAULT_SETTINGS: AppSettings = normalizeSettings({
   agentMathFormattingPrompt: true,
   agentWebSearch: false,
   theme: 'light',
-})
+}))

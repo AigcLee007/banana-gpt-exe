@@ -118,6 +118,113 @@ import { cleanStaleAgentInputDrafts, clearFailedTasks, deleteAgentRoundFromConve
 const imageA = { id: 'image-a', dataUrl: 'data:image/png;base64,a' }
 const imageB = { id: 'image-b', dataUrl: 'data:image/png;base64,b' }
 
+describe('Seedream 5.5 image tasks', () => {
+  beforeEach(async () => {
+    const profile = createDefaultOpenAIProfile({ id: 'seedream55', apiKey: 'test-key', model: 'seedream-v5.5' })
+    useStore.setState({ settings: normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id, agentImageModel: 'seedream-v5.5' }), appMode: 'gallery', tasks: [], agentConversations: [], activeAgentConversationId: null, agentEditingRoundId: null, prompt: 'a cup', inputImages: [], maskDraft: null, params: { ...DEFAULT_PARAMS, size: '1.5K' }, reusedTaskApiProfileId: null, reusedTaskApiProfileMissing: false, showToast: vi.fn(), setConfirmDialog: vi.fn() })
+    vi.mocked(callImageApi).mockReset().mockResolvedValue({ images: ['data:image/png;base64,seedream'] })
+    vi.mocked(callAgentResponsesApi).mockReset()
+  })
+  afterEach(() => { vi.mocked(callImageApi).mockResolvedValue({ images: [] }) })
+
+  it('persists the actual Visionary line and preserves it when reusing history or retrying after switching lines', async () => {
+    useStore.getState().setSettings({ model: 'seedream-5.5', apiMode: 'images' })
+    useStore.setState({ params: { ...DEFAULT_PARAMS, size: '9:16', seedreamResolution: '1K' } })
+    await submitTask()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
+    const task = useStore.getState().tasks[0]
+    expect((await getAllTasks()).find(saved => saved.id === task.id)).toMatchObject({ apiModel: 'seedream-5.5', params: { size: '9:16', seedreamResolution: '1K' } })
+    useStore.getState().setSettings({ model: 'seedream-v5.5' })
+    await retryTask(task)
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(callImageApi).mock.calls[1][0]).toMatchObject({ settings: { model: 'seedream-5.5' }, params: { size: '9:16', seedreamResolution: '1K' } })
+    await reuseConfig(task)
+    expect(useStore.getState().settings.model).toBe('seedream-5.5')
+    expect(useStore.getState().params).toMatchObject({ size: '9:16', seedreamResolution: '1K' })
+  })
+  it.each(['generate_image', 'generate_image_batch'])('persists Visionary Agent %s outputs with its separate resolution', async name => {
+    useStore.setState(state => ({ appMode: 'agent', settings: normalizeSettings({ ...state.settings, agentImageModel: 'seedream-5.5' }), params: { ...DEFAULT_PARAMS, size: '16:9', seedreamResolution: '2K' } }))
+    vi.mocked(callAgentResponsesApi).mockResolvedValueOnce({ text: '', images: [], outputItems: [{ type: 'function_call', name, call_id: 'visionary-tool', arguments: JSON.stringify(name === 'generate_image' ? { id: 'cup', prompt: 'cup' } : { images: [{ id: 'cup', prompt: 'cup' }] }) }] })
+      .mockResolvedValueOnce({ text: 'done', images: [], outputItems: [] })
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ settings: { model: 'seedream-5.5' }, params: { n: 1, size: '16:9', seedreamResolution: '2K' } })
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiModel: 'seedream-5.5', params: { seedreamResolution: '2K' } })
+  })
+  it('stops an Agent round after a Visionary timeout rather than automatically submitting again', async () => {
+    const { Seedream55VisionaryTimeoutError } = await import('./lib/seedream55')
+    useStore.setState(state => ({ appMode: 'agent', settings: normalizeSettings({ ...state.settings, agentImageModel: 'seedream-5.5' }) }))
+    vi.mocked(callAgentResponsesApi).mockResolvedValue({ text: '', images: [], outputItems: [{ type: 'function_call', name: 'generate_image', call_id: 'timeout-tool', arguments: '{"id":"cup","prompt":"cup"}' }] })
+    vi.mocked(callImageApi).mockRejectedValue(new Seedream55VisionaryTimeoutError())
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('error'))
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(callAgentResponsesApi).toHaveBeenCalledTimes(1)
+    expect(useStore.getState().tasks[0].error).toContain('New API')
+  })
+  it('keeps the original-task warning when the Gallery watchdog expires first', async () => {
+    vi.useFakeTimers()
+    useStore.getState().setSettings({ model: 'seedream-5.5', apiMode: 'images', timeout: 1 })
+    useStore.setState({ params: { ...DEFAULT_PARAMS, size: '1:1', seedreamResolution: '2K' } })
+    vi.mocked(callImageApi).mockImplementation(() => new Promise(() => {}))
+    await submitTask()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error' })
+    expect(useStore.getState().tasks[0].error).toMatch(/New API.*原任务/)
+    vi.useRealTimers()
+  })
+  it('asks to check the original New API task after restarting an interrupted Visionary generation', () => {
+    const task: TaskRecord = { id: 'interrupted-visionary', prompt: 'cup', params: { ...DEFAULT_PARAMS, size: '1:1', seedreamResolution: '2K' }, apiProvider: 'openai', apiModel: 'seedream-5.5', inputImageIds: [], outputImages: [], status: 'running', error: null, createdAt: 100, finishedAt: null, elapsed: null }
+    const result = markInterruptedOpenAIRunningTasks([task, { ...task, id: 'standard', apiModel: 'seedream-v5.5' }], 200)
+    expect(result.tasks[0]).toMatchObject({ status: 'error' })
+    expect(result.tasks[0].error).toMatch(/New API.*原任务/)
+    expect(result.tasks[1].error).toBe('请求中断')
+    expect(callImageApi).not.toHaveBeenCalled()
+  })
+  it('regenerates a historical Visionary Agent reply with its original line and resolution', async () => {
+    useStore.setState(state => ({ appMode: 'agent', settings: normalizeSettings({ ...state.settings, agentImageModel: 'seedream-5.5' }), params: { ...DEFAULT_PARAMS, size: '9:16', seedreamResolution: '1K' } }))
+    let calls = 0
+    vi.mocked(callAgentResponsesApi).mockImplementation(async () => ++calls % 2
+      ? { text: '', images: [], outputItems: [{ type: 'function_call', name: 'generate_image', call_id: `visionary-${calls}`, arguments: '{"id":"cup","prompt":"cup"}' }] }
+      : { text: 'done', images: [], outputItems: [] })
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done'))
+    const conversation = useStore.getState().agentConversations[0]
+    useStore.setState(state => ({ settings: normalizeSettings({ ...state.settings, agentImageModel: 'seedream-v5.5' }), params: { ...DEFAULT_PARAMS, size: '2K' } }))
+    await regenerateAgentAssistantMessage(conversation.id, conversation.rounds[0].id)
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(callImageApi).mock.calls[1][0]).toMatchObject({ settings: { model: 'seedream-5.5' }, params: { size: '9:16', seedreamResolution: '1K' } })
+  })
+
+  it('persists one task per output, model and size for history reuse', async () => {
+    useStore.setState({ params: { ...DEFAULT_PARAMS, size: '2048x1152', n: 2 } })
+    await submitTask()
+    await vi.waitFor(() => expect(useStore.getState().tasks.every(task => task.status === 'done')).toBe(true))
+    expect(useStore.getState().tasks).toHaveLength(2)
+    expect(callImageApi).toHaveBeenCalledTimes(2)
+    for (const [opts] of vi.mocked(callImageApi).mock.calls) expect(opts).toMatchObject({ settings: { model: 'seedream-v5.5', apiMode: 'images' }, params: { size: '2048x1152', n: 1 } })
+    const task = useStore.getState().tasks[0]
+    expect((await getAllTasks()).find(saved => saved.id === task.id)).toMatchObject({ apiModel: 'seedream-v5.5', params: { size: '2048x1152', n: 1 } })
+    await reuseConfig(task)
+    expect(useStore.getState().params.size).toBe('2048x1152')
+    await retryTask(task)
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledTimes(3))
+    expect(vi.mocked(callImageApi).mock.calls[2][0].params.size).toBe('2048x1152')
+  })
+  it.each(['generate_image', 'generate_image_batch'])('routes Agent %s through the selected image model', async name => {
+    useStore.setState({ appMode: 'agent' })
+    vi.mocked(callAgentResponsesApi).mockResolvedValueOnce({ text: '', images: [], outputItems: [{ type: 'function_call', name, call_id: 'seedream-tool', arguments: JSON.stringify(name === 'generate_image' ? { id: 'cup', prompt: 'cup' } : { images: [{ id: 'cup', prompt: 'cup' }] }) }] })
+      .mockResolvedValueOnce({ text: 'done', images: [], outputItems: [] })
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ settings: { model: 'seedream-v5.5', apiMode: 'images' }, params: { n: 1, size: '1.5K' } })
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiModel: 'seedream-v5.5', params: { size: '1.5K' } })
+  })
+})
+
 describe('Midjourney durable image tasks', () => {
   beforeEach(async () => {
     const profile = createDefaultOpenAIProfile({ id: 'mj-profile', apiKey: 'key', model: 'Midjourney v8.2-Low' })
@@ -132,7 +239,7 @@ describe('Midjourney durable image tasks', () => {
       await opts.onMidjourneySubmitting?.()
       await opts.onMidjourneyTaskEnqueued?.({ taskId: 'task-five' })
       const persisted = (await getAllTasks()).find(task => task.midjourney?.taskId === 'task-five')
-      expect(persisted).toMatchObject({ apiModel: 'Midjourney v8.2-Low', params: { n: 1, size: '16:9', midjourneyHd: true, midjourneyQuality: '2' } })
+      expect(persisted).toMatchObject({ apiModel: 'Midjourney-全系列', params: { n: 1, size: '16:9', midjourneyVersion: '8.2' }, midjourney: { version: '8.2' } })
       return { images: Array.from({ length: 5 }, (_, i) => `data:image/png;base64,image${i}`) }
     })
     await submitTask()
@@ -160,7 +267,40 @@ describe('Midjourney durable image tasks', () => {
     await retryTask(task)
     await vi.waitFor(() => expect(useStore.getState().tasks.find(item => item.id === task.id)?.status).toBe('done'))
     expect(useStore.getState().tasks).toHaveLength(1)
-    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ resumeMidjourneyTaskId: 'task-resume', settings: { model: 'Midjourney v8.2-High' } })
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ resumeMidjourneyTaskId: 'task-resume', settings: { model: 'Midjourney-全系列' }, params: { midjourneyVersion: '8.2' } })
+  })
+
+  it('recovers a persisted Niji task without requiring local reference files or making a new task group', async () => {
+    const task: TaskRecord = { id: 'mj-niji-resume', prompt: 'cup', params: { ...DEFAULT_PARAMS, size: '16:9', midjourneyNijiVersion: '7' }, apiProvider: 'openai', apiProfileId: 'mj-profile', apiModel: 'Midjourney-全系列', midjourney: { taskId: 'existing-public', nijiVersion: '7', phase: 'polling', recoverable: true }, inputImageIds: ['missing-original'], outputImages: [], status: 'running', error: null, createdAt: Date.now(), finishedAt: null, elapsed: null }
+    useStore.setState({ tasks: [task] })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: Array.from({ length: 4 }, (_, i) => `data:image/png;base64,niji-resume${i}`) })
+    await retryTask(task)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
+    expect(callImageApi).toHaveBeenCalledOnce()
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ resumeMidjourneyTaskId: 'existing-public', params: { midjourneyNijiVersion: '7' } })
+    expect(useStore.getState().tasks).toHaveLength(1)
+    expect(useStore.getState().tasks[0].outputImages).toHaveLength(4)
+    expect(useStore.getState().tasks[0].midjourney).toMatchObject({ taskId: 'existing-public', nijiVersion: '7', phase: 'success' })
+  })
+
+  it('does not migrate a custom-provider gallery submission with an identical legacy Midjourney model name', async () => {
+    const custom = { id: 'custom-mj', name: 'Custom MJ', template: 'http-image', submit: { path: 'render' } }
+    const profile = createDefaultOpenAIProfile({ id: 'custom-profile', provider: 'custom-mj', apiKey: 'mock-key', model: 'Midjourney v8.2-Low' })
+    useStore.setState({ settings: normalizeSettings({ ...DEFAULT_SETTINGS, customProviders: [custom], profiles: [profile], activeProfileId: profile.id } as never), params: { ...DEFAULT_PARAMS } })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: ['data:image/png;base64,custom'] })
+    await submitTask()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiProvider: 'custom-mj', apiModel: 'Midjourney v8.2-Low' })
+    expect(vi.mocked(callImageApi).mock.calls[0][0].settings.model).toBe('Midjourney v8.2-Low')
+  })
+
+  it('does not regenerate Midjourney history using an unrelated profile when its original profile was removed', async () => {
+    const task: TaskRecord = { id: 'mj-missing-profile', prompt: 'cup', params: { ...DEFAULT_PARAMS, midjourneyVersion: '7', size: '1:1' }, apiProvider: 'openai', apiProfileId: 'removed-profile', apiModel: 'Midjourney-全系列', midjourney: { taskId: 'original', phase: 'success' }, inputImageIds: [], outputImages: [], status: 'done', error: null, createdAt: Date.now(), finishedAt: Date.now(), elapsed: 1 }
+    useStore.setState({ tasks: [task] })
+    await retryTask(task)
+    expect(callImageApi).not.toHaveBeenCalled()
+    expect(useStore.getState().tasks).toEqual([task])
+    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('API 配置'), 'error')
   })
 
   it('does not blindly resubmit when the original submission has an unknown outcome', async () => {
@@ -172,13 +312,46 @@ describe('Midjourney durable image tasks', () => {
     expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('本站任务记录'), 'error')
   })
 
-  it('regenerates completed Midjourney history with its original line and params', async () => {
+  it('allows a fresh gallery attempt after reference upload fails before submission', async () => {
+    const { MidjourneyTaskError } = await import('./lib/midjourneyImageApi')
+    vi.mocked(callImageApi).mockRejectedValueOnce(new MidjourneyTaskError('素材上传失败，请稍后重试'))
+    await submitTask()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('error'))
+    const failedTask = useStore.getState().tasks[0]
+    expect(failedTask.midjourney).toEqual({ taskId: undefined, phase: 'failure', recoverable: false })
+
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: ['data:image/png;base64,retried'] })
+    await retryTask(failedTask)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
+    expect(useStore.getState().tasks).toHaveLength(2)
+    expect(callImageApi).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(callImageApi).mock.calls[1][0].resumeMidjourneyTaskId).toBeUndefined()
+  })
+
+  it('blocks another gallery submission after losing the creation response', async () => {
+    const { MidjourneyTaskError } = await import('./lib/midjourneyImageApi')
+    vi.mocked(callImageApi).mockImplementationOnce(async (opts) => {
+      await opts.onMidjourneySubmitting?.()
+      throw new MidjourneyTaskError('Failed to fetch')
+    })
+    await submitTask()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('error'))
+    const failedTask = useStore.getState().tasks[0]
+    expect(failedTask.midjourney?.phase).toBe('unknown')
+
+    await retryTask(failedTask)
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(useStore.getState().tasks).toHaveLength(1)
+    expect(useStore.getState().showToast).toHaveBeenCalledWith(expect.stringContaining('本站任务记录'), 'error')
+  })
+
+  it('regenerates old Midjourney history with the formal model and compatible parameters', async () => {
     const task: TaskRecord = { id: 'mj-old', prompt: 'a cup', params: { ...DEFAULT_PARAMS, size: '9:21', midjourneyHd: true, midjourneyQuality: '0.5' }, apiProvider: 'openai', apiProfileId: 'mj-profile', apiModel: 'Midjourney v8.2-High', midjourney: { taskId: 'old-id', phase: 'success' }, inputImageIds: [], outputImages: [], status: 'done', error: null, createdAt: Date.now(), finishedAt: Date.now(), elapsed: 1 }
     useStore.setState({ tasks: [task] })
     vi.mocked(callImageApi).mockResolvedValueOnce({ images: ['data:image/png;base64,new'] })
     await retryTask(task)
     await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
-    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ settings: { model: 'Midjourney v8.2-High' }, params: { size: '9:21', midjourneyHd: true, midjourneyQuality: '0.5' } })
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({ settings: { model: 'Midjourney-全系列' }, params: { size: '1:1', midjourneyVersion: '8.2' } })
     expect(useStore.getState().tasks[0].midjourney?.taskId).not.toBe('old-id')
   })
 
@@ -194,9 +367,44 @@ describe('Midjourney durable image tasks', () => {
     })
     await submitAgentMessage()
     await vi.waitFor(() => expect(useStore.getState().tasks[0]?.status).toBe('done'))
-    expect(useStore.getState().tasks[0]).toMatchObject({ apiModel: 'Midjourney v8.2-High', midjourney: { taskId: 'agent-public', phase: 'success' } })
+    expect(useStore.getState().tasks[0]).toMatchObject({ apiModel: 'Midjourney-全系列', midjourney: { taskId: 'agent-public', phase: 'success', version: '8.2' } })
     expect(useStore.getState().tasks[0].outputImages).toHaveLength(5)
     expect(callImageApi).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves a Niji version when regenerating an Agent message after changing the current model', async () => {
+    useStore.setState(state => ({ appMode: 'agent', params: { ...state.params, midjourneyVersion: undefined, midjourneyNijiVersion: '6' } }))
+    let calls = 0
+    vi.mocked(callAgentResponsesApi).mockImplementation(async () => ++calls % 2
+      ? { text: '', images: [], outputItems: [{ type: 'function_call', name: 'generate_image', call_id: `mj-version-${calls}`, arguments: '{"id":"cup","prompt":"cup"}' }] }
+      : { text: 'done', images: [], outputItems: [] })
+    vi.mocked(callImageApi).mockImplementation(async opts => {
+      await opts.onMidjourneyTaskEnqueued?.({ taskId: `version-task-${calls}` })
+      return { images: ['data:image/png;base64,niji'] }
+    })
+    await submitAgentMessage()
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done'))
+    const conversation = useStore.getState().agentConversations[0]
+    expect(useStore.getState().tasks[0]).toMatchObject({ params: { midjourneyNijiVersion: '6' }, midjourney: { nijiVersion: '6' } })
+    useStore.setState(state => ({ settings: normalizeSettings({ ...state.settings, agentImageModel: 'gpt-image-2' }), params: { ...DEFAULT_PARAMS } }))
+    await regenerateAgentAssistantMessage(conversation.id, conversation.rounds[0].id)
+    await vi.waitFor(() => expect(callImageApi).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(callImageApi).mock.calls[1][0]).toMatchObject({ settings: { model: 'Midjourney-全系列' }, params: { midjourneyNijiVersion: '6' } })
+    expect(vi.mocked(callImageApi).mock.calls[1][0].params.midjourneyVersion).toBeUndefined()
+    await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
+  })
+
+  it('reuses and regenerates a saved non-default Midjourney version without touching historical task IDs', async () => {
+    const task: TaskRecord = { id: 'mj-version-history', prompt: 'cup', params: { ...DEFAULT_PARAMS, size: '16:9', midjourneyVersion: '5.2' }, apiProvider: 'openai', apiProfileId: 'mj-profile', apiModel: 'Midjourney-全系列', midjourney: { taskId: 'parent-original', version: '5.2', phase: 'success' }, inputImageIds: [], outputImages: [], status: 'done', error: null, createdAt: Date.now(), finishedAt: Date.now(), elapsed: 1 }
+    useStore.setState({ tasks: [task] })
+    await reuseConfig(task)
+    expect(useStore.getState().params).toMatchObject({ midjourneyVersion: '5.2' })
+    vi.mocked(callImageApi).mockResolvedValueOnce({ images: ['data:image/png;base64,version'] })
+    await retryTask(task)
+    await vi.waitFor(() => expect(useStore.getState().tasks[0].status).toBe('done'))
+    expect(vi.mocked(callImageApi).mock.calls[0][0].params.midjourneyVersion).toBe('5.2')
+    expect(vi.mocked(callImageApi).mock.calls[0][0].resumeMidjourneyTaskId).toBeUndefined()
+    expect(task.midjourney?.taskId).toBe('parent-original')
   })
 
   it('prevents another paid Agent submission after losing the creation response', async () => {

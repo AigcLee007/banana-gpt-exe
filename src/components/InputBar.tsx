@@ -2,16 +2,17 @@ import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect, typ
 import { createPortal } from 'react-dom'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse, addImageFromFile, createInputImageFromFile, deleteImageIfUnreferenced, updateTaskInStore, removeMultipleTasks, getCachedImage, ensureImageCached, getActiveAgentRounds } from '../store'
 import { DEFAULT_PARAMS } from '../types'
-import { getActiveApiProfile, normalizeSettings } from '../lib/apiProfiles'
+import { getActiveApiProfile, normalizeAgentImageModel, normalizeSettings } from '../lib/apiProfiles'
 import { DEFAULT_FAL_IMAGE_SIZE, getChangedParams, getOutputImageLimitForSettings, normalizeParamsForSettings } from '../lib/paramCompatibility'
 import { GEMINI_ASPECT_RATIOS, GEMINI_IMAGE_SIZES, getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize, type GeminiAspectRatio, type GeminiImageSize } from '../lib/geminiImageSizing'
 import { getAtImageQuery, getImageMentionLabel, getPromptIndexFromVisibleIndex, getPromptMentionParts, getSelectedImageMentionLabel, getSelectedTextMentionLabel, imageMentionMatches, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, stripImageMentionMarkers } from '../lib/promptImageMentions'
-import { normalizeImageSize } from '../lib/size'
+import { normalize4KImageSize, normalizeImageSize } from '../lib/size'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { getSafeBoundingClientRect } from '../lib/domRect'
 import { collectAgentRoundOutputImageSlots } from '../lib/agentImageReferences'
-import { BANANA_GALLERY_MODELS, DEFAULT_GALLERY_MODEL, getActiveBananaModelForMode, getActiveBananaModelRouteForMode, getBananaDesktopParamGridColumnsForMode, getBananaModelCreditLabel, getBananaModelRoute, getBananaQualityOptions, getBananaSupportedSizeTiers, normalizeBananaModelId, usesGeminiImageParams } from '../lib/bananaModels'
+import { DEFAULT_GALLERY_MODEL, getActiveBananaModelForMode, getBananaDesktopParamGridColumnsForMode, getBananaModelCreditLabel, getBananaModelRoute, getBananaQualityOptions, getBananaSupportedSizeTiers, normalizeBananaModelId, usesGeminiImageParams } from '../lib/bananaModels'
+import { getSeedream55Size, getSeedream55LineSizeSelection, isSeedream55FamilyModel, isSeedream55VisionaryModel, SEEDREAM_55_RATIOS, SEEDREAM_55_SIZES, SEEDREAM_55_VISIONARY_SIZES, type Seedream55Size } from '../lib/seedream55'
 import { useHintTooltip } from '../hooks/useHintTooltip'
 import { downloadImageIds, formatExportFileTime } from '../lib/downloadImages'
 import { getInputBarClearance, INPUT_BAR_LAYOUT_EVENT } from '../lib/inputBarLayout'
@@ -27,7 +28,8 @@ import ImageOutputOptions from './ImageOutputOptions'
 import SizePickerModal from './SizePickerModal'
 import ViewportTooltip from './ViewportTooltip'
 import { ChevronDownIcon, CloseIcon } from './icons'
-import { getImageReferenceLimit, getMidjourneyRatios, isMidjourneyModel, MIDJOURNEY_QUALITIES } from '../lib/midjourneyModels'
+import { getImageReferenceLimit, getMidjourneyRatios, isMidjourneyModel } from '../lib/midjourneyModels'
+import { MIDJOURNEY_VERSION_OPTIONS, midjourneyVersionSelection } from '../lib/midjourneyVersions'
 
 
 function getMentionTagTextLength(el: Element) {
@@ -641,10 +643,7 @@ export default function InputBar() {
       ? settings
       : normalizeSettings({ ...settings, activeProfileId: activeProfile.id })
   ), [activeProfile.id, currentActiveProfile.id, settings])
-  const resolvedAgentImageModel = normalizeBananaModelId(settings.agentImageModel || DEFAULT_GALLERY_MODEL)
-  const agentImageModel = BANANA_GALLERY_MODELS.some((item) => item.model === resolvedAgentImageModel)
-    ? resolvedAgentImageModel
-    : DEFAULT_GALLERY_MODEL
+  const agentImageModel = normalizeAgentImageModel(settings.agentImageModel)
   const paramsNormalizationSettings = useMemo(() => {
     if (appMode !== 'agent') return effectiveSettings
     const normalized = normalizeSettings(effectiveSettings)
@@ -704,26 +703,30 @@ export default function InputBar() {
   const isFalTextToImage = isFalProvider && inputImages.length === 0
   const nDraftValue = Number(nInput)
   const effectiveNValue = Number.isNaN(nDraftValue) ? params.n : nDraftValue
-  const streamConcurrentByN = activeProfile.provider === 'openai' && activeProfile.streamImages === true && !isVectorOrAnimatedFormat(params.output_format) && !agentAutoImageCount && effectiveNValue > 1
   const nLimitHintText = agentAutoImageCount
     ? 'Agent 模式下数量由模型根据提示词自动决定'
     : isFalProvider
     ? `fal.ai 最大请求数量为 ${outputImageLimit}`
     : `OpenAI 最大请求数量为 ${outputImageLimit}`
-  const displaySize = isFalTextToImage && params.size === 'auto'
-    ? DEFAULT_FAL_IMAGE_SIZE
-    : normalizeImageSize(params.size) || DEFAULT_PARAMS.size
   const resolvedGalleryModel = normalizeBananaModelId((getImageGenerationModel(activeProfile) || activeProfile.model).replace(/^openai\//, ''))
   const galleryModel = resolvedGalleryModel || DEFAULT_GALLERY_MODEL
   const activeImageModel = getActiveBananaModelForMode(appMode === 'video' ? 'gallery' : appMode, galleryModel, agentImageModel)
-  const usesMidjourneyControls = isMidjourneyModel(activeImageModel)
+  const usesMidjourneyControls = activeProvider === 'openai' && isMidjourneyModel(activeImageModel)
+  const usesSeedream55Controls = activeProvider === 'openai' && isSeedream55FamilyModel(activeImageModel)
+  const usesSeedream55Visionary = usesSeedream55Controls && isSeedream55VisionaryModel(activeImageModel)
+  const seedream55Size = getSeedream55LineSizeSelection(activeImageModel, params)
+  const streamConcurrentByN = activeProfile.provider === 'openai' && activeProfile.streamImages === true && !usesSeedream55Controls && !isVectorOrAnimatedFormat(params.output_format) && !agentAutoImageCount && effectiveNValue > 1
   const referenceImageLimit = getImageReferenceLimit(activeImageModel)
   const hideOutputCompression = portalManaged && activeImageModel.startsWith('gpt-')
   const supportedSizeTiers = getBananaSupportedSizeTiers(activeImageModel)
-  const activeImageModelRoute = getActiveBananaModelRouteForMode(appMode === 'video' ? 'gallery' : appMode, galleryModel, agentImageModel)
-  const usesGeminiParamControls = activeImageModelRoute === 'gemini-native' || activeImageModelRoute === 'banana-t3-images'
+  const hasSingleSizeTier = supportedSizeTiers.length === 1
+  const sizeForControls = hasSingleSizeTier && supportedSizeTiers[0] === '4K'
+    ? normalize4KImageSize(params.size)
+    : isFalTextToImage && params.size === 'auto' ? DEFAULT_FAL_IMAGE_SIZE : params.size
+  const displaySize = normalizeImageSize(sizeForControls) || DEFAULT_PARAMS.size
+  const usesGeminiParamControls = usesGeminiImageParams(activeImageModel)
   const usesGeminiGalleryParams = appMode === 'gallery' && usesGeminiImageParams(galleryModel)
-  const transparentOutputAvailable = appMode === 'gallery' && !usesGeminiGalleryParams && !usesMidjourneyControls
+  const transparentOutputAvailable = appMode === 'gallery' && !usesGeminiGalleryParams && !usesMidjourneyControls && !usesSeedream55Controls
   const showTransparentOutputControl = transparentOutputAvailable && (params.output_format === 'png' || isVectorOrAnimatedFormat(params.output_format))
   const desktopParamGridColumns = hideOutputCompression
     ? showTransparentOutputControl ? 'grid-cols-7' : 'grid-cols-6'
@@ -1853,7 +1856,9 @@ export default function InputBar() {
               }
               const nextRoute = getBananaModelRoute(nextModel)
               const nextApiMode = nextRoute === 'openai-responses' ? 'responses' : 'images'
-              const nextSettings = normalizeSettings({ ...settings, model: nextModel, apiMode: nextApiMode })
+              const nextSettings = normalizeSettings({ ...settings, model: nextModel, apiMode: nextApiMode,
+                profiles: settings.profiles.map(profile => profile.id === settings.activeProfileId ? { ...profile, model: nextModel, apiMode: nextApiMode } : profile),
+              })
               const nextParams = normalizeParamsForSettings(params, nextSettings, { hasInputImages: inputImages.length > 0 })
               setSettings({ model: nextModel, apiMode: nextApiMode })
               const patch = getChangedParams(params, nextParams)
@@ -1886,14 +1891,26 @@ export default function InputBar() {
               options={getMidjourneyRatios(activeImageModel).map(value => ({ label: value, value }))} className={selectClass} />
           </label>
           <label className="flex flex-col gap-0.5">
-            <span className="text-gray-400 dark:text-gray-500 ml-1">质量</span>
-            <Select value={params.midjourneyQuality ?? '1'} onChange={(value) => setParams({ midjourneyQuality: value as typeof params.midjourneyQuality })}
-              options={MIDJOURNEY_QUALITIES.map(value => ({ label: value, value }))} className={selectClass} />
+            <span className="text-gray-400 dark:text-gray-500 ml-1">版本</span>
+            <Select value={params.midjourneyNijiVersion ? `niji:${params.midjourneyNijiVersion}` : `mj:${params.midjourneyVersion ?? '8.2'}`}
+              onChange={(value) => setParams(midjourneyVersionSelection(String(value)))}
+              options={MIDJOURNEY_VERSION_OPTIONS} className={selectClass} />
+          </label>
+        </>
+      ) : usesSeedream55Controls ? (
+        <>
+          <label className="flex flex-col gap-0.5">
+            <span className="text-gray-400 dark:text-gray-500 ml-1">比例</span>
+            <Select value={seedream55Size.ratio} onChange={value => setParams({ size: usesSeedream55Visionary ? String(value) : getSeedream55Size(seedream55Size.resolution, String(value)) })}
+              options={[
+                ...SEEDREAM_55_RATIOS.map(value => ({ label: value === 'auto' ? '自动' : value, value })),
+                ...(!SEEDREAM_55_RATIOS.some(ratio => ratio === seedream55Size.ratio) ? [{ label: seedream55Size.ratio, value: seedream55Size.ratio }] : []),
+              ]} className={selectClass} />
           </label>
           <label className="flex flex-col gap-0.5">
-            <span className="text-gray-400 dark:text-gray-500 ml-1">高清</span>
-            <Select value={params.midjourneyHd ? 'on' : 'off'} onChange={(value) => setParams({ midjourneyHd: value === 'on' })}
-              options={[{ label: '关闭', value: 'off' }, { label: '开启', value: 'on' }]} className={selectClass} />
+            <span className="text-gray-400 dark:text-gray-500 ml-1">清晰度</span>
+            <Select value={seedream55Size.resolution} onChange={value => setParams(usesSeedream55Visionary ? { seedreamResolution: String(value) as '1K' | '2K' } : { size: getSeedream55Size(String(value) as Seedream55Size, seedream55Size.ratio) })}
+              options={(usesSeedream55Visionary ? SEEDREAM_55_VISIONARY_SIZES : SEEDREAM_55_SIZES).map(value => ({ label: value, value }))} className={selectClass} />
           </label>
         </>
       ) : usesGeminiParamControls ? (
@@ -2051,7 +2068,7 @@ export default function InputBar() {
         <ButtonTooltip visible={nLimitHint.visible} text={nLimitHintText} />
         <ButtonTooltip visible={streamConcurrentByN && !nLimitHint.visible} text="When count is greater than 1, generation is split into parallel single-image requests." />
       </label>
-      {!usesGeminiParamControls && !usesMidjourneyControls && (
+      {!usesGeminiParamControls && !usesMidjourneyControls && !usesSeedream55Controls && (
         <ImageOutputOptions
           profile={getActiveApiProfile(paramsNormalizationSettings)}
           params={params}
@@ -2099,13 +2116,13 @@ export default function InputBar() {
         </div>
       )}
 
-      {showSizePicker && !usesGeminiParamControls && (
+      {showSizePicker && !usesGeminiParamControls && !usesSeedream55Controls && (
         <SizePickerModal
-          currentSize={isFalTextToImage && params.size === 'auto' ? DEFAULT_FAL_IMAGE_SIZE : params.size}
+          currentSize={sizeForControls}
           supportedTiers={supportedSizeTiers}
           onSelect={(size) => setParams({ size })}
           onClose={() => setShowSizePicker(false)}
-          allowAuto={!isFalTextToImage && !(supportedSizeTiers.length === 1 && supportedSizeTiers[0] === '1K')}
+          allowAuto={!isFalTextToImage && !hasSingleSizeTier}
         />
       )}
 
@@ -2239,6 +2256,11 @@ export default function InputBar() {
           <div className={portalManaged && appMode === 'agent' ? 'aap-agent-composer-scroll' : undefined}>
           {appMode === 'agent' && window.__AAP__?.baseUrl && <div className="flex flex-wrap items-center gap-2"><AgentInputOptions /><button type="button" onClick={() => { void pickStudioAssets().catch(() => showToast('素材暂未添加，请重试', 'error')) }} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5">从素材库选择</button></div>}
           {inputImages.length > 0 && renderImageThumbs()}
+          {usesMidjourneyControls && (
+            <p className="mb-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              Midjourney 参考图会在生成时上传至 Uguu，链接可公开访问，约 3 小时后过期。本地原图保留，每次新建任务重新上传。
+            </p>
+          )}
 
           {/* 输入框 */}
           <div className="relative grid">

@@ -1,4 +1,5 @@
-import { BANANA_GALLERY_MODELS, normalizeBananaModelId, type BananaGalleryModel } from './bananaModels'
+import { BANANA_SELECTABLE_MODELS, DEFAULT_GALLERY_MODEL, normalizeBananaModelId, type BananaGalleryModel } from './bananaModels'
+import { isCatalogModelVisible, type CatalogScope } from './imageModelCatalog'
 
 export interface ImageModelLine {
   model: string
@@ -16,7 +17,7 @@ export interface ImageModelFamily {
 
 export type ImageModelLineMemory = Record<string, string>
 
-export const IMAGE_MODEL_FAMILIES = BANANA_GALLERY_MODELS.reduce<ImageModelFamily[]>((families, entry: BananaGalleryModel) => {
+const ALL_IMAGE_MODEL_FAMILIES = BANANA_SELECTABLE_MODELS.reduce<ImageModelFamily[]>((families, entry: BananaGalleryModel) => {
   const id = entry.familyId ?? entry.model
   let family = families.find(item => item.id === id)
   if (!family) {
@@ -31,9 +32,16 @@ export const IMAGE_MODEL_FAMILIES = BANANA_GALLERY_MODELS.reduce<ImageModelFamil
   return families
 }, [])
 
-export function getImageModelFamily(model: string) {
+export function getImageModelFamilies(scope: CatalogScope = 'gallery'): ImageModelFamily[] {
+  return ALL_IMAGE_MODEL_FAMILIES.map(family => ({ ...family, lines: family.lines.filter(line => isCatalogModelVisible(line.model, scope)) }))
+    .filter(family => family.lines.length > 0)
+}
+
+export const IMAGE_MODEL_FAMILIES = getImageModelFamilies('gallery')
+
+export function getImageModelFamily(model: string, scope?: CatalogScope) {
   const id = normalizeBananaModelId(model)
-  return IMAGE_MODEL_FAMILIES.find(family => family.lines.some(line => line.model === id))
+  return (scope ? getImageModelFamilies(scope) : ALL_IMAGE_MODEL_FAMILIES).find(family => family.lines.some(line => line.model === id))
 }
 
 export function getImageModelSelectionLabel(model: string) {
@@ -44,11 +52,16 @@ export function getImageModelSelectionLabel(model: string) {
 }
 
 export function getPreferredImageModel(family: ImageModelFamily, memory: ImageModelLineMemory) {
-  return family.lines.find(line => line.model === memory[family.id])?.model ?? family.lines[0].model
+  return (family.lines.find(line => line.model === memory[family.id])
+    ?? family.lines.find(line => line.model === DEFAULT_GALLERY_MODEL)
+    ?? family.lines[0]).model
 }
 
-export function rememberImageModelLine(memory: ImageModelLineMemory, model: string): ImageModelLineMemory {
+export function rememberImageModelLine(memory: ImageModelLineMemory, model: string, preserveHiddenPreferenceIn?: CatalogScope): ImageModelLineMemory {
   const family = getImageModelFamily(model)
+  const previous = family && memory[family.id]
+  if (previous && preserveHiddenPreferenceIn && getImageModelFamily(previous)
+    && !getImageModelFamily(previous, preserveHiddenPreferenceIn)) return memory
   return family ? { ...memory, [family.id]: normalizeBananaModelId(model) } : memory
 }
 
@@ -57,9 +70,11 @@ export function parseImageModelLineMemory(raw: string | null): ImageModelLineMem
     const value: unknown = JSON.parse(raw ?? '{}')
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
     const result: ImageModelLineMemory = {}
-    for (const family of IMAGE_MODEL_FAMILIES) {
+    for (const family of ALL_IMAGE_MODEL_FAMILIES) {
       const saved = (value as Record<string, unknown>)[family.id]
-      if (family.lines.some(line => line.model === saved)) result[family.id] = saved as string
+      if (typeof saved !== 'string') continue
+      const model = normalizeBananaModelId(saved)
+      if (family.lines.some(line => line.model === model)) result[family.id] = model
     }
     return result
   } catch {

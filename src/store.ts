@@ -22,7 +22,7 @@ import type {
 } from './types'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_PARAMS } from './types'
 import { ensureGalleryImageAssets } from './lib/videoAssetBridge'
-import { DEFAULT_SETTINGS, getActiveApiProfile, getCustomProviderDefinition, mergeImportedSettings, normalizeSettings, redactManagedKeys, validateApiProfile } from './lib/apiProfiles'
+import { DEFAULT_SETTINGS, getActiveApiProfile, getCustomProviderDefinition, mergeImportedSettings, normalizeSettings, redactManagedKeys, restoreSavedImageSelections, validateApiProfile } from './lib/apiProfiles'
 import { dismissAllTooltips } from './lib/tooltipDismiss'
 import { remapImageMentionsForOrder, replaceImageMentionsForApi } from './lib/promptImageMentions'
 import {
@@ -62,6 +62,8 @@ import { getChangedParams, normalizeParamsForSettings } from './lib/paramCompati
 import { isVectorOrAnimatedFormat } from './lib/imageModels'
 import { AGENT_FIXED_MODEL, getBananaModelRoute, isGeminiNativeModel, normalizeBananaModelId, usesGeminiImageParams } from './lib/bananaModels'
 import { isMidjourneyModel, getImageReferenceLimit } from './lib/midjourneyModels'
+import { isSeedream55FamilyModel, isSeedream55VisionaryModel, Seedream55VisionaryTimeoutError } from './lib/seedream55'
+import { getMidjourneyTaskParams, migrateMidjourneyModel, resolveMidjourneyVersion, MIDJOURNEY_MODEL } from './lib/midjourneyVersions'
 import { MidjourneyTaskError } from './lib/midjourneyImageApi'
 import { createTransparentOutputMeta, getTransparentRequestParams, removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
@@ -422,6 +424,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
 
   return {
     id: round.id,
+    ...(round.midjourneyParams && typeof round.midjourneyParams === 'object' ? { midjourneyParams: { ...round.midjourneyParams } } : {}),
     index: typeof round.index === 'number' ? round.index : fallbackIndex + 1,
     parentRoundId: typeof round.parentRoundId === 'string' ? round.parentRoundId : null,
     userMessageId: round.userMessageId,
@@ -660,7 +663,7 @@ function mergePersistedState(persistedState: unknown, currentState: AppState): A
   if (!persistedState || typeof persistedState !== 'object') return currentState
 
   const persisted = persistedState as Partial<AppState>
-  const settings = normalizeSettings(persisted.settings ?? currentState.settings)
+  const settings = restoreSavedImageSelections(normalizeSettings(persisted.settings ?? currentState.settings))
   const hasPersistedAgentConversations = Array.isArray(persisted.agentConversations)
   if (hasPersistedAgentConversations && normalizeAgentConversations(persisted.agentConversations).length > 0) {
     agentConversationMigrationPending = true
@@ -1601,7 +1604,7 @@ export function getCodexCliPromptKey(settings: AppSettings): string {
 function isOpenAITask(task: TaskRecord) {
   // 放大任务有自己的断点续查流程，不能被当成普通生图任务中断、超时或重发（重发会再次扣费）
   if (task.upscale) return false
-  if (task.apiModel && isMidjourneyModel(task.apiModel)) return false
+  if ((task.apiProvider ?? 'openai') === 'openai' && task.apiModel && isMidjourneyModel(task.apiModel)) return false
   return (task.apiProvider ?? 'openai') !== 'fal'
 }
 
@@ -1637,7 +1640,7 @@ function isAsyncCustomProviderTask(settings: AppSettings, provider: string, hasI
 export function markInterruptedOpenAIRunningTasks(tasks: TaskRecord[], now = Date.now()) {
   const interruptedTasks: TaskRecord[] = []
   const updatedTasks = tasks.map((task) => {
-    if (task.status === 'running' && task.apiModel && isMidjourneyModel(task.apiModel)) {
+    if (task.status === 'running' && (task.apiProvider ?? 'openai') === 'openai' && task.apiModel && isMidjourneyModel(task.apiModel)) {
       if (task.midjourney?.taskId) return task
       const updated: TaskRecord = { ...task, status: 'error', error: '请求中断，尚未取得任务编号。请先检查本站任务记录，避免重复提交。', midjourney: { phase: 'unknown' }, finishedAt: now, elapsed: Math.max(0, now - task.createdAt) }
       interruptedTasks.push(updated)
@@ -1648,7 +1651,7 @@ export function markInterruptedOpenAIRunningTasks(tasks: TaskRecord[], now = Dat
     const updated: TaskRecord = {
       ...task,
       status: 'error',
-      error: OPENAI_INTERRUPTED_ERROR,
+      error: isSeedream55VisionaryModel(task.apiModel ?? '') ? '请求中断，请先在 New API 查询原任务，避免重复生成和扣费' : OPENAI_INTERRUPTED_ERROR,
       falRecoverable: false,
       finishedAt: now,
       elapsed: Math.max(0, now - task.createdAt),
@@ -1689,7 +1692,8 @@ function scheduleOpenAIWatchdog(taskId: string, timeoutSeconds: number, profile?
   const remainingMs = Math.max(0, timeoutMs - (Date.now() - task.createdAt))
   const timer = setTimeout(() => {
     openAIWatchdogTimers.delete(taskId)
-    const failed = failOpenAITaskIfStillRunning(taskId, createOpenAITimeoutError(timeoutSeconds, profile))
+    const error = isSeedream55VisionaryModel(task.apiModel ?? '') ? new Seedream55VisionaryTimeoutError().message : createOpenAITimeoutError(timeoutSeconds, profile)
+    const failed = failOpenAITaskIfStillRunning(taskId, error)
     if (failed) useStore.getState().showToast('OpenAI 任务请求超时', 'error')
   }, remainingMs)
   openAIWatchdogTimers.set(taskId, timer)
@@ -1903,7 +1907,8 @@ function scheduleMidjourneyRecovery(taskId: string, delayMs = 5000) {
 async function persistMidjourneyState(taskId: string, state: NonNullable<TaskRecord['midjourney']>) {
   const task = useStore.getState().tasks.find(item => item.id === taskId)
   if (!task) throw new Error('任务记录不存在，无法保存任务编号')
-  const updated = { ...task, midjourney: state }
+  const version = resolveMidjourneyVersion(getMidjourneyTaskParams(task))
+  const updated = { ...task, midjourney: { ...task.midjourney, version: version.version, nijiVersion: version.niji_version, ...state } }
   await putTask(updated)
   useStore.getState().setTasks(useStore.getState().tasks.map(item => item.id === taskId ? updated : item))
 }
@@ -2269,7 +2274,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     return
   }
 
-  if (appMode === 'gallery') {
+  if (appMode === 'gallery' && activeProfile.provider === 'openai') {
     const normalizedModel = normalizeBananaModelId(activeProfile.model)
     if (normalizedModel !== activeProfile.model) {
       activeProfile = { ...activeProfile, model: normalizedModel }
@@ -2282,10 +2287,10 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     return
   }
 
-  if (isMidjourneyModel(activeProfile.model)) {
+  if (activeProfile.provider === 'openai' && (isMidjourneyModel(activeProfile.model) || isSeedream55FamilyModel(activeProfile.model))) {
     const max = getImageReferenceLimit(activeProfile.model)
     if (inputImages.length > max) { showToast(`参考图最多 ${max} 张，请移除多余图片`, 'error'); return }
-    if (maskDraft) { showToast('Midjourney 基础生图不支持遮罩，请移除遮罩', 'error'); return }
+    if (maskDraft) { showToast(`${isSeedream55FamilyModel(activeProfile.model) ? 'Seedream 5.5' : 'Midjourney 基础生图'}不支持遮罩，请移除遮罩`, 'error'); return }
   }
 
   let orderedInputImages = inputImages
@@ -3219,6 +3224,7 @@ export async function submitAgentMessage() {
   }
   const round: AgentRound = {
     id: roundId,
+    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams } } : {}),
     index: shouldAppendToEditingRound && editingRound ? editingRound.index : parentPath.length + 1,
     parentRoundId,
     ...(editingRoundHasErrorAssistantMessage && editingRoundAssistantMessage ? { assistantMessageId: editingRoundAssistantMessage.id } : {}),
@@ -3317,10 +3323,13 @@ export async function regenerateAgentAssistantMessage(conversationId: string, ro
   }
 
   const inputImageIds = uniqueIds(sourceRound.inputImageIds)
-  const requestSettings = createSettingsForApiProfile(normalizedSettings, activeProfile)
+  const sourceImageTask = state.tasks.find(task => sourceRound.outputTaskIds.includes(task.id) && (task.apiProvider ?? 'openai') === 'openai' && (isMidjourneyModel(task.apiModel ?? '') || isSeedream55FamilyModel(task.apiModel ?? '')))
+  const savedImageParams = sourceRound.midjourneyParams ?? (sourceImageTask ? getMidjourneyTaskParams(sourceImageTask) : undefined)
+  const savedImageModel = sourceRound.midjourneyParams ? MIDJOURNEY_MODEL : sourceImageTask?.apiModel ?? MIDJOURNEY_MODEL
+  const requestSettings = createSettingsForApiProfile(savedImageParams ? { ...normalizedSettings, agentImageModel: savedImageModel } : normalizedSettings, activeProfile)
   const imageParamSettings = createAgentImageSettings(requestSettings)
   const normalizedParams = {
-    ...normalizeParamsForSettings(params, imageParamSettings, { hasInputImages: inputImageIds.length > 0, agent: true }),
+    ...normalizeParamsForSettings(savedImageParams ?? params, imageParamSettings, { hasInputImages: inputImageIds.length > 0, agent: true }),
     n: DEFAULT_PARAMS.n,
   }
   const now = Date.now()
@@ -3335,6 +3344,7 @@ export async function regenerateAgentAssistantMessage(conversationId: string, ro
         round.id === sourceRound.id
           ? {
               ...round,
+              ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams } } : {}),
               outputTaskIds: [],
               responseId: undefined,
               responseOutput: undefined,
@@ -3359,6 +3369,7 @@ export async function regenerateAgentAssistantMessage(conversationId: string, ro
   const newUserMessageId = genId()
   const newRound: AgentRound = {
     id: newRoundId,
+    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams } } : {}),
     index: sourceRound.index,
     parentRoundId: sourceRound.parentRoundId ?? null,
     userMessageId: newUserMessageId,
@@ -3424,6 +3435,7 @@ async function executeAgentRound(
     const shouldStreamAssistantMessage = activeProfile.streamImages === true
     const imageRequestSettings = createAgentImageSettings(requestSettings)
     const imageProfile = getActiveApiProfile(imageRequestSettings)
+    let visionaryTimeoutError: Seedream55VisionaryTimeoutError | null = null
     const streamingTaskIds: string[] = []
     const taskIdByToolCallId = new Map<string, string>()
 
@@ -3518,7 +3530,7 @@ async function executeAgentRound(
         rawImageUrls: image.rawImageUrls,
         ...(latestTask?.midjourney ? { midjourney: { ...latestTask.midjourney, phase: 'success' as const, recoverable: false } } : {}),
         actualParams,
-        actualParamsByImage: { [imgId]: actualParams },
+        actualParamsByImage: Object.fromEntries(outputIds.map(id => [id, actualParams])),
         revisedPromptByImage: image.revisedPrompt ? { [imgId]: image.revisedPrompt } : undefined,
         rawResponsePayload,
         status: 'done',
@@ -3627,6 +3639,7 @@ async function executeAgentRound(
     }) => {
       let result: Awaited<ReturnType<typeof callImageApi>>
       try {
+        if (visionaryTimeoutError) throw visionaryTimeoutError
         result = await callImageApi({
           settings: imageRequestSettings,
           prompt: replaceImageMentionsForApi(opts.prompt, opts.referenceImageDataUrls.length),
@@ -3644,6 +3657,7 @@ async function executeAgentRound(
             : undefined,
         })
       } catch (err) {
+        if (err instanceof Seedream55VisionaryTimeoutError) visionaryTimeoutError = err
         if (err instanceof MidjourneyTaskError) {
           const localId = taskIdByToolCallId.get(opts.toolCallId)
           if (localId) {
@@ -4078,6 +4092,8 @@ async function executeAgentRound(
         }
       }
 
+      if (visionaryTimeoutError) throw visionaryTimeoutError
+
       for (const fc of continueFunctionCalls) {
         toolCallsUsed += 1
         functionCallOutputs.push({
@@ -4247,7 +4263,7 @@ async function executeTask(taskId: string) {
   const { settings } = useStore.getState()
   const task = useStore.getState().tasks.find((t) => t.id === taskId)
   if (!task) return
-  const isMidjourney = Boolean(task.apiModel && isMidjourneyModel(task.apiModel))
+  const isMidjourney = Boolean((task.apiProvider ?? 'openai') === 'openai' && task.apiModel && isMidjourneyModel(task.apiModel))
   if (isMidjourney && midjourneyInFlight.has(taskId)) return
   if (isMidjourney) midjourneyInFlight.add(taskId)
   if (task.upscale) {
@@ -4269,7 +4285,7 @@ async function executeTask(taskId: string) {
   }
   let activeProfile = taskProfile ?? getActiveApiProfile(settings)
   if (typeof task.apiModel === 'string' && task.apiModel.trim()) {
-    const normalizedTaskModel = normalizeBananaModelId(task.apiModel)
+    const normalizedTaskModel = activeProfile.provider === 'openai' ? normalizeBananaModelId(task.apiModel) : task.apiModel
     if (normalizedTaskModel !== activeProfile.model) {
       activeProfile = { ...activeProfile, model: normalizedTaskModel }
     }
@@ -4290,13 +4306,14 @@ async function executeTask(taskId: string) {
   try {
     // 获取输入图片 data URLs
     const inputDataUrls: string[] = []
-    for (const imgId of task.inputImageIds) {
+    const resumesMidjourney = isMidjourney && Boolean(task.midjourney?.taskId)
+    for (const imgId of resumesMidjourney ? [] : task.inputImageIds) {
       const dataUrl = await ensureImageCached(imgId)
       if (!dataUrl) throw new Error('输入图片已不存在')
       inputDataUrls.push(dataUrl)
     }
     let maskDataUrl: string | undefined
-    if (task.maskImageId) {
+    if (task.maskImageId && !resumesMidjourney) {
       maskDataUrl = await ensureImageCached(task.maskImageId)
       if (!maskDataUrl) throw new Error('遮罩图片已不存在')
     }
@@ -4309,7 +4326,7 @@ async function executeTask(taskId: string) {
       settings: requestSettings,
       sourceMode: task.sourceMode ?? 'gallery',
       prompt: replaceImageMentionsForApi(requestPrompt, inputDataUrls.length),
-      params: task.params,
+      params: isMidjourney ? getMidjourneyTaskParams(task) : task.params,
       nativeTransparentBackground: task.params.transparent_output && isVectorOrAnimatedFormat(task.params.output_format),
       inputImageDataUrls: inputDataUrls,
       maskDataUrl,
@@ -4466,7 +4483,7 @@ async function executeTask(taskId: string) {
       const remoteId = err.taskId ?? latestTask.midjourney?.taskId
       updateTaskInStore(taskId, {
         status: 'error', error: err.message,
-        midjourney: { taskId: remoteId, phase: remoteId ? err.phase : 'unknown', recoverable: err.recoverable },
+        midjourney: { ...latestTask.midjourney, taskId: remoteId, phase: !remoteId && latestTask.midjourney?.phase === 'submitting' ? 'unknown' : err.phase, recoverable: err.recoverable },
         finishedAt: Date.now(), elapsed: Date.now() - task.createdAt,
       })
       if (remoteId && err.recoverable) scheduleMidjourneyRecovery(taskId)
@@ -4687,10 +4704,18 @@ export async function retryTask(task: TaskRecord) {
   }
   const { settings } = useStore.getState()
   const selectedProfile = getActiveApiProfile(settings)
-  const savedProfile = task.apiModel && isMidjourneyModel(task.apiModel) ? getTaskApiProfile(settings, task) : null
-  const activeProfile = savedProfile && task.apiModel ? { ...savedProfile, model: task.apiModel, apiMode: 'images' as const } : selectedProfile
+  const isMidjourneyHistory = (task.apiProvider ?? 'openai') === 'openai' && isMidjourneyModel(task.apiModel ?? '')
+  const preserveImageLine = isMidjourneyHistory || ((task.apiProvider ?? 'openai') === 'openai' && isSeedream55FamilyModel(task.apiModel ?? ''))
+  const savedProfile = preserveImageLine ? getTaskApiProfile(settings, task) : null
+  if (preserveImageLine && !savedProfile && (task.apiProfileId || selectedProfile.provider !== 'openai')) {
+    useStore.getState().showToast(`找不到此 ${isMidjourneyHistory ? 'Midjourney' : 'Seedream'} 任务使用的 API 配置，请先恢复配置`, 'error')
+    return
+  }
+  const activeProfile = preserveImageLine && task.apiModel
+    ? { ...(savedProfile ?? selectedProfile), model: migrateMidjourneyModel(task.apiModel), apiMode: 'images' as const }
+    : selectedProfile
   const retrySettings = createSettingsForApiProfile(settings, activeProfile)
-  const normalizedParams = normalizeParamsForSettings(task.params, retrySettings, { hasInputImages: task.inputImageIds.length > 0, agent: task.sourceMode === 'agent' })
+  const normalizedParams = normalizeParamsForSettings(getMidjourneyTaskParams(task), retrySettings, { hasInputImages: task.inputImageIds.length > 0, agent: task.sourceMode === 'agent' })
   const shouldUseTransparentOutput =
     normalizedParams.output_format === 'png' &&
     normalizedParams.transparent_output &&
@@ -4742,9 +4767,17 @@ export async function reuseConfig(task: TaskRecord) {
   const shouldTemporarilyReuseProfile = Boolean(matchedProfile && matchedProfile.id !== currentProfile.id)
   const missingReusedProfile = normalizedSettings.reuseTaskApiProfileTemporarily && !matchedProfile
   const taskProfileName = matchedProfile?.name ?? getTaskApiProfileName(task)
-  const paramsSettings = shouldTemporarilyReuseProfile && matchedProfile ? createSettingsForApiProfile(normalizedSettings, matchedProfile) : normalizedSettings
+  let paramsSettings = shouldTemporarilyReuseProfile && matchedProfile ? createSettingsForApiProfile(normalizedSettings, matchedProfile) : normalizedSettings
+  if ((task.apiProvider ?? 'openai') === 'openai' && task.apiModel && (isMidjourneyModel(task.apiModel) || isSeedream55FamilyModel(task.apiModel)) && currentProfile.provider === 'openai') {
+    // A history action explicitly selects its image model and version, without editing other profiles.
+    const target = matchedProfile ?? currentProfile
+    const profile = { ...target, model: migrateMidjourneyModel(task.apiModel), apiMode: 'images' as const }
+    paramsSettings = createSettingsForApiProfile(normalizedSettings, profile)
+    useStore.getState().setSettings({ profiles: paramsSettings.profiles, activeProfileId: paramsSettings.activeProfileId,
+      ...(task.sourceMode === 'agent' ? { agentImageModel: profile.model } : {}) })
+  }
 
-  setParams(normalizeParamsForSettings({ ...DEFAULT_PARAMS, ...task.params }, paramsSettings, { hasInputImages: task.inputImageIds.length > 0, agent: task.sourceMode === 'agent' }))
+  setParams(normalizeParamsForSettings({ ...DEFAULT_PARAMS, ...getMidjourneyTaskParams(task) }, paramsSettings, { hasInputImages: task.inputImageIds.length > 0, agent: task.sourceMode === 'agent' }))
   setReusedTaskApiProfile(
     shouldTemporarilyReuseProfile && matchedProfile ? matchedProfile.id : null,
     missingReusedProfile,

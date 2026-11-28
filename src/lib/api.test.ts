@@ -2,9 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS } from './apiProfiles'
 import { callImageApi, queryApiKeyBalance } from './api'
-import { AGENT_FIXED_MODEL, BANANA_GALLERY_MODELS, DEFAULT_GALLERY_MODEL, getActiveBananaModelForMode, getActiveBananaModelRouteForMode, getBananaDesktopParamGridColumnsForMode, getBananaModelByDisplayName, getBananaModelCreditLabel, getBananaModelCreditsPerImage, getBananaModelRoute, getBananaQualityOptions, getBananaSupportedSizeTiers, getBananaT3RequestModelForSize, normalizeBananaModelId, OFFICIAL_T3_MODEL } from './bananaModels'
+import { AGENT_FIXED_MODEL, BANANA_GALLERY_MODELS, DEFAULT_GALLERY_MODEL, getActiveBananaModelForMode, getActiveBananaModelRouteForMode, getBananaDesktopParamGridColumnsForMode, getBananaModelByDisplayName, getBananaModelCreditLabel, getBananaModelCreditsPerImage, getBananaModelRoute, getBananaQualityOptions, getBananaSupportedSizeTiers, normalizeBananaModelId, OFFICIAL_T3_MODEL } from './bananaModels'
 
-const NEW_OPENAI_IMAGE_MODELS = ['gpt-image-2.5-sunburst', 'gpt-image-2.5-sunburst-官渠（支持max）', 'gpt-image-2.5-flare', 'seedream-5-pro'] as const
+const NEW_OPENAI_IMAGE_MODELS = [
+  'gpt-image-2.5-sunburst', 'gpt-image-2.5-sunburst-official', 'gpt-image-2.5-sunburst-better',
+  'gpt-image-2-better', 'gpt-image-2.5-flare', 'seedream-5-pro',
+] as const
 
 function createOpenAIImagesSettings(overrides: Record<string, unknown> = {}) {
   return {
@@ -53,7 +56,7 @@ function createOpenAIResponsesSettingsWithModel(model: string, overrides: Record
   }
 }
 
-function createGeminiSettings(model: 'gemini-3-pro-image-preview' | 'nano-banana-pro' | 'gemini-3.1-flash-image-preview' | 'gemini-3.1-flash-lite-image' | 'nano-banana-pro-official-t3', overrides: Record<string, unknown> = {}) {
+function createGeminiSettings(model: string, overrides: Record<string, unknown> = {}) {
   return {
     ...DEFAULT_SETTINGS,
     ...overrides,
@@ -175,10 +178,19 @@ describe('callImageApi', () => {
   })
 
   it.each([
-    ['1K', 'Nano-banana-pro-1K', '1024x1024'],
-    ['2K', 'Nano-banana-pro-2K', '2048x2048'],
-    ['4K', 'Nano-banana-pro-4K', '4096x4096'],
-  ] as const)('routes official T3 %s text-to-image through images generations with compatible payload', async (imageSize, expectedModel, outputPixels) => {
+    ['nano-banana-pro-official-t3', '1K', 'nano-banana-pro-T3', '1024x1024'],
+    ['nano-banana-pro-official-t3', '2K', 'nano-banana-pro-T3', '2048x2048'],
+    ['nano-banana-pro-official-t3', '4K', 'nano-banana-pro-T3-4K', '4096x4096'],
+    ['nano-banana-pro-better', '1K', 'nano-banana-pro-better', '1024x1024'],
+    ['nano-banana-pro-better', '2K', 'nano-banana-pro-better', '2048x2048'],
+    ['nano-banana-pro-better', '4K', 'nano-banana-pro-better-4K', '4096x4096'],
+    ['nano-banana-2.1-T3', '1K', 'nano-banana-2.1-T3', '1024x1024'],
+    ['nano-banana-2.1-T3', '2K', 'nano-banana-2.1-T3', '2048x2048'],
+    ['nano-banana-2.1-T3', '4K', 'nano-banana-2.1-T3-4K', '4096x4096'],
+    ['nano-banana-2.1-better', '1K', 'nano-banana-2.1-better', '1024x1024'],
+    ['nano-banana-2.1-better', '2K', 'nano-banana-2.1-better', '2048x2048'],
+    ['nano-banana-2.1-better', '4K', 'nano-banana-2.1-better-4K', '4096x4096'],
+  ] as const)('routes %s at %s through Images with the configured model and size', async (model, imageSize, expectedModel, outputPixels) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       data: [{ b64_json: 'aW1hZ2U=' }],
     }), {
@@ -187,7 +199,7 @@ describe('callImageApi', () => {
     }))
 
     await callImageApi({
-      settings: createGeminiSettings('nano-banana-pro-official-t3'),
+      settings: createGeminiSettings(model),
       prompt: 'prompt',
       params: {
         ...DEFAULT_PARAMS,
@@ -215,6 +227,69 @@ describe('callImageApi', () => {
     expect(body.moderation).toBeUndefined()
   })
 
+  it.each([
+    ['nano-banana-pro', '1K', 'gallery', [], 'generations', 'nano-banana-pro'],
+    ['nano-banana-pro', '2K', 'gallery', ['data:image/png;base64,aW5wdXQ='], 'edits', 'nano-banana-pro'],
+    ['nano-banana-pro', '4K', 'agent', ['https://cdn.example.com/reference.png'], 'edits', 'nano-banana-pro'],
+    ['nano-banana-2.1-V', '1K', 'gallery', [], 'generations', 'nano-banana-2.1'],
+    ['nano-banana-2.1-V', '2K', 'gallery', ['data:image/png;base64,aW5wdXQ='], 'edits', 'nano-banana-2.1'],
+    ['nano-banana-2.1-V', '4K', 'agent', ['https://cdn.example.com/reference.png'], 'edits', 'nano-banana-2.1'],
+  ] as const)('sends Visionary stable %s at %s using the JSON Images protocol', async (model, imageSize, sourceMode, images, operation, requestModel) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
+    await callImageApi({
+      settings: createGeminiSettings(model),
+      sourceMode,
+      prompt: 'prompt',
+      params: { ...DEFAULT_PARAMS, geminiImageSize: imageSize, geminiAspectRatio: '16:9' },
+      inputImageDataUrls: [...images],
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/v1/images/' + operation)
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key')
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+    expect(JSON.parse(String(init?.body))).toEqual({
+      model: requestModel, prompt: 'prompt', size: '16:9', resolution: imageSize,
+      ...(images.length ? { images } : {}),
+    })
+  })
+
+  it.each([
+    ['nano-banana-pro', 13],
+    ['nano-banana-2.1-V', 9],
+  ] as const)('%s rejects more than %s reference images before submitting', async (model, limit) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request'))
+    await expect(callImageApi({
+      settings: createGeminiSettings(model), prompt: 'prompt',
+      params: DEFAULT_PARAMS,
+      inputImageDataUrls: Array(limit + 1).fill('https://cdn.example.com/reference.png'),
+    })).rejects.toThrow(`最多支持 ${limit} 张`)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['1K', '2K', '4K'] as const)('sends Nano Banana 2.1 discount at %s through the Gemini API', async imageSize => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] } }],
+    }))
+    await callImageApi({
+      settings: createGeminiSettings('nano-banana-2.1-L'), prompt: 'prompt',
+      params: { ...DEFAULT_PARAMS, geminiImageSize: imageSize },
+      inputImageDataUrls: [],
+    })
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/v1beta/models/gemini-nano-banana-2.1:generateContent')
+    expect(JSON.parse(String(init?.body)).generationConfig.imageConfig.imageSize).toBe(imageSize)
+  })
+
+  it('does not resubmit Visionary generation when the gateway times out', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 504 }))
+    await expect(callImageApi({
+      settings: createGeminiSettings('nano-banana-pro'), prompt: 'prompt',
+      params: DEFAULT_PARAMS, inputImageDataUrls: [],
+    })).rejects.toThrow('请先在 New API 查询原任务')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('routes official T3 image-to-image through images generations with compatible reference fields', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       data: [{ b64_json: 'aW1hZ2U=' }],
@@ -240,7 +315,7 @@ describe('callImageApi', () => {
     expect(String(fetchMock.mock.calls[0][0])).not.toContain('/v1/images/edits')
     const [, init] = fetchMock.mock.calls[0]
     const body = JSON.parse(String((init as RequestInit).body))
-    expect(body.model).toBe('Nano-banana-pro-4K')
+    expect(body.model).toBe('nano-banana-pro-T3-4K')
     expect(body.prompt).toBe('prompt')
     expect(body.aspect_ratio).toBe('9:16')
     expect(body.aspectRatio).toBe('9:16')
@@ -320,7 +395,7 @@ describe('callImageApi', () => {
 
     const [, init] = fetchMock.mock.calls[0]
     const body = JSON.parse(String((init as RequestInit).body))
-    expect(body.model).toBe('Nano-banana-pro-2K')
+    expect(body.model).toBe('nano-banana-pro-T3')
     expect(body.aspect_ratio).toBe('9:16')
     expect(body.aspectRatio).toBe('9:16')
     expect(body.imageSize).toBe('2K')
@@ -420,23 +495,12 @@ describe('callImageApi', () => {
     expect(result.rawImageUrls).toEqual([imageUrl])
   })
 
-  it('routes backup Nano Banana Pro through nano-banana-pro and keeps URL results for later proxied download', async () => {
+  it('keeps Visionary image URLs for later proxied download', async () => {
     const imageUrl = 'https://visionary.beer/api/generations/result.png'
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
-      if (url.includes('/v1beta/models/nano-banana-pro:generateContent')) {
-        return new Response(JSON.stringify({
-          id: '560276cf-aa3a-40cd-ba22-f3882b126d4a',
-          results: [
-            {
-              url: imageUrl,
-              content: '',
-            },
-          ],
-        }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
+      if (url.includes('/v1/images/generations')) {
+        return Response.json({ model: 'nano-banana-pro', data: [{ url: imageUrl }] })
       }
       throw new Error(`unexpected fetch: ${url}`)
     })
@@ -453,7 +517,7 @@ describe('callImageApi', () => {
       inputImageDataUrls: [],
     })
 
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/v1beta/models/nano-banana-pro:generateContent')
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/v1/images/generations')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(result.images).toEqual([imageUrl])
     expect(result.rawImageUrls).toEqual([imageUrl])
@@ -623,7 +687,10 @@ describe('callImageApi', () => {
     })
   })
 
-  it('routes GPT-Image-2(High) text-to-image to images generations', async () => {
+  it.each([
+    ['gpt-image-2-svip', 'gpt-image-2-better'],
+    ['gpt-image-2.5-sunburst-官渠（支持max）', 'gpt-image-2.5-sunburst-official'],
+  ])('routes saved model %s to its replacement in images generations', async (savedModel, requestModel) => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       data: [{ b64_json: 'aW1hZ2U=' }],
     }), {
@@ -632,7 +699,7 @@ describe('callImageApi', () => {
     }))
 
     await callImageApi({
-      settings: createOpenAIImagesSettingsWithModel('gpt-image-2-svip'),
+      settings: createOpenAIImagesSettingsWithModel(savedModel),
       prompt: 'prompt',
       params: { ...DEFAULT_PARAMS },
       inputImageDataUrls: [],
@@ -641,7 +708,21 @@ describe('callImageApi', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('/v1/images/generations')
     const [, init] = fetchMock.mock.calls[0]
     const body = JSON.parse(String((init as RequestInit).body))
-    expect(body.model).toBe('gpt-image-2-svip')
+    expect(body.model).toBe(requestModel)
+  })
+
+  it.each(['gpt-image-2.5-sunburst-better-4K', 'gpt-image-2-better-4K'])('requests only 4K on %s', async model => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] }))
+    await callImageApi({
+      settings: createOpenAIImagesSettingsWithModel(model),
+      prompt: 'prompt',
+      params: { ...DEFAULT_PARAMS, size: '1024x1024' },
+      inputImageDataUrls: [],
+    })
+
+    expect(getBananaSupportedSizeTiers(model)).toEqual(['4K'])
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
+    expect(body).toMatchObject({ model, size: '2880x2880' })
   })
 
   it('trims the API key before sending GPT Images Authorization headers', async () => {
@@ -785,7 +866,7 @@ describe('callImageApi', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/v1/images/edits'))).toBe(true)
     const editCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/v1/images/edits'))
     const formData = editCall?.[1] && (editCall[1] as RequestInit).body as FormData
-    expect(formData?.get('model')).toBe('gpt-image-2-svip')
+    expect(formData?.get('model')).toBe('gpt-image-2-better')
   })
 
   it.each(NEW_OPENAI_IMAGE_MODELS)('routes %s reference images through the existing Images edit payload', async (model) => {
@@ -1741,19 +1822,22 @@ describe('bananaModels', () => {
     ['gpt-image-2.6-flare', 3.7, '3.7 💎'],
     ['gpt-image-2.6-sunburst-1k', 1.5, '1.5 💎'],
     ['gpt-image-2.6-flare-1k', 1.5, '1.5 💎'],
-    ['Midjourney v8.2-Low', 2, '8 💎 / 组'],
-    ['Midjourney v8.2-High', 3, '12 💎 / 组'],
+    ['Midjourney v8.2-Low', 3, '3 💎/图，12 💎/组'],
+    ['Midjourney v8.2-High', 3, '3 💎/图，12 💎/组'],
     ['gemini-3-pro-image-preview', 5, '5.0 💎'],
-    ['gpt-image-2.5-sunburst', 3.75, '3.7 💎'],
-    ['gpt-image-2.5-sunburst-官渠（支持max）', 8.75, '8.7 💎'],
+    ['gpt-image-2.5-sunburst', 3.7, '3.7 💎'],
+    ['gpt-image-2.5-sunburst-official', 10, '10.0 💎'],
+    ['gpt-image-2.5-sunburst-better', 3.75, '3.75 💎'],
+    ['gpt-image-2.5-sunburst-better-4K', 5, '5.0 💎'],
     ['gpt-image-2.5-flare', 3.75, '3.7 💎'],
-    ['gpt-image-2', 3.75, '3.7 💎'],
+    ['gpt-image-2', 3.7, '3.7 💎'],
+    ['gpt-image-2-better', 3.75, '3.75 💎'],
+    ['gpt-image-2-better-4K', 5, '5.0 💎'],
     ['seedream-5-pro', 3.125, '3.1 💎'],
     ['gemini-3.1-flash-image-preview', 2.5, '2.5 💎'],
     ['gemini-3.1-flash-lite-image', 1.25, '1.2 💎'],
     ['gpt-image-2-official', 10, '10.0 💎'],
     ['nano-banana-pro', 5, '5.0 💎'],
-    ['gpt-image-2-svip', 3.75, '3.7 💎'],
   ] as const)('calculates %s static image-model credits', (model, credits, label) => {
     expect(getBananaModelCreditsPerImage(model)).toBe(credits)
     expect(getBananaModelCreditLabel(model)).toBe(label)
@@ -1764,18 +1848,20 @@ describe('bananaModels', () => {
   })
 
   it.each([
-    ['1K', 'Nano-banana-pro-1K', 6.25],
-    ['2K', 'Nano-banana-pro-2K', 7.5],
-    ['4K', 'Nano-banana-pro-4K', 8.75],
-  ] as const)('maps official T3 %s to %s and charges %s credits', (imageSize, requestModel, credits) => {
-    expect(getBananaT3RequestModelForSize(imageSize)).toBe(requestModel)
-    expect(getBananaModelCreditsPerImage(OFFICIAL_T3_MODEL, imageSize)).toBe(credits)
-    const expectedLabels = { '1K': '6.2 💎', '2K': '7.5 💎', '4K': '8.7 💎' } as const
-    expect(getBananaModelCreditLabel(OFFICIAL_T3_MODEL, imageSize)).toBe(expectedLabels[imageSize])
+    [OFFICIAL_T3_MODEL, 10, 10, 12.5],
+    ['nano-banana-pro-better', 7, 7, 9],
+    ['gemini-3-pro-image-preview', 5, 5, 5],
+    ['nano-banana-pro', 5, 5, 5],
+    ['nano-banana-2.1-T3', 6, 6, 8],
+    ['nano-banana-2.1-better', 5, 5, 6],
+    ['nano-banana-2.1-L', 3.7, 3.7, 3.7],
+    ['nano-banana-2.1-V', 3.7, 3.7, 3.7],
+  ] as const)('displays the configured 1K, 2K and 4K prices for %s', (model, one, two, four) => {
+    expect(['1K', '2K', '4K'].map(size => getBananaModelCreditsPerImage(model, size as '1K' | '2K' | '4K'))).toEqual([one, two, four])
   })
 
   it('normalizes official T3 aliases and falls back for unknown or unpriced models', () => {
-    expect(getBananaModelCreditLabel(' Nano Banana Pro（官方T3） ', '2K')).toBe('7.5 💎')
+    expect(getBananaModelCreditLabel(' Nano Banana Pro（官方T3） ', '2K')).toBe('10.0 💎')
     expect(getBananaModelCreditsPerImage('unknown-model')).toBeUndefined()
     expect(getBananaModelCreditsPerImage('gpt-5.5')).toBeUndefined()
     expect(getBananaModelCreditLabel('unknown-model')).toBe('价格待配置')
@@ -1794,41 +1880,30 @@ describe('bananaModels', () => {
       supportsReferenceImages: true,
       supportedSizeTiers: ['1K', '2K', '4K'],
     })
-    expect(flare).toMatchObject({
-      model: 'gpt-image-2.5-flare',
-      providerRoute: 'openai-images',
-      supportsReferenceImages: true,
-      supportedSizeTiers: ['1K', '2K', '4K'],
-    })
-    expect(seedream).toMatchObject({
-      model: 'seedream-5-pro',
-      providerRoute: 'openai-images',
-      supportsReferenceImages: true,
-      supportedSizeTiers: ['1K', '2K'],
-    })
+    expect(flare).toBeUndefined()
+    expect(seedream).toBeUndefined()
     expect(visibleModels).toEqual(expect.arrayContaining([
       'gpt-image-2.5-sunburst',
-      'gpt-image-2.5-flare',
-      'seedream-5-pro',
+      'seedream-v5.5',
     ]))
     expect(getBananaSupportedSizeTiers('gpt-image-2.5-sunburst')).toEqual(['1K', '2K', '4K'])
     expect(getBananaSupportedSizeTiers('seedream-5-pro')).toEqual(['1K', '2K'])
     expect(normalizeBananaModelId('GPT Image 2.5 Sunburst')).toBe('gpt-image-2.5-sunburst')
   })
 
-  it('keeps the official Sunburst max-quality line after its standard line', () => {
-    const modelId = 'gpt-image-2.5-sunburst-官渠（支持max）'
+  it('puts the 2.5 Sunburst official max-quality line first and migrates its old name', () => {
+    const modelId = 'gpt-image-2.5-sunburst-official'
     const model = getBananaModelByDisplayName('GPT-Image-2.5 Sunburst(官渠，支持max）')
     const visibleModels = BANANA_GALLERY_MODELS.map((item) => item.model)
 
     expect(model).toMatchObject({
-      displayName: 'GPT-Image-2.5 Sunburst(官渠，支持max）',
+      lineLabel: '官转线路',
       model: modelId,
       providerRoute: 'openai-images',
       supportsReferenceImages: true,
       supportedSizeTiers: ['1K', '2K', '4K'],
     })
-    expect(visibleModels[visibleModels.indexOf('gpt-image-2.5-sunburst') + 1]).toBe(modelId)
+    expect(visibleModels.filter(id => id.startsWith('gpt-image-2.5-sunburst'))[0]).toBe(modelId)
     expect(getBananaModelRoute(modelId)).toBe('openai-images')
     expect(normalizeBananaModelId('GPT-Image-2.5 Sunburst(官渠，支持max）')).toBe(modelId)
     expect(getBananaQualityOptions(modelId)).toEqual(['auto', 'low', 'medium', 'high', 'xhigh', 'max'])
@@ -1836,35 +1911,29 @@ describe('bananaModels', () => {
     expect(getBananaQualityOptions('gpt-image-2.5-flare')).toEqual(['auto', 'low', 'medium', 'high'])
   })
 
-  it('shows Nano Banana 2 and the new image model lines', () => {
+  it('keeps retired Nano Banana models available for legacy lookups only', () => {
     const visibleModels = BANANA_GALLERY_MODELS.map((item) => item.model)
     const nanoBanana2 = getBananaModelByDisplayName('Nano Banana 2')
     const nanoBanana2Lite = getBananaModelByDisplayName('Nano Banana 2 Lite')
     const officialGptImage2 = getBananaModelByDisplayName('GPT-Image-2(官转线路，支持高质量4K）')
 
-    expect(nanoBanana2?.model).toBe('gemini-3.1-flash-image-preview')
-    expect(nanoBanana2?.providerRoute).toBe('gemini-native')
-    expect(nanoBanana2Lite?.model).toBe('gemini-3.1-flash-lite-image')
-    expect(nanoBanana2Lite?.providerRoute).toBe('gemini-native')
-    expect(nanoBanana2Lite?.supportsReferenceImages).toBe(true)
+    expect(nanoBanana2).toBeUndefined()
+    expect(nanoBanana2Lite).toBeUndefined()
     expect(officialGptImage2?.model).toBe('gpt-image-2-official')
     expect(officialGptImage2?.providerRoute).toBe('openai-images')
     expect(officialGptImage2?.supportsReferenceImages).toBe(true)
-    expect(visibleModels).toEqual(expect.arrayContaining([
-      'gemini-3.1-flash-image-preview',
-      'gemini-3.1-flash-lite-image',
-      'gpt-image-2-official',
-    ]))
+    expect(visibleModels).toContain('gpt-image-2-official')
+    expect(getBananaModelRoute('Nano Banana 2')).toBe('gemini-native')
     expect(getBananaModelRoute('gemini-3.1-flash-lite-image')).toBe('gemini-native')
     expect(getBananaModelRoute('gpt-image-2-official')).toBe('openai-images')
   })
 
-  it('maps GPT-Image-2（备用） display name to gpt-image-2-svip with images route', () => {
+  it('migrates the former GPT-Image-2 backup selection to the stable route', () => {
     const model = getBananaModelByDisplayName('GPT-Image-2（备用）')
-    expect(model?.model).toBe('gpt-image-2-svip')
+    expect(model?.model).toBe('gpt-image-2-better')
     expect(model?.providerRoute).toBe('openai-images')
     expect(getBananaModelRoute('gpt-image-2-svip')).toBe('openai-images')
-    expect(normalizeBananaModelId('GPT-Image-2(High)')).toBe('gpt-image-2-svip')
+    expect(normalizeBananaModelId('GPT-Image-2(High)')).toBe('gpt-image-2-better')
   })
 
   it('hides GPT-Image-2 Agent line from visible model list while preserving legacy mapping', () => {
@@ -1884,6 +1953,7 @@ describe('bananaModels', () => {
   it('uses the Agent image model route when deciding which parameter controls to show', () => {
     expect(getActiveBananaModelRouteForMode('agent', 'gpt-image-2', 'gemini-3-pro-image-preview')).toBe('gemini-native')
     expect(getActiveBananaModelRouteForMode('agent', 'gpt-image-2', 'nano-banana-pro-official-t3')).toBe('banana-t3-images')
+    expect(getActiveBananaModelRouteForMode('agent', 'gpt-image-2', 'nano-banana-2.1-V')).toBe('visionary-images')
     expect(getActiveBananaModelRouteForMode('agent', 'gemini-3-pro-image-preview', 'gpt-image-2')).toBe('openai-images')
     expect(getActiveBananaModelRouteForMode('gallery', 'gemini-3-pro-image-preview', 'gpt-image-2')).toBe('gemini-native')
   })
@@ -1906,28 +1976,32 @@ describe('bananaModels', () => {
   it('shows the configured gallery models and hides the legacy GPT Agent line', () => {
     const visibleModels = BANANA_GALLERY_MODELS.map((item) => item.model)
     expect(visibleModels).toEqual([
+      'nano-banana-pro-official-t3',
+      'nano-banana-pro-better',
       'gemini-3-pro-image-preview',
+      'nano-banana-pro',
+      'nano-banana-2.1-T3',
+      'nano-banana-2.1-better',
+      'nano-banana-2.1-L',
+      'nano-banana-2.1-V',
+      'gpt-image-2.6-sunburst-official',
+      'gpt-image-2.6-sunburst-better',
+      'gpt-image-2.6-sunburst-better-4K',
       'gpt-image-2.6-sunburst',
       'gpt-image-2.6-sunburst-1k',
-      'Midjourney v8.2-Low',
-      'Midjourney v8.2-High',
-      'gpt-image-2.6-flare',
-      'gpt-image-2.6-flare-1k',
+      'gpt-image-2.5-sunburst-official',
+      'gpt-image-2.5-sunburst-better',
+      'gpt-image-2.5-sunburst-better-4K',
       'gpt-image-2.5-sunburst',
-      'gpt-image-2.5-sunburst-官渠（支持max）',
-      'gpt-image-2.5-flare',
-      'gpt-image-2',
-      'seedream-5-pro',
-      'gemini-3.1-flash-image-preview',
-      'gemini-3.1-flash-lite-image',
-      'nano-banana-pro-official-t3',
       'gpt-image-2-official',
-      'nano-banana-pro',
-      'gpt-image-2-svip',
+      'gpt-image-2-better',
+      'gpt-image-2-better-4K',
+      'gpt-image-2',
+      'seedream-v5.5',
+      'seedream-5.5',
+      'Midjourney-全系列',
     ])
     expect(visibleModels).toContain('nano-banana-pro-official-t3')
-    expect(visibleModels).toContain('gpt-image-2-svip')
-    expect(visibleModels).toContain('gemini-3.1-flash-image-preview')
     expect(visibleModels).not.toContain('gpt-5.5')
   })
 
@@ -1936,22 +2010,23 @@ describe('bananaModels', () => {
   })
 
   it('keeps the discount Nano Banana Pro as the default gallery model', () => {
-    const model = getBananaModelByDisplayName('Nano Banana Pro（优惠线路）')
+    const model = getBananaModelByDisplayName('Nano Banana Pro（特价线路）')
     expect(DEFAULT_GALLERY_MODEL).toBe('gemini-3-pro-image-preview')
     expect(model?.model).toBe(DEFAULT_GALLERY_MODEL)
     expect(model?.providerRoute).toBe('gemini-native')
     expect(normalizeBananaModelId('Nano Banana Pro')).toBe(DEFAULT_GALLERY_MODEL)
+    expect(normalizeBananaModelId('Nano Banana Pro（优惠线路）')).toBe(DEFAULT_GALLERY_MODEL)
   })
 
-  it('shows backup Nano Banana Pro as a separate visible Gemini line', () => {
-    const model = getBananaModelByDisplayName('Nano Banana Pro（备选）')
+  it('shows stable Nano Banana Pro as a separate visible Visionary line', () => {
+    const model = getBananaModelByDisplayName('Nano Banana Pro（稳定线路）')
     const visibleModels = BANANA_GALLERY_MODELS.map((item) => item.model)
     expect(model?.model).toBe('nano-banana-pro')
-    expect(model?.providerRoute).toBe('gemini-native')
+    expect(model?.providerRoute).toBe('visionary-images')
     expect(model?.supportsReferenceImages).toBe(true)
     expect(visibleModels).toContain('nano-banana-pro')
     expect(normalizeBananaModelId('Nano Banana Pro（备选）')).toBe('nano-banana-pro')
-    expect(getActiveBananaModelRouteForMode('agent', 'gpt-image-2', 'nano-banana-pro')).toBe('gemini-native')
+    expect(getActiveBananaModelRouteForMode('agent', 'gpt-image-2', 'nano-banana-pro')).toBe('visionary-images')
   })
 
   it('maps Nano Banana Pro official T3 display name to the banana T3 images route', () => {

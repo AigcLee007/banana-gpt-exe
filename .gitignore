@@ -11,5 +11,6 @@ release/
 output/playwright/
 /output/
 /tmp/
+/.local/
 /deploy/static/studio/
 *.log

@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS, type ApiProfile, type TaskParams, type CustomProviderDefinition } from '../types'
 import { callImageApi } from './api'
 import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } from './apiProfiles'
-import { BANANA_GALLERY_MODELS, getBananaModelRoute, getBananaSupportedSizeTiers } from './bananaModels'
+import { BANANA_GALLERY_MODELS, getBananaModelCreditLabel, getBananaModelRoute, getBananaSupportedSizeTiers } from './bananaModels'
 import { getImageModelFamily } from './imageModelSelection'
-import { normalizeImageSize } from './size'
+import { calculateImageSize, normalizeImageSize } from './size'
 import { MIME_MAP, pickActualParams } from './imageApiShared'
 import { normalizeParamsForSettings } from './paramCompatibility'
 
@@ -23,12 +23,77 @@ function responseMock(responses = false) {
 afterEach(() => vi.restoreAllMocks())
 
 describe('GPT Image 2.6 integration', () => {
-  it.each(['sunburst', 'flare'])('provides special offer and 1K animation lines for %s', variant => {
-    const model = `gpt-image-2.6-${variant}`
-    expect(getImageModelFamily(model)?.lines.map(line => [line.model, line.label])).toEqual([
-      [model, '优质特价线路'], [model + '-1k', '1K动图线路'],
+  it('lists five Sunburst lines including the dedicated 4K and 1K animation lines', () => {
+    expect(getImageModelFamily('gpt-image-2.6-sunburst')?.lines.map(line => [line.model, line.label])).toEqual([
+      ['gpt-image-2.6-sunburst-official', '官转线路'],
+      ['gpt-image-2.6-sunburst-better', '稳定优质'],
+      ['gpt-image-2.6-sunburst-better-4K', '4K专线'],
+      ['gpt-image-2.6-sunburst', '特价线路'],
+      ['gpt-image-2.6-sunburst-1k', '1K动图线路'],
     ])
-    expect(getBananaSupportedSizeTiers(model + '-1k')).toEqual(['1K'])
+    expect(getBananaSupportedSizeTiers('gpt-image-2.6-sunburst-1k')).toEqual(['1K'])
+    expect(getBananaSupportedSizeTiers('gpt-image-2.6-sunburst-better-4K')).toEqual(['4K'])
+  })
+
+  it('removes Flare from the picker while recognizing its legacy animation route', () => {
+    expect(getImageModelFamily('gpt-image-2.6-flare')).toBeUndefined()
+    expect(getImageModelFamily('gpt-image-2.6-flare-1k')).toBeUndefined()
+    expect(getImageModelFamily('gpt-image-2.5-flare')).toBeUndefined()
+    expect(getBananaSupportedSizeTiers('gpt-image-2.6-flare-1k')).toEqual(['1K'])
+  })
+
+  it.each([
+    ['gpt-image-2.6-sunburst-official', '4K', 'gpt-image-2.6-sunburst-official', '10.0 💎'],
+    ['gpt-image-2.6-sunburst-better', '1K', 'gpt-image-2.6-sunburst-better', '3.75 💎'],
+    ['gpt-image-2.6-sunburst-better', '2K', 'gpt-image-2.6-sunburst-better', '3.75 💎'],
+    ['gpt-image-2.6-sunburst-better', '4K', 'gpt-image-2.6-sunburst-better', '3.75 💎'],
+    ['gpt-image-2.6-sunburst-better-4K', '4K', 'gpt-image-2.6-sunburst-better-4K', '5.0 💎'],
+    ['gpt-image-2.6-sunburst', '4K', 'gpt-image-2.6-sunburst', '3.7 💎'],
+    ['gpt-image-2.6-sunburst-1k', '1K', 'gpt-image-2.6-sunburst-1k', '1.5 💎'],
+  ] as const)('sends %s at %s with the configured price', async (model, tier, requestModel, price) => {
+    const fetchMock = responseMock()
+    const size = calculateImageSize(tier, '21:9')!
+    await callImageApi({ settings: settings({ model }), prompt: 'test', params: params({ size }), inputImageDataUrls: [] })
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/v1/images/generations')
+    expect(JSON.parse(String(init?.body))).toMatchObject({ model: requestModel, size })
+    expect(getBananaModelCreditLabel(model, tier)).toBe(price)
+  })
+
+  it('uses the corrected model and 4K dimensions with an old saved selection', async () => {
+    const fetchMock = responseMock()
+    const model = 'gpt-image-2.6-sunburstbetter-4K'
+    await callImageApi({ settings: settings({ model }), prompt: 'test', params: params({ size: 'auto' }), inputImageDataUrls: [] })
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
+    expect(body).toMatchObject({ model: 'gpt-image-2.6-sunburst-better-4K', size: calculateImageSize('4K', '1:1') })
+  })
+
+  it('keeps the aspect ratio and enforces 4K on Agent multipart edits', async () => {
+    const fetchMock = responseMock()
+    await callImageApi({
+      settings: settings({ model: 'gpt-image-2.6-sunburst-better-4K' }), sourceMode: 'agent',
+      prompt: 'test', params: params({ size: '1024x768' }), inputImageDataUrls: ['data:image/png;base64,aW1hZ2U='],
+    })
+
+    const request = fetchMock.mock.calls.find(([, init]) => init?.body instanceof FormData)
+    expect(new URL(String(request?.[0])).pathname).toBe('/v1/images/edits')
+    const form = request?.[1]?.body as FormData
+    expect(form.get('model')).toBe('gpt-image-2.6-sunburst-better-4K')
+    expect(form.get('size')).toBe(calculateImageSize('4K', '4:3'))
+  })
+
+  it('preserves the text model and enforces 4K on the dedicated Responses image tool', async () => {
+    const fetchMock = responseMock(true)
+    await callImageApi({
+      settings: settings({ apiMode: 'responses', model: 'gpt-6.1-sol', imageGenerationModel: 'gpt-image-2.6-sunburstbetter-4K' }),
+      prompt: 'test', params: params({ size: '2048x2048' }), inputImageDataUrls: [],
+    })
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
+    expect(body.model).toBe('gpt-6.1-sol')
+    expect(body.tools[0]).toMatchObject({ model: 'gpt-image-2.6-sunburst-better-4K', size: calculateImageSize('4K', '1:1') })
   })
   it.each(['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2', 'seedream-5-pro'])('clears hidden format and complexity on %s', model => {
     expect(normalizeParamsForSettings(params({ output_format: 'webp', complexity: 'high' }), settings({ model })))
@@ -42,8 +107,8 @@ describe('GPT Image 2.6 integration', () => {
       expect(normalizeParamsForSettings(params({ size: 'auto' }), settings(profile)).size).toBe('1024x1024')
     }
   })
-  it.each(['sunburst', 'flare'])('registers %s on the Images API route', variant => {
-    const id = `gpt-image-2.6-${variant}`
+  it('registers Sunburst on the Images API route', () => {
+    const id = 'gpt-image-2.6-sunburst'
     expect(BANANA_GALLERY_MODELS.some(item => item.model === id)).toBe(true)
     expect(getBananaModelRoute(id)).toBe('openai-images')
   })

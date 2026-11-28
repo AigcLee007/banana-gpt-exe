@@ -1,16 +1,14 @@
 import { SIZE_TIERS, type SizeTier } from './size'
+import { imageLineCatalog } from './imageLineCatalog'
+import { getCatalogLine, getCatalogModelOrder, isCatalogModelVisible, type CatalogScope } from './imageModelCatalog'
+import { MIDJOURNEY_MODEL, migrateMidjourneyModel } from './midjourneyVersions'
+import { SEEDREAM_55_MODEL, SEEDREAM_55_VISIONARY_MODEL, SEEDREAM_55_OUTPUT_CREDITS, SEEDREAM_55_REFERENCE_CREDITS, SEEDREAM_55_VISIONARY_OUTPUT_CREDITS } from './seedream55'
 
-export type BananaModelRoute = 'gemini-native' | 'banana-t3-images' | 'openai-images' | 'openai-responses' | 'midjourney'
+export type BananaModelRoute = 'gemini-native' | 'banana-t3-images' | 'visionary-images' | 'openai-images' | 'openai-responses' | 'midjourney' | 'seedream-images' | 'seedream-visionary-images'
 export type BananaQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export const CREDITS_PER_YUAN = 12.5
 export const OFFICIAL_T3_MODEL = 'nano-banana-pro-official-t3'
-
-const BANANA_T3_BY_SIZE: Record<SizeTier, { requestModel: string; yuan: number }> = {
-  '1K': { requestModel: 'Nano-banana-pro-1K', yuan: 0.5 },
-  '2K': { requestModel: 'Nano-banana-pro-2K', yuan: 0.6 },
-  '4K': { requestModel: 'Nano-banana-pro-4K', yuan: 0.7 },
-}
 
 export interface BananaGalleryModel {
   displayName: string
@@ -29,6 +27,8 @@ export interface BananaGalleryModel {
   pricePerImageYuan?: number
   pricePerImageCredits?: number
   groupPrice?: { credits: number; imageCount: number }
+  pricePerTaskCredits?: number
+  sizes?: Partial<Record<SizeTier, { requestModel: string; credits: number }>>
 }
 
 export const AGENT_TEXT_MODELS = [
@@ -39,68 +39,113 @@ export const AGENT_TEXT_MODELS = [
 export type AgentTextModel = typeof AGENT_TEXT_MODELS[number]['model']
 export const AGENT_FIXED_MODEL: AgentTextModel = AGENT_TEXT_MODELS[0].model
 
-export const BANANA_MODEL_REGISTRY = [
-  {
-    displayName: 'Nano Banana Pro（优惠线路）',
-    model: 'gemini-3-pro-image-preview',
-    familyId: 'nano-banana-pro',
-    familyLabel: 'Nano Banana Pro',
-    lineLabel: '优惠线路',
-    lineShortLabel: '优惠',
-    providerRoute: 'gemini-native',
+const CATALOG_FAMILY_LABELS = {
+  'nano-banana-pro': 'Nano Banana Pro',
+  'nano-banana-2.1': 'Nano Banana 2.1',
+}
+
+const CATALOG_LINES = imageLineCatalog.lines.map(line => {
+  const familyLabel = CATALOG_FAMILY_LABELS[line.familyId]
+  return {
+    ...line,
+    displayName: `${familyLabel}（${line.lineLabel}）`,
+    familyLabel,
     supportsReferenceImages: true,
-    pricePerImageYuan: 0.4,
+    capabilities: ['1K / 2K / 4K'],
+  }
+})
+
+const SUNBURST_4K_MODEL = 'gpt-image-2.6-sunburst-better-4K'
+
+const SUNBURST_LINE_DEFAULTS = {
+  familyId: 'gpt-image-2.6-sunburst',
+  familyLabel: 'GPT-Image-2.6 Sunburst',
+  providerRoute: 'openai-images',
+  supportsReferenceImages: true,
+  qualityOptions: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
+} as const
+
+const SUNBURST_25_OFFICIAL_MODEL = 'gpt-image-2.5-sunburst-official'
+const GPT_IMAGE_2_BETTER_MODEL = 'gpt-image-2-better'
+
+const SUNBURST_25_LINE_DEFAULTS = {
+  familyId: 'gpt-image-2.5-sunburst',
+  familyLabel: 'GPT-Image-2.5 Sunburst',
+  providerRoute: 'openai-images',
+  supportsReferenceImages: true,
+  supportedSizeTiers: SIZE_TIERS,
+} as const
+
+const GPT_IMAGE_2_LINE_DEFAULTS = {
+  familyId: 'gpt-image-2',
+  familyLabel: 'GPT-Image-2',
+  providerRoute: 'openai-images',
+  supportsReferenceImages: true,
+  supportedSizeTiers: SIZE_TIERS,
+} as const
+
+export const BANANA_MODEL_REGISTRY = [
+  ...CATALOG_LINES,
+  {
+    ...SUNBURST_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.6 Sunburst（官转线路）',
+    model: 'gpt-image-2.6-sunburst-official',
+    lineLabel: '官转线路',
+    lineShortLabel: '官转',
+    supportedSizeTiers: SIZE_TIERS,
+    pricePerImageCredits: 10,
   },
   {
+    ...SUNBURST_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.6 Sunburst（稳定优质）',
+    model: 'gpt-image-2.6-sunburst-better',
+    lineLabel: '稳定优质',
+    lineShortLabel: '稳定优质',
+    supportedSizeTiers: SIZE_TIERS,
+    pricePerImageCredits: 3.75,
+  },
+  {
+    ...SUNBURST_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.6 Sunburst（4K专线）',
+    model: SUNBURST_4K_MODEL,
+    lineLabel: '4K专线',
+    lineShortLabel: '4K专线',
+    capabilities: ['仅 4K'],
+    supportedSizeTiers: ['4K'],
+    pricePerImageCredits: 5,
+  },
+  {
+    ...SUNBURST_LINE_DEFAULTS,
     displayName: 'GPT-Image-2.6 Sunburst',
     model: 'gpt-image-2.6-sunburst',
     pricePerImageCredits: 3.7,
-    familyId: 'gpt-image-2.6-sunburst',
-    familyLabel: 'GPT-Image-2.6 Sunburst',
-    lineLabel: '优质特价线路',
-    lineShortLabel: '优质特价',
+    lineLabel: '特价线路',
+    lineShortLabel: '特价',
     capabilities: ['支持 Max'],
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
     supportedSizeTiers: SIZE_TIERS,
-    qualityOptions: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
+    ...SUNBURST_LINE_DEFAULTS,
     displayName: 'GPT-Image-2.6 Sunburst（1K动图线路）',
     model: 'gpt-image-2.6-sunburst-1k',
     pricePerImageCredits: 1.5,
-    familyId: 'gpt-image-2.6-sunburst',
-    familyLabel: 'GPT-Image-2.6 Sunburst',
     lineLabel: '1K动图线路',
     lineShortLabel: '1K动图',
     capabilities: ['仅 1K', 'GIF / SVG', '复杂度'],
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
     supportedSizeTiers: ['1K'],
     supportsOutputOptions: true,
-    qualityOptions: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
-    displayName: 'Midjourney v8.2（特惠版）',
-    model: 'Midjourney v8.2-Low',
-    groupPrice: { credits: 8, imageCount: 4 },
+    displayName: 'Midjourney 全系列',
+    model: MIDJOURNEY_MODEL,
+    // User-confirmed price for one task group, independent of returned image count.
+    pricePerTaskCredits: 12,
+    pricePerImageCredits: 3,
     familyId: 'midjourney-v82',
-    familyLabel: 'Midjourney v8.2',
-    lineLabel: '特惠版',
-    lineShortLabel: '特惠版',
-    capabilities: ['1 张参考图', '高清生成', '按次生成多图'],
-    providerRoute: 'midjourney',
-    supportsReferenceImages: true,
-  },
-  {
-    displayName: 'Midjourney v8.2（稳定版）',
-    model: 'Midjourney v8.2-High',
-    groupPrice: { credits: 12, imageCount: 4 },
-    familyId: 'midjourney-v82',
-    familyLabel: 'Midjourney v8.2',
-    lineLabel: '稳定版',
-    lineShortLabel: '稳定版',
-    capabilities: ['5 张参考图', '高清生成', '按次生成多图'],
+    familyLabel: 'Midjourney 全系列',
+    lineLabel: '全系列',
+    lineShortLabel: '全系列',
+    capabilities: ['12 个版本', '5 张参考图', '一次通常 4 张'],
     providerRoute: 'midjourney',
     supportsReferenceImages: true,
   },
@@ -134,30 +179,76 @@ export const BANANA_MODEL_REGISTRY = [
     qualityOptions: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
   },
   {
-    displayName: 'GPT-Image-2.5 Sunburst',
-    model: 'gpt-image-2.5-sunburst',
-    familyId: 'gpt-image-2.5-sunburst',
-    familyLabel: 'GPT-Image-2.5 Sunburst',
-    lineLabel: '标准线路',
-    lineShortLabel: '标准',
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
-    supportedSizeTiers: SIZE_TIERS,
-    pricePerImageYuan: 0.3,
+    ...SUNBURST_25_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.5 Sunburst（官转线路）',
+    model: SUNBURST_25_OFFICIAL_MODEL,
+    lineLabel: '官转线路',
+    lineShortLabel: '官转',
+    capabilities: ['支持 Max'],
+    qualityOptions: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
+    pricePerImageCredits: 10,
   },
   {
-    displayName: 'GPT-Image-2.5 Sunburst(官渠，支持max）',
-    model: 'gpt-image-2.5-sunburst-官渠（支持max）',
-    familyId: 'gpt-image-2.5-sunburst',
-    familyLabel: 'GPT-Image-2.5 Sunburst',
-    lineLabel: '官渠线路',
-    lineShortLabel: '官渠',
-    capabilities: ['支持 Max'],
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
-    supportedSizeTiers: SIZE_TIERS,
-    qualityOptions: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'],
-    pricePerImageYuan: 0.7,
+    ...SUNBURST_25_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.5 Sunburst（稳定优质）',
+    model: 'gpt-image-2.5-sunburst-better',
+    lineLabel: '稳定优质',
+    lineShortLabel: '稳定优质',
+    pricePerImageCredits: 3.75,
+  },
+  {
+    ...SUNBURST_25_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.5 Sunburst（4K专线）',
+    model: 'gpt-image-2.5-sunburst-better-4K',
+    lineLabel: '4K专线',
+    lineShortLabel: '4K专线',
+    capabilities: ['仅 4K'],
+    supportedSizeTiers: ['4K'],
+    pricePerImageCredits: 5,
+  },
+  {
+    ...SUNBURST_25_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2.5 Sunburst',
+    model: 'gpt-image-2.5-sunburst',
+    lineLabel: '特价线路',
+    lineShortLabel: '特价',
+    pricePerImageCredits: 3.7,
+  },
+  {
+    ...GPT_IMAGE_2_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2（官转线路）',
+    model: 'gpt-image-2-official',
+    lineLabel: '官转线路',
+    lineShortLabel: '官转',
+    capabilities: ['高质量 4K'],
+    pricePerImageCredits: 10,
+  },
+  {
+    ...GPT_IMAGE_2_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2（稳定优质）',
+    model: GPT_IMAGE_2_BETTER_MODEL,
+    lineLabel: '稳定优质',
+    lineShortLabel: '稳定优质',
+    pricePerImageCredits: 3.75,
+  },
+  {
+    ...GPT_IMAGE_2_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2（4K专线）',
+    model: 'gpt-image-2-better-4K',
+    lineLabel: '4K专线',
+    lineShortLabel: '4K专线',
+    capabilities: ['仅 4K'],
+    supportedSizeTiers: ['4K'],
+    pricePerImageCredits: 5,
+  },
+  {
+    ...GPT_IMAGE_2_LINE_DEFAULTS,
+    displayName: 'GPT-Image-2（特价线路）',
+    model: 'gpt-image-2',
+    lineLabel: '特价线路',
+    lineShortLabel: '特价',
+    capabilities: ['支持 4K'],
+    pricePerImageCredits: 3.7,
   },
   {
     displayName: 'GPT-Image-2.5 Flare',
@@ -172,18 +263,7 @@ export const BANANA_MODEL_REGISTRY = [
     pricePerImageYuan: 0.3,
   },
   {
-    displayName: 'GPT-Image-2(4K线路）',
-    model: 'gpt-image-2',
-    familyId: 'gpt-image-2',
-    familyLabel: 'GPT-Image-2',
-    lineLabel: '4K 线路',
-    lineShortLabel: '4K',
-    capabilities: ['支持 4K'],
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
-    pricePerImageYuan: 0.3,
-  },
-  {
+    // Legacy metadata remains available for historical records, but this model is retired below.
     displayName: 'Seedream 5 Pro (1K/2K)',
     model: 'seedream-5-pro',
     familyId: 'seedream-5-pro',
@@ -195,6 +275,34 @@ export const BANANA_MODEL_REGISTRY = [
     supportsReferenceImages: true,
     supportedSizeTiers: ['1K', '2K'],
     pricePerImageYuan: 0.25,
+  },
+  {
+    displayName: 'Seedream 5.5',
+    model: SEEDREAM_55_MODEL,
+    familyId: SEEDREAM_55_MODEL,
+    familyLabel: 'Seedream 5.5',
+    lineLabel: '官转线路',
+    lineShortLabel: '官转',
+    capabilities: ['1K / 1.5K / 2K', '支持画幅比例', '最多 10 张参考图', '各尺寸同价'],
+    providerRoute: 'seedream-images',
+    supportsReferenceImages: true,
+    supportedSizeTiers: ['1K', '2K'],
+    qualityOptions: ['auto'],
+    pricePerImageCredits: SEEDREAM_55_OUTPUT_CREDITS,
+  },
+  {
+    displayName: 'Seedream 5.5（特价线路）',
+    model: SEEDREAM_55_VISIONARY_MODEL,
+    familyId: SEEDREAM_55_MODEL,
+    familyLabel: 'Seedream 5.5',
+    lineLabel: '特价线路',
+    lineShortLabel: '特价',
+    capabilities: ['1K / 2K', '不支持 1.5K', '最多 9 张参考图', '不支持遮罩'],
+    providerRoute: 'seedream-visionary-images',
+    supportsReferenceImages: true,
+    supportedSizeTiers: ['1K', '2K'],
+    qualityOptions: ['auto'],
+    pricePerImageCredits: SEEDREAM_55_VISIONARY_OUTPUT_CREDITS,
   },
   {
     displayName: 'Nano Banana 2',
@@ -219,53 +327,6 @@ export const BANANA_MODEL_REGISTRY = [
     pricePerImageYuan: 0.1,
   },
   {
-    displayName: 'Nano Banana Pro（官方T3）',
-    model: OFFICIAL_T3_MODEL,
-    familyId: 'nano-banana-pro',
-    familyLabel: 'Nano Banana Pro',
-    lineLabel: '官方 T3',
-    lineShortLabel: '官方 T3',
-    capabilities: ['1K / 2K / 4K'],
-    providerRoute: 'banana-t3-images',
-    supportsReferenceImages: true,
-  },
-  {
-    displayName: 'GPT-Image-2(官转线路，支持高质量4K）',
-    model: 'gpt-image-2-official',
-    familyId: 'gpt-image-2',
-    familyLabel: 'GPT-Image-2',
-    lineLabel: '官转线路',
-    lineShortLabel: '官转',
-    capabilities: ['高质量 4K'],
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
-    pricePerImageYuan: 0.8,
-  },
-  {
-    displayName: 'Nano Banana Pro（备选）',
-    model: 'nano-banana-pro',
-    familyId: 'nano-banana-pro',
-    familyLabel: 'Nano Banana Pro',
-    lineLabel: '备用线路',
-    lineShortLabel: '备用',
-    isBackupLine: true,
-    providerRoute: 'gemini-native',
-    supportsReferenceImages: true,
-    pricePerImageYuan: 0.4,
-  },
-  {
-    displayName: 'GPT-Image-2（备用）',
-    model: 'gpt-image-2-svip',
-    familyId: 'gpt-image-2',
-    familyLabel: 'GPT-Image-2',
-    lineLabel: '备用线路',
-    lineShortLabel: '备用',
-    isBackupLine: true,
-    providerRoute: 'openai-images',
-    supportsReferenceImages: true,
-    pricePerImageYuan: 0.3,
-  },
-  {
     displayName: 'GPT-Image-2（Agent线路）',
     model: 'gpt-5.5',
     providerRoute: 'openai-responses',
@@ -273,11 +334,42 @@ export const BANANA_MODEL_REGISTRY = [
   },
 ] as const satisfies readonly BananaGalleryModel[]
 
-export const BANANA_GALLERY_MODELS = BANANA_MODEL_REGISTRY.filter((item) =>
-  item.model !== 'gpt-5.5'
-)
-
 export const DEFAULT_GALLERY_MODEL = 'gemini-3-pro-image-preview'
+
+const RETIRED_IMAGE_MODEL_REPLACEMENTS = new Map([
+  ['seedream-5-pro', SEEDREAM_55_MODEL],
+  ['gemini-3.1-flash-image-preview', DEFAULT_GALLERY_MODEL],
+  ['gemini-3.1-flash-lite-image', DEFAULT_GALLERY_MODEL],
+  ['gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'],
+  ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'],
+  ['gpt-image-2.6-flare-1k', 'gpt-image-2.6-sunburst-1k'],
+])
+
+function withCatalogPresentation(entry: BananaGalleryModel): BananaGalleryModel {
+  const configured = getCatalogLine(entry.model)
+  if (configured && configured.family.label === entry.familyLabel && configured.line.label === entry.lineLabel
+    && configured.line.shortLabel === entry.lineShortLabel) return entry
+  return configured ? { ...entry, familyLabel: configured.family.label,
+    lineLabel: configured.line.label, lineShortLabel: configured.line.shortLabel,
+    displayName: `${configured.family.label}（${configured.line.label}）` } : entry
+}
+
+// All supported lines remain available for historical tasks, including hidden lines.
+export const BANANA_SELECTABLE_MODELS: BananaGalleryModel[] = BANANA_MODEL_REGISTRY.filter((item) =>
+  item.model !== 'gpt-5.5' && !RETIRED_IMAGE_MODEL_REPLACEMENTS.has(item.model),
+).map(withCatalogPresentation).sort((a, b) => getCatalogModelOrder(a.model) - getCatalogModelOrder(b.model))
+
+export const BANANA_GALLERY_MODELS = BANANA_SELECTABLE_MODELS.filter(item => isCatalogModelVisible(item.model, 'gallery'))
+export const BANANA_AGENT_MODELS = BANANA_SELECTABLE_MODELS.filter(item => isCatalogModelVisible(item.model, 'agent'))
+
+export function getVisibleImageModel(model: string, scope: CatalogScope): string {
+  const normalized = normalizeBananaModelId(model)
+  const models = scope === 'agent' ? BANANA_AGENT_MODELS : BANANA_GALLERY_MODELS
+  if (models.some(item => item.model === normalized)) return normalized
+  const family = getBananaModelById(normalized)?.familyId
+  return models.find(item => family && item.familyId === family)?.model
+    ?? models.find(item => item.model === DEFAULT_GALLERY_MODEL)?.model ?? models[0].model
+}
 
 function normalizeModelLookupKey(value: string): string {
   return value.trim().toLowerCase().replace(/[_\s-]+/g, '').replace(/[()（）]+/g, '')
@@ -286,6 +378,7 @@ function normalizeModelLookupKey(value: string): string {
 export function normalizeBananaModelId(model: string): string {
   const trimmed = model.trim()
   if (!trimmed) return trimmed
+  if (migrateMidjourneyModel(model) !== model) return MIDJOURNEY_MODEL
 
   const byId = BANANA_MODEL_REGISTRY.find((item) => item.model === trimmed)
   if (byId) return byId.model
@@ -294,12 +387,15 @@ export function normalizeBananaModelId(model: string): string {
   const byDisplayName = BANANA_MODEL_REGISTRY.find((item) => normalizeModelLookupKey(item.displayName) === lookup)
   if (byDisplayName) return byDisplayName.model
 
-  if (lookup === 'nanobananapro') return 'gemini-3-pro-image-preview'
-  if (lookup === 'nanobananapro备选') return 'nano-banana-pro'
-  if (lookup === 'nanobananapro官方t3' || lookup === 'nanobananaproofficialt3' || lookup === 'nanobananaprot3') return 'nano-banana-pro-official-t3'
+  if (lookup === 'nanobananapro' || lookup === 'nanobananapro优惠线路') return DEFAULT_GALLERY_MODEL
+  if (lookup === 'nanobananapro备选' || lookup === 'nanobananapro备用线路') return 'nano-banana-pro'
+  if (lookup === 'nanobananapro官方t3' || lookup === 'nanobananaproofficialt3' || lookup === 'nanobananaprot3') return OFFICIAL_T3_MODEL
   if (lookup === 'nanobanana2') return 'gemini-3.1-flash-image-preview'
+  if (trimmed === 'gpt-image-2.6-sunburstbetter-4K') return SUNBURST_4K_MODEL
+  if (lookup === 'gptimage2.5sunburst官渠支持max' || lookup === 'gptimage2.5sunburst官渠，支持max') return SUNBURST_25_OFFICIAL_MODEL
   if (lookup === 'gptimage2' || lookup === 'gptimage24k线路') return 'gpt-image-2'
-  if (lookup === 'gptimage2备用' || lookup === 'gptimage2high' || lookup === 'gptimage2svip') return 'gpt-image-2-svip'
+  if (lookup === 'gptimage2官转线路，支持高质量4k') return 'gpt-image-2-official'
+  if (lookup === 'gptimage2备用' || lookup === 'gptimage2high' || lookup === 'gptimage2svip') return GPT_IMAGE_2_BETTER_MODEL
   if (lookup === 'gptimage2agent线路' || lookup === 'gptimage2vip' || lookup === 'gpt55') return 'gpt-5.5'
 
   return trimmed
@@ -307,21 +403,25 @@ export function normalizeBananaModelId(model: string): string {
 
 export function getBananaModelById(model: string): BananaGalleryModel | undefined {
   const normalized = normalizeBananaModelId(model)
-  return BANANA_MODEL_REGISTRY.find((item) => item.model === normalized)
+  const entry = BANANA_MODEL_REGISTRY.find((item) => item.model === normalized)
+  return entry ? withCatalogPresentation(entry) : undefined
 }
 
-export function getBananaT3RequestModelForSize(imageSize: SizeTier): string {
-  return BANANA_T3_BY_SIZE[imageSize].requestModel
+export function getRetiredImageModelReplacement(model: string): string | undefined {
+  return RETIRED_IMAGE_MODEL_REPLACEMENTS.get(normalizeBananaModelId(model.trim().replace(/^openai\//, '')))
+}
+
+export function getBananaRequestModel(model: string, imageSize: SizeTier): string {
+  return getBananaModelById(model)?.sizes?.[imageSize]?.requestModel ?? model
 }
 
 export function getBananaModelCreditsPerImage(model: string, imageSize: SizeTier = '2K'): number | undefined {
-  const normalizedModel = normalizeBananaModelId(model)
-  const entry = getBananaModelById(normalizedModel)
+  const entry = getBananaModelById(model)
+  const configured = entry?.sizes?.[imageSize]?.credits
+  if (configured !== undefined) return configured
   if (entry?.groupPrice) return entry.groupPrice.credits / entry.groupPrice.imageCount
   if (entry?.pricePerImageCredits !== undefined) return entry.pricePerImageCredits
-  const yuan = normalizedModel === OFFICIAL_T3_MODEL
-    ? BANANA_T3_BY_SIZE[imageSize].yuan
-    : getBananaModelById(normalizedModel)?.pricePerImageYuan
+  const yuan = entry?.pricePerImageYuan
   return yuan === undefined ? undefined : Number((yuan * CREDITS_PER_YUAN).toFixed(3))
 }
 
@@ -330,14 +430,32 @@ export function formatBananaModelCredits(credits: number): string {
 }
 
 export function getBananaModelCreditLabel(model: string, imageSize: SizeTier = '2K'): string {
-  const group = getBananaModelById(model)?.groupPrice
+  const entry = getBananaModelById(model)
+  if (entry?.providerRoute === 'seedream-images') return `${SEEDREAM_55_OUTPUT_CREDITS} 💎/图 + ${SEEDREAM_55_REFERENCE_CREDITS} 💎/参考图`
+  if (entry?.providerRoute === 'seedream-visionary-images') return `${SEEDREAM_55_VISIONARY_OUTPUT_CREDITS} 💎/图`
+  if (entry?.providerRoute === 'midjourney') {
+    if (entry.pricePerTaskCredits === undefined) return '价格待配置'
+    const perImage = entry.pricePerImageCredits === undefined ? '' : `${entry.pricePerImageCredits} 💎/图，`
+    return `${perImage}${entry.pricePerTaskCredits} 💎/组`
+  }
+  const group = entry?.groupPrice
   if (group) return `${group.credits} 💎 / 组`
+  const configured = entry?.sizes?.[imageSize]?.credits ?? entry?.pricePerImageCredits
+  if (configured !== undefined) {
+    const exact = Number.isInteger(configured) ? configured.toFixed(1) : String(configured)
+    return `${exact} 💎`
+  }
   const credits = getBananaModelCreditsPerImage(model, imageSize)
   return credits === undefined ? '价格待配置' : `${formatBananaModelCredits(credits)} 💎`
 }
 
 export function getBananaSupportedSizeTiers(model: string): readonly SizeTier[] {
   return getBananaModelById(model)?.supportedSizeTiers ?? SIZE_TIERS
+}
+
+export function is4KOnlyImageModel(model: string): boolean {
+  const tiers = getBananaSupportedSizeTiers(model)
+  return tiers.length === 1 && tiers[0] === '4K'
 }
 
 export function getBananaQualityOptions(model: string): readonly BananaQuality[] {
@@ -352,8 +470,8 @@ export function getBananaMaxSizeTier(model: string): SizeTier {
 }
 
 export function getBananaModelByDisplayName(displayName: string): BananaGalleryModel | undefined {
-  const normalized = normalizeModelLookupKey(displayName)
-  return BANANA_GALLERY_MODELS.find((item) => normalizeModelLookupKey(item.displayName) === normalized)
+  const model = normalizeBananaModelId(displayName)
+  return BANANA_GALLERY_MODELS.find((item) => item.model === model)
 }
 
 export function getBananaModelRoute(model: string): BananaModelRoute | undefined {
@@ -383,8 +501,9 @@ export function getBananaDesktopParamGridColumnsForMode(
   agentImageModel: string,
 ): string {
   const activeRoute = getActiveBananaModelRouteForMode(appMode, galleryModel, agentImageModel)
-  if (activeRoute === 'midjourney') return 'grid-cols-[minmax(0,1fr)_6rem_5rem_5rem_7rem]'
-  if (activeRoute === 'gemini-native' || activeRoute === 'banana-t3-images') {
+  if (activeRoute === 'seedream-images' || activeRoute === 'seedream-visionary-images') return 'grid-cols-[minmax(0,1fr)_6.5rem_6rem_4rem]'
+  if (activeRoute === 'midjourney') return 'grid-cols-[minmax(0,1fr)_6rem_10rem_7rem]'
+  if (usesGeminiImageParams(getActiveBananaModelForMode(appMode, galleryModel, agentImageModel))) {
     return 'grid-cols-[minmax(0,1fr)_6.5rem_10rem_4rem]'
   }
   return appMode === 'gallery'
@@ -400,9 +519,13 @@ export function isBananaT3ImagesModel(model: string): boolean {
   return getBananaModelRoute(model) === 'banana-t3-images'
 }
 
+export function isVisionaryImagesModel(model: string): boolean {
+  return getBananaModelRoute(model) === 'visionary-images'
+}
+
 export function usesGeminiImageParams(model: string): boolean {
   const route = getBananaModelRoute(model)
-  return route === 'gemini-native' || route === 'banana-t3-images'
+  return route === 'gemini-native' || route === 'banana-t3-images' || route === 'visionary-images'
 }
 
 export function isOpenAIImagesModel(model: string): boolean {

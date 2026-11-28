@@ -5,6 +5,7 @@ import { BANANA_GALLERY_MODELS, getBananaModelCreditLabel, getBananaModelRoute }
 import { getImageModelFamily, getPreferredImageModel, parseImageModelLineMemory, rememberImageModelLine } from './imageModelSelection'
 import { buildRootApiUrl } from './devProxy'
 import { normalizeParamsForSettings } from './paramCompatibility'
+import { MIDJOURNEY_MODEL } from './midjourneyModels'
 import { buildMidjourneyRequest, callMidjourneyImageApi, MIDJOURNEY_HIGH, MIDJOURNEY_LOW } from './midjourneyImageApi'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -14,26 +15,26 @@ const options = (model = 'Midjourney v8.2-Low') => ({ settings: DEFAULT_SETTINGS
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers() })
 
 describe('Midjourney registration and parameters', () => {
-  it('registers both routes in one family with durable line memory and configured group prices', () => {
-    for (const model of [MIDJOURNEY_LOW, MIDJOURNEY_HIGH]) {
-      expect(BANANA_GALLERY_MODELS.some(item => item.model === model)).toBe(true)
+  it('registers a single series while migrating durable line memory', () => {
+    expect(BANANA_GALLERY_MODELS.filter(item => item.providerRoute === 'midjourney').map(item => item.model)).toEqual([MIDJOURNEY_MODEL])
+    for (const model of [MIDJOURNEY_MODEL, MIDJOURNEY_LOW, MIDJOURNEY_HIGH]) {
       expect(getBananaModelRoute(model)).toBe('midjourney')
-      expect(getBananaModelCreditLabel(model)).toBe(model === MIDJOURNEY_LOW ? '8 💎 / 组' : '12 💎 / 组')
+      expect(getBananaModelCreditLabel(model)).toBe('3 💎/图，12 💎/组')
     }
     const family = getImageModelFamily(MIDJOURNEY_LOW)!
-    expect(family.label).toBe('Midjourney v8.2')
-    expect(family.lines.map(line => line.label)).toEqual(['特惠版', '稳定版'])
+    expect(family.label).toBe('Midjourney 全系列')
+    expect(family.lines).toHaveLength(1)
     const memory = parseImageModelLineMemory(JSON.stringify(rememberImageModelLine({}, MIDJOURNEY_HIGH)))
-    expect(getPreferredImageModel(family, memory)).toBe(MIDJOURNEY_HIGH)
+    expect(getPreferredImageModel(family, memory)).toBe(MIDJOURNEY_MODEL)
   })
 
-  it('builds whitelisted JSON with n=1 and independent quality and HD', () => {
+  it('builds whitelisted JSON with n=1 and removes legacy quality and HD', () => {
     const opts = options()
     opts.params = { ...opts.params, n: 4, quality: 'max', output_format: 'gif', transparent_output: true, midjourneyQuality: '0.5', midjourneyHd: true }
-    expect(buildMidjourneyRequest(opts, opts.profile)).toEqual({ model: MIDJOURNEY_LOW, prompt: 'a cup', size: '16:9', n: 1, quality: '0.5', hd: true })
+    expect(buildMidjourneyRequest(opts, opts.profile)).toEqual({ model: MIDJOURNEY_MODEL, version: '8.2', prompt: 'a cup', size: '16:9', n: 1, quality: 'auto' })
   })
 
-  it.each([[MIDJOURNEY_LOW, 1], [MIDJOURNEY_HIGH, 5]] as const)('validates reference limit for %s', (model, limit) => {
+  it.each([[MIDJOURNEY_LOW, 5], [MIDJOURNEY_HIGH, 5], [MIDJOURNEY_MODEL, 5]] as const)('validates reference limit for %s', (model, limit) => {
     const opts = options(model)
     opts.inputImageDataUrls = Array(limit).fill('data:image/png;base64,YQ==')
     expect(buildMidjourneyRequest(opts, opts.profile).images).toHaveLength(limit)
@@ -46,12 +47,11 @@ describe('Midjourney registration and parameters', () => {
     expect(() => buildMidjourneyRequest(opts, opts.profile)).toThrow('比例')
   })
 
-  it('accepts High-only ratios and rejects invalid quality, hd, masks and unsafe references', () => {
+  it('rejects undocumented ratios, masks and unsafe references on both old aliases', () => {
     const opts = options(MIDJOURNEY_HIGH); opts.params.size = '9:21'
-    expect(buildMidjourneyRequest(opts, opts.profile).size).toBe('9:21')
+    expect(() => buildMidjourneyRequest(opts, opts.profile)).toThrow('比例')
+    opts.params.size = '1:1'
     expect(() => buildMidjourneyRequest({ ...opts, maskDataUrl: 'data:image/png;base64,YQ==' }, opts.profile)).toThrow('遮罩')
-    expect(() => buildMidjourneyRequest({ ...opts, params: { ...opts.params, midjourneyQuality: 'max' as never } }, opts.profile)).toThrow('quality')
-    expect(() => buildMidjourneyRequest({ ...opts, params: { ...opts.params, midjourneyHd: 'true' as never } }, opts.profile)).toThrow('hd')
     for (const image of ['C:/image.png', 'https://user:pass@example.com/a.png', 'data:text/plain;base64,YQ==', 'http://127.0.0.1/a.png']) {
       expect(() => buildMidjourneyRequest({ ...opts, inputImageDataUrls: [image] }, opts.profile)).toThrow('参考图')
     }
@@ -60,7 +60,7 @@ describe('Midjourney registration and parameters', () => {
   it('clears incompatible values entering and leaving Midjourney', () => {
     const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile()], activeProfileId: profile().id })
     const params = normalizeParamsForSettings({ ...DEFAULT_PARAMS, size: '1024x1024', quality: 'max', output_format: 'gif', transparent_output: true, geminiAspectRatio: '16:9' }, settings)
-    expect(params).toMatchObject({ size: '1:1', midjourneyQuality: '1', midjourneyHd: false, transparent_output: false, output_format: 'png', quality: 'auto' })
+    expect(params).toMatchObject({ size: '1:1', midjourneyVersion: '8.2', transparent_output: false, output_format: 'png', quality: 'auto' })
     expect(params.geminiAspectRatio).toBeUndefined()
     const gpt = profile('gpt-image-2')
     const next = normalizeParamsForSettings(params, normalizeSettings({ ...settings, profiles: [gpt], activeProfileId: gpt.id }))
@@ -70,6 +70,94 @@ describe('Midjourney registration and parameters', () => {
 })
 
 describe('Midjourney transport', () => {
+  const referencePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJmQAAAAASUVORK5CYII='
+
+  it('uploads local references without API credentials and sends only ordered public URLs', async () => {
+    const opts = options(MIDJOURNEY_HIGH)
+    const remote = 'https://example.com/keep.png'
+    opts.inputImageDataUrls = [referencePng, remote, referencePng]
+    const submitting = vi.fn()
+    let uploads = 0
+    let posts = 0
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (url === '/media-upload/uguu') {
+        expect(submitting).not.toHaveBeenCalled()
+        expect(new Headers(init?.headers).get('Authorization')).toBeNull()
+        expect(init?.credentials).toBe('omit')
+        const file = (init?.body as FormData).get('files[]') as File
+        expect(file.type).toBe('image/png')
+        expect(new Uint8Array(await file.arrayBuffer()).slice(0, 8)).toEqual(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]))
+        return json({ success: true, files: [{ url: `https://n.uguu.se/ref-${++uploads}.png` }] })
+      }
+      if (init?.method === 'POST') {
+        posts++
+        expect(uploads).toBe(2)
+        expect(submitting).toHaveBeenCalledOnce()
+        const payload = JSON.parse(init.body as string)
+        expect(payload.images).toEqual(['https://n.uguu.se/ref-1.png', remote, 'https://n.uguu.se/ref-2.png'])
+        expect(JSON.stringify(payload)).not.toContain('data:image/')
+        expect(new Headers(init.headers).get('Authorization')).toBe('Bearer test-secret')
+        return json({ task_id: 'task-uploaded' })
+      }
+      return json({ status: 'SUCCESS', result: { data: [{ b64_json: 'YQ==' }] } })
+    })
+    await callMidjourneyImageApi({ ...opts, onMidjourneySubmitting: submitting }, opts.profile)
+    expect(posts).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(opts.inputImageDataUrls).toEqual([referencePng, remote, referencePng])
+  })
+
+  it('does not submit a generation when reference upload fails', async () => {
+    const opts = options()
+    opts.inputImageDataUrls = [referencePng]
+    const submitting = vi.fn()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ success: false }, 503))
+    await expect(callMidjourneyImageApi({ ...opts, onMidjourneySubmitting: submitting }, opts.profile))
+      .rejects.toMatchObject({ message: expect.stringContaining('素材上传失败'), phase: 'failure', taskId: undefined })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls[0][0]).toBe('/media-upload/uguu')
+    expect(submitting).not.toHaveBeenCalled()
+  })
+
+  it('validates all references before uploading any files', async () => {
+    const opts = options(MIDJOURNEY_HIGH)
+    opts.inputImageDataUrls = [referencePng, 'data:image/png;base64,not-valid!']
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    await expect(callMidjourneyImageApi(opts, opts.profile)).rejects.toThrow('参考图')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('checks the 50 MiB per-file limit before uploading an earlier reference', async () => {
+    const opts = options(MIDJOURNEY_HIGH)
+    const oversize = 'data:image/png;base64,' + 'AAAA'.repeat(Math.floor(50 * 1024 * 1024 / 3) + 1)
+    opts.inputImageDataUrls = [referencePng, oversize]
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+    await expect(callMidjourneyImageApi(opts, opts.profile)).rejects.toThrow('50 MiB')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('uploads afresh for new generations and skips uploads when resuming a remote task', async () => {
+    const opts = options()
+    opts.inputImageDataUrls = [referencePng]
+    let uploads = 0
+    const submittedImages: string[][] = []
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (url === '/media-upload/uguu') return json({ success: true, files: [{ url: `https://n.uguu.se/fresh-${++uploads}.png` }] })
+      if (init?.method === 'POST') {
+        submittedImages.push(JSON.parse(init.body as string).images)
+        return json({ task_id: 'task-fresh' })
+      }
+      return json({ status: 'SUCCESS', result: { data: [{ b64_json: 'YQ==' }] } })
+    })
+    await callMidjourneyImageApi(opts, opts.profile)
+    await callMidjourneyImageApi(opts, opts.profile)
+    expect(submittedImages).toEqual([['https://n.uguu.se/fresh-1.png'], ['https://n.uguu.se/fresh-2.png']])
+    fetchMock.mockClear()
+    await callMidjourneyImageApi({ ...opts, resumeMidjourneyTaskId: 'task-fresh' }, opts.profile)
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('GET')
+  })
+
   it('uses root endpoints through direct, relative and configured proxy paths', () => {
     expect(buildRootApiUrl('https://vip.aittco.com/v1', 'midjourney-v82/generations')).toBe('https://vip.aittco.com/midjourney-v82/generations')
     expect(buildRootApiUrl('/gw/v1', 'midjourney-v82/tasks/a')).toBe('/gw/midjourney-v82/tasks/a')
@@ -77,12 +165,12 @@ describe('Midjourney transport', () => {
     expect(buildRootApiUrl('https://unused.invalid/v1', 'midjourney-v82/generations', null, true)).toBe('/api-proxy/midjourney-v82/generations')
   })
 
-  it('persists before polling and returns every image from one POST, using credentialless image proxy', async () => {
-    const urls = Array.from({ length: 5 }, (_, i) => `https://file1.aitohumanize.com/${i}.png`)
+  it.each([4, 5])('persists before polling and returns all %i images from one POST using a credentialless proxy', async imageCount => {
+    const urls = Array.from({ length: imageCount }, (_, i) => `https://file1.aitohumanize.com/${i}.png`)
     let persisted = false
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       if (init?.method === 'POST') {
-        expect(JSON.parse(init.body as string)).toMatchObject({ n: 1, model: MIDJOURNEY_LOW, quality: '1', hd: false })
+        expect(JSON.parse(init.body as string)).toMatchObject({ n: 1, model: MIDJOURNEY_MODEL, version: '8.2', quality: 'auto' })
         return json({ task_id: 'task_local', status: 'SUBMITTED' })
       }
       if (String(url).includes('/tasks/')) { expect(persisted).toBe(true); return json({ status: 'SUCCESS', result: { data: urls.map(url => ({ url })) } }) }
@@ -92,7 +180,7 @@ describe('Midjourney transport', () => {
     })
     const opts = options()
     const result = await callMidjourneyImageApi({ ...opts, onMidjourneyTaskEnqueued: async () => { await Promise.resolve(); persisted = true } }, opts.profile)
-    expect(result.images).toHaveLength(5)
+    expect(result.images).toHaveLength(imageCount)
     expect(result.rawImageUrls).toEqual(urls)
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
   })
@@ -139,7 +227,7 @@ describe('Midjourney transport', () => {
       ? json({ task_id: 'task_dispatch' }) : json({ status: 'SUCCESS', result: { data: [{ b64_json: 'YQ==' }] } }))
     const result = await callImageApi({ ...options(), settings })
     expect(result.images).toHaveLength(1)
-    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ model: MIDJOURNEY_LOW, prompt: 'a cup', size: '16:9', n: 1, quality: '1', hd: false })
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ model: MIDJOURNEY_MODEL, version: '8.2', prompt: 'a cup', size: '16:9', n: 1, quality: 'auto' })
   })
 
   it('uses authenticated first-party artifacts after a restricted image proxy', async () => {

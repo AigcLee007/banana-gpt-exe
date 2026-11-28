@@ -1,16 +1,24 @@
 import type { ApiProfile } from '../types'
 import { buildRootApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { desktopApiFetch } from './desktopApiFetch'
-import { assertImageInputPayloadSize, fetchImageUrlAsDataUrl, getApiErrorMessage, normalizeBase64Image, type CallApiOptions, type CallApiResult } from './imageApiShared'
-import { getImageReferenceLimit, getMidjourneyRatios, isMidjourneyModel, MIDJOURNEY_QUALITIES } from './midjourneyModels'
+import { assertImageInputPayloadSize, fetchImageUrlAsDataUrl, getApiErrorMessage, getDataUrlDecodedByteSize, normalizeBase64Image, type CallApiOptions, type CallApiResult } from './imageApiShared'
+import { getImageReferenceLimit, getMidjourneyRatios, isMidjourneyModel, MIDJOURNEY_MODEL } from './midjourneyModels'
+import { resolveMidjourneyVersion } from './midjourneyVersions'
+import { uploadUguuMedia } from './uguuUpload'
 export { MIDJOURNEY_HIGH, MIDJOURNEY_LOW } from './midjourneyModels'
+
+const MAX_REFERENCE_UPLOAD_BYTES = 50 * 1024 * 1024
 
 export class MidjourneyTaskError extends Error {
   constructor(message: string, public taskId?: string, public recoverable = false, public phase: 'failure' | 'unknown' | 'polling' = 'failure') { super(message) }
 }
 
 function validReference(value: string) {
-  if (/^data:image\/(?:png|jpe?g|webp|gif);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/i.test(value) && value.split(',')[1]) return true
+  const dataHeader = /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.exec(value)
+  if (dataHeader) {
+    const base64 = value.slice(dataHeader[0].length)
+    return base64.length > 0 && base64.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(base64)
+  }
   if (/[\s\\<>"`\x00-\x1f\x7f]/.test(value) || /%(?![0-9a-f]{2})/i.test(value)) return false
   try {
     const url = new URL(value)
@@ -25,19 +33,39 @@ export function buildMidjourneyRequest(opts: CallApiOptions, profile: ApiProfile
   if (!opts.prompt.trim() || opts.prompt.length > 32768) throw new Error('prompt 必须是非空字符串，最多 32768 个字符')
   if (opts.maskDataUrl) throw new Error('Midjourney 基础生图不支持遮罩，请移除遮罩')
   if (!getMidjourneyRatios(profile.model).includes(opts.params.size)) throw new Error('size 必须为该模型支持的画面比例')
-  const quality = opts.params.midjourneyQuality ?? '1'
-  if (!MIDJOURNEY_QUALITIES.includes(quality)) throw new Error('quality 仅支持 0.25、0.5、1、2')
-  const hd = opts.params.midjourneyHd ?? false
-  if (typeof hd !== 'boolean') throw new Error('hd 必须是布尔值')
+  const version = resolveMidjourneyVersion(opts.params)
   const limit = getImageReferenceLimit(profile.model)
   if (opts.inputImageDataUrls.length > limit) throw new Error(`参考图最多 ${limit} 张`)
+  if (opts.inputImageDataUrls.some(value => /^data:/i.test(value) && getDataUrlDecodedByteSize(value) > MAX_REFERENCE_UPLOAD_BYTES)) {
+    throw new Error('Midjourney 单张参考图不能超过 50 MiB')
+  }
   if (opts.inputImageDataUrls.some(value => !validReference(value))) throw new Error('参考图必须为公网 HTTP(S) 图片 URL 或有效的图片 Base64 data URL')
   assertImageInputPayloadSize(opts.inputImageDataUrls.reduce((sum, value) => sum + value.length, 0))
   return {
-    model: profile.model, prompt: opts.prompt, size: opts.params.size, n: 1,
-    quality, hd,
+    model: MIDJOURNEY_MODEL, ...version, prompt: opts.prompt, size: opts.params.size, n: 1,
+    quality: 'auto',
     ...(opts.inputImageDataUrls.length ? { images: opts.inputImageDataUrls } : {}),
   }
+}
+
+/** Local originals stay in storage; temporary upload URLs exist only for this submission. */
+async function uploadLocalReferences(references: string[]): Promise<string[]> {
+  const prepared = references.map((reference, index) => {
+    if (!/^data:/i.test(reference)) return reference
+    const comma = reference.indexOf(',')
+    const mime = reference.slice(5, reference.indexOf(';')).toLowerCase().replace('image/jpg', 'image/jpeg')
+    const binary = atob(reference.slice(comma + 1))
+    const bytes = new Uint8Array(binary.length)
+    for (let offset = 0; offset < binary.length; offset++) bytes[offset] = binary.charCodeAt(offset)
+    const blob = new Blob([bytes], { type: mime })
+    const extension = mime === 'image/jpeg' ? 'jpg' : mime.slice('image/'.length)
+    return { id: `midjourney-reference-${index + 1}`, blob, mime, size: blob.size, source: 'upload' as const, uploadedAt: Date.now(), filename: `reference-${index + 1}.${extension}` }
+  })
+  const urls: string[] = []
+  for (const reference of prepared) {
+    urls.push(typeof reference === 'string' ? reference : await uploadUguuMedia(reference))
+  }
+  return urls
 }
 
 function requestUrl(profile: ApiProfile, path: string) {
@@ -110,7 +138,9 @@ export async function callMidjourneyImageApi(opts: CallApiOptions, profile: ApiP
   const redact = (message: string) => profile.apiKey ? message.split(profile.apiKey).join('[REDACTED]') : message
   try {
     if (!taskId) {
+      if (!profile.apiKey.trim()) throw new Error('请先填写 API Key')
       const payload = buildMidjourneyRequest(opts, profile)
+      if (payload.images) payload.images = await uploadLocalReferences(payload.images)
       await opts.onMidjourneySubmitting?.()
       const created = await requestJson(profile, 'midjourney-v82/generations', payload)
       taskId = typeof created.task_id === 'string' ? created.task_id : undefined
@@ -130,7 +160,12 @@ export async function callMidjourneyImageApi(opts: CallApiOptions, profile: ApiP
         await new Promise(resolve => setTimeout(resolve, 5000))
         continue
       }
-      if (task.status === 'SUCCESS') return await readImages(profile, taskId, Array.isArray(task.result?.data) ? task.result.data : [])
+      if (task.status === 'SUCCESS') {
+        const result = await readImages(profile, taskId, Array.isArray(task.result?.data) ? task.result.data : [])
+        const version = resolveMidjourneyVersion(opts.params)
+        const actualParams = { n: 1, quality: 'auto' as const, midjourneyVersion: version.version, midjourneyNijiVersion: version.niji_version }
+        return { ...result, actualParams, actualParamsList: result.images.map(() => actualParams) }
+      }
       if (task.status === 'FAILURE') throw new MidjourneyTaskError(detail(task.error) || 'Midjourney 任务失败', taskId)
       if (!['NOT_START', 'SUBMITTED', 'QUEUED', 'PENDING', 'IN_PROGRESS', 'RUNNING', 'PROCESSING'].includes(task.status)) {
         throw new MidjourneyTaskError(`Midjourney 状态 ${String(task.status)}，请保留任务 ${taskId} 联系管理员`, taskId, false, 'unknown')
