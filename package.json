@@ -1,7 +1,7 @@
 {
   "name": "gpt-image-playground",
   "private": true,
-  "version": "0.4.6-banana.25",
+  "version": "0.4.6-banana.26",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
