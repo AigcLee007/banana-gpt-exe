@@ -44,10 +44,11 @@ describe('SD media models on the relay', () => {
   })
 
   it('keeps unavailable legacy models registered for history but excludes them from new-task choices', () => {
-    expect(getSelectableVideoModels().map((item) => item.model)).not.toEqual(expect.arrayContaining(['sd2.0-15s', 'sd2.5-30s']))
+    for (const model of ['sd2.0-15s', 'sd2.5-30s', 'wan3.0-video-720p']) expect(getSelectableVideoModels().map(item => item.model)).not.toContain(model)
     expect(getSelectableVideoModels().map((item) => item.model)).toEqual(expect.arrayContaining(['sd2-933-3', 'sd2-933-全', 'sd2.5-10-全']))
     expect(getVideoModelDefinition('sd2.0-15s')).toBeDefined()
     expect(getVideoModelDefinition('sd2.5-30s')).toBeDefined()
+    expect(getVideoModelDefinition('wan3.0-video-720p')).toMatchObject({ displayName: 'Wan 3.0 Video', adapter: 'wan', unavailable: true })
   })
 })
 

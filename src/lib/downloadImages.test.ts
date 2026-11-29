@@ -2,15 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../store', () => ({
   ensureImageCached: vi.fn(),
-  useStore: {
-    getState: vi.fn(() => ({
-      settings: { profiles: [] },
-      tasks: [],
-    })),
-  },
 }))
 
-import { ensureImageCached, useStore } from '../store'
+import { ensureImageCached } from '../store'
 import { downloadImageIds } from './downloadImages'
 
 function installDownloadDomMock() {
@@ -36,10 +30,8 @@ function installDownloadDomMock() {
     open: vi.fn(),
     setTimeout: vi.fn(),
   })
-  vi.stubGlobal('URL', {
-    createObjectURL: vi.fn(() => 'blob:download-url'),
-    revokeObjectURL: vi.fn(),
-  })
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:download-url')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
 
   return { anchor, appendChild, removeChild }
 }
@@ -48,6 +40,7 @@ describe('downloadImageIds', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it.each([
@@ -63,53 +56,19 @@ describe('downloadImageIds', () => {
     expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
   })
 
-  it('opens visionary image URLs in a new tab without waiting for proxy blob download', async () => {
+  it.each([
+    ['https://visionary.beer/api/generations/result.png?token=one&signature=two', '/image-result/1/api/generations/result.png?token=one&signature=two'],
+    ['https://media.visionary.beer/media/result.webp?signature=two', '/image-result/2/media/result.webp?signature=two'],
+  ])('saves known Visionary results directly through the first-party route', async (url, route) => {
     const dom = installDownloadDomMock()
-    const imageUrl = 'https://visionary.beer/api/generations/result.png'
-    vi.mocked(ensureImageCached).mockResolvedValue(imageUrl)
-    const fetchMock = vi.fn()
+    vi.mocked(ensureImageCached).mockResolvedValue(url)
+    const fetchMock = vi.fn(async () => new Response(new Blob(['image'], { type: 'image/png' })))
     vi.stubGlobal('fetch', fetchMock)
-
-    const result = await downloadImageIds(['image-id'], 'task-a')
-
-    expect(result).toEqual({ successCount: 1, failCount: 0 })
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(window.open).toHaveBeenCalledWith(imageUrl, '_blank', 'noopener,noreferrer')
-    expect(dom.anchor.click).not.toHaveBeenCalled()
-  })
-
-  it('opens visionary image URLs with tokens in a new tab without proxy authorization', async () => {
-    const dom = installDownloadDomMock()
-    const imageUrl = 'https://visionary.beer/api/generations/result.png?token=image-token'
-    vi.mocked(ensureImageCached).mockResolvedValue(imageUrl)
-    vi.mocked(useStore.getState).mockReturnValue({
-      settings: {
-        profiles: [
-          {
-            id: 'profile-a',
-            provider: 'openai',
-            apiKey: 'test-key',
-          },
-        ],
-      },
-      tasks: [
-        {
-          id: 'task-a',
-          apiProfileId: 'profile-a',
-          apiProvider: 'openai',
-          outputImages: ['image-id'],
-        },
-      ],
-    } as any)
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-
-    const result = await downloadImageIds(['image-id'], 'task-a', { apiKey: 'test-key' })
-
-    expect(result).toEqual({ successCount: 1, failCount: 0 })
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(window.open).toHaveBeenCalledWith(imageUrl, '_blank', 'noopener,noreferrer')
-    expect(dom.anchor.click).not.toHaveBeenCalled()
+    expect(await downloadImageIds(['image-id'], 'task-a')).toEqual({ successCount: 1, failCount: 0 })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(route, { credentials: 'omit', redirect: 'error' })
+    expect(window.open).not.toHaveBeenCalled()
+    expect(dom.anchor.click).toHaveBeenCalledOnce()
+    expect(dom.anchor.download).toBe('task-a.png')
   })
 
   it('downloads file1 redirected images through the same-origin proxy blob path', async () => {
@@ -208,20 +167,29 @@ describe('downloadImageIds', () => {
     expect(dom.anchor.click).toHaveBeenCalledTimes(1)
   })
 
-  it('opens expired visionary URLs in a new tab instead of opening the proxy error page', async () => {
+  it('reports an expired result as failed without opening any external page', async () => {
     const dom = installDownloadDomMock()
-    const imageUrl = 'https://visionary.beer/api/generations/expired/image?token=expired'
-    vi.mocked(ensureImageCached).mockResolvedValue(imageUrl)
-    const fetchMock = vi.fn()
+    vi.mocked(ensureImageCached).mockResolvedValue('https://visionary.beer/api/generations/expired/image?token=expired')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await downloadImageIds(['image-id'], 'task-expired')).toEqual({ successCount: 0, failCount: 1 })
+    expect(window.open).not.toHaveBeenCalled()
+    expect(dom.anchor.click).not.toHaveBeenCalled()
+  })
+
+  it('saves bytes without sending credentials or opening a tab on a static deployment', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DOCKER_DEPLOYMENT', 'false')
+    const dom = installDownloadDomMock()
+    const url = 'https://media.visionary.beer/media/result.webp?signature=two'
+    vi.mocked(ensureImageCached).mockResolvedValue(url)
+    const fetchMock = vi.fn(async () => new Response(new Blob(['image'], { type: 'image/webp' })))
     vi.stubGlobal('fetch', fetchMock)
 
-    const result = await downloadImageIds(['image-id'], 'task-expired')
-
-    expect(result).toEqual({ successCount: 1, failCount: 0 })
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(window.open).toHaveBeenCalledWith(imageUrl, '_blank', 'noopener,noreferrer')
-    expect(dom.anchor.click).not.toHaveBeenCalled()
-    expect((dom.anchor as unknown as { target?: string }).target).not.toBe('_blank')
+    expect(await downloadImageIds(['image-id'], 'task-static')).toEqual({ successCount: 1, failCount: 0 })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(url, { credentials: 'omit' })
+    expect(window.open).not.toHaveBeenCalled()
+    expect(dom.anchor.download).toBe('task-static.webp')
   })
 
   it('keeps data url downloads on blob urls and delays revocation', async () => {

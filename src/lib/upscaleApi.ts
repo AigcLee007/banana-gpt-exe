@@ -9,6 +9,7 @@ import { desktopApiFetch } from './desktopApiFetch'
 import { buildVideoApiUrl } from './videoTransport'
 import { fetchImageUrlAsDataUrl, isDataUrl } from './imageApiShared'
 import { dataUrlToBlob } from './canvasImage'
+import { formatHttpApiError } from './apiErrors'
 import type { ApiProfile } from '../types'
 
 export type UpscaleModelId = 'upscale-standard' | 'upscale-creative'
@@ -213,19 +214,18 @@ export function extractErrorDetail(payload: Record<string, unknown>): string {
 export function formatUpscaleError(status: number, payload: Record<string, unknown>): string {
   const detail = extractErrorDetail(payload)
   const lower = detail.toLowerCase()
+  if (status === 413) return '上传图片过大，请缩小图片文件后再试（HTTP 413）'
   if (status === 403 && /api proxy path restricted/i.test(detail)) {
-    return '服务器的 API 代理没有放行放大接口，请联系管理员更新代理配置'
+    return '服务器的 API 代理没有放行放大接口，请联系管理员更新代理配置（HTTP 403）'
   }
-  if (status === 401) return 'API Key 无效或已被禁用，请在设置里检查'
+  if (status === 401) return 'API Key 无效或已被禁用，请在设置里检查（HTTP 401）'
   if (status === 403 && lower.includes('quota')) {
-    return '账户余额不足。标准高清每次需要先预扣 3 元，出图后按实际尺寸退回多扣的部分'
+    return '账户余额不足。标准高清每次需要先预扣 3 元，出图后按实际尺寸退回多扣的部分（HTTP 403）'
   }
-  if (status === 403) return `没有权限使用该放大模型：${detail || '请联系管理员'}`
-  if (status === 503 && lower.includes('model_not_found')) return '当前账户分组没有开通该放大模型，请联系管理员'
-  if (status === 504) return '等待超时，任务仍在后台处理。请稍后在历史里重试，或改用任务方式'
-  if (/supports (upscale_factor|output_format)/i.test(detail)) return detail
-  if (detail) return detail
-  return `放大失败（HTTP ${status}）`
+  if (status === 403) return `没有权限使用该放大模型，请检查令牌分组或联系管理员。\n${formatHttpApiError(status, detail)}`
+  if (status === 503 && lower.includes('model_not_found')) return '当前账户分组没有开通该放大模型，请联系管理员（HTTP 503）'
+  if (status === 504) return '等待放大结果超时，请先检查原任务再决定是否重试（HTTP 504）'
+  return formatHttpApiError(status, detail)
 }
 
 async function parseImageResult(payload: Record<string, unknown>, signal?: AbortSignal): Promise<UpscaleResult> {
@@ -291,7 +291,7 @@ async function upscaleTask(request: UpscaleRequest): Promise<UpscaleResult> {
     const payload = await readJson(poll)
     // 查询接口临时出错不等于任务失败，继续等；明确的 4xx（如任务不存在）才终止
     if (!poll.ok && (poll.status === 401 || poll.status === 403 || poll.status === 404)) {
-      throw new Error(poll.status === 404 ? '放大任务不存在或已过期' : formatUpscaleError(poll.status, payload))
+      throw new Error(poll.status === 404 ? '放大任务不存在或已过期（HTTP 404）' : formatUpscaleError(poll.status, payload))
     }
     if (poll.ok) {
       const status = typeof payload.status === 'string' ? payload.status : ''

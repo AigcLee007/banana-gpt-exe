@@ -4,12 +4,28 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'fs'
 import { execSync } from 'node:child_process'
 import { request } from 'node:https'
+import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { normalizeDevProxyConfig } from './src/lib/devProxy'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { createModelCatalogAdmin } from './server/modelCatalogAdmin.mjs'
 const { handleMidjourneyProxy } = createRequire(import.meta.url)('./electron/midjourney-proxy.cjs')
+const { handleVisionaryResult } = createRequire(import.meta.url)('./electron/visionary-result.cjs') as {
+  handleVisionaryResult: (request: Request, fetchImpl: typeof fetch) => Promise<Response>
+}
+
+function visionaryResultMiddleware(req: IncomingMessage, res: ServerResponse, next: () => void) {
+  if (!req.url?.startsWith('/image-result/')) return next()
+  const controller = new AbortController()
+  res.on('close', () => controller.abort())
+  void handleVisionaryResult(new Request(`http://localhost${req.url}`, { method: req.method, signal: controller.signal }), fetch).then(response => {
+    res.statusCode = response.status
+    response.headers.forEach((value, name) => res.setHeader(name, value))
+    if (response.body) Readable.fromWeb(response.body as import('node:stream/web').ReadableStream).on('error', () => res.destroy()).pipe(res)
+    else res.end()
+  }).catch(() => { res.statusCode = 502; res.end() })
+}
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
 const imageLineCatalogPath = new URL('./src/lib/imageLineCatalog.json', import.meta.url)
@@ -70,6 +86,25 @@ function readIncomingBody(req: IncomingMessage): Promise<Buffer> {
   })
 }
 
+export function createMidjourneyProxyMiddleware(devProxyConfig: ReturnType<typeof normalizeDevProxyConfig>) {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+    const prefix = devProxyConfig?.prefix ?? '/api-proxy'
+    const path = req.url?.startsWith(`${prefix}/`) ? req.url.slice(prefix.length) : ''
+    if (!/^\/(?:v1\/)?(?:mouxihub-)?midjourney-v82(?:\/|\?|$)/.test(path) &&
+        !path.startsWith('/v1/tasks/')) { next(); return }
+    if (!devProxyConfig?.enabled) { res.statusCode = 403; res.end('API proxy disabled'); return }
+    void (async () => {
+      const body = req.method === 'POST' ? await readIncomingBody(req) : undefined
+      const headers = new Headers()
+      for (const name of ['authorization', 'content-type', 'range']) { const value = req.headers[name]; if (typeof value === 'string') headers.set(name, value) }
+      const response = await handleMidjourneyProxy(new Request(`http://localhost${req.url}`, { method: req.method, headers, ...(body ? { body: new Uint8Array(body) } : {}) }), fetch, devProxyConfig.target, prefix)
+      res.statusCode = response.status
+      response.headers.forEach((value: string, name: string) => res.setHeader(name, value))
+      res.end(Buffer.from(await response.arrayBuffer()))
+    })().catch(() => { res.statusCode = 502; res.end('Midjourney proxy failed') })
+  }
+}
+
 async function proxyVideoRequest(req: IncomingMessage, res: ServerResponse) {
   const authorization = req.headers.authorization?.trim()
   if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) {
@@ -89,7 +124,7 @@ async function proxyVideoRequest(req: IncomingMessage, res: ServerResponse) {
   if (typeof contentType === 'string') headers['Content-Type'] = contentType
   const range = req.headers.range
   if (typeof range === 'string') headers.Range = range
-  const upstream = await fetch(target, { method: req.method, headers, body: body && body.length ? body : undefined })
+  const upstream = await fetch(target, { method: req.method, headers, body: body && body.length ? body as Uint8Array<ArrayBuffer> : undefined })
   res.statusCode = upstream.status
   upstream.headers.forEach((value, name) => {
     if (['connection', 'transfer-encoding', 'content-encoding', 'content-length'].includes(name.toLowerCase())) return
@@ -207,22 +242,14 @@ export default defineConfig(({ command }) => {
         configurePreviewServer(server) { server.middlewares.use(uguuUploadMiddleware) },
       },
       {
+        name: 'visionary-result',
+        configureServer(server) { server.middlewares.use(visionaryResultMiddleware) },
+        configurePreviewServer(server) { server.middlewares.use(visionaryResultMiddleware) },
+      },
+      {
         name: 'app-version-manifest',
         configureServer(server) {
-          server.middlewares.use((req, res, next) => {
-            const prefix = devProxyConfig?.prefix ?? '/api-proxy'
-            if (!req.url?.startsWith(`${prefix}/midjourney-v82/`) && !req.url?.startsWith(`${prefix}/v1/tasks/`)) { next(); return }
-            if (!devProxyConfig?.enabled) { res.statusCode = 403; res.end('API proxy disabled'); return }
-            void (async () => {
-              const body = req.method === 'POST' ? await readIncomingBody(req) : undefined
-              const headers = new Headers()
-              for (const name of ['authorization', 'content-type', 'range']) { const value = req.headers[name]; if (typeof value === 'string') headers.set(name, value) }
-              const response = await handleMidjourneyProxy(new Request(`http://localhost${req.url}`, { method: req.method, headers, ...(body ? { body } : {}) }), fetch, devProxyConfig.target, prefix)
-              res.statusCode = response.status
-              response.headers.forEach((value: string, name: string) => res.setHeader(name, value))
-              res.end(Buffer.from(await response.arrayBuffer()))
-            })().catch(() => { res.statusCode = 502; res.end('Midjourney proxy failed') })
-          })
+          server.middlewares.use(createMidjourneyProxyMiddleware(devProxyConfig))
           server.middlewares.use('/version.json', (_req, res) => {
             res.setHeader('Content-Type', 'application/json; charset=utf-8')
             res.setHeader('Cache-Control', 'no-store')

@@ -12,11 +12,11 @@ function renderPanel(model = 'gemini-3-pro-image-preview', imageSize: '1K' | '2K
 describe('image model picker', () => {
   it('shows the confirmed Midjourney image and group prices without obsolete quality lines', () => {
     const html = renderToStaticMarkup(<ImageModelPickerContent value="Midjourney v8.2-Low" familyId="midjourney-v82" imageSize="2K" onFamilyChange={vi.fn()} onChange={vi.fn()} />)
-    for (const text of ['3 💎/图，12 💎/组', '12 个版本', '一次通常 4 张']) expect(html).toContain(text)
+    for (const text of ['12 💎/组', '8 💎/组', '折合 3 💎/图', '折合 2 💎/图', '12 个版本可选', '通常每组 4 张']) expect(html).toContain(text)
     expect(html).not.toContain('价格待配置')
     const trigger = renderToStaticMarkup(<ImageModelPicker value="Midjourney v8.2-High" imageSize="2K" onChange={vi.fn()} />)
-    expect(trigger).toContain('3 💎/图，12 💎/组')
-    for (const text of ['特惠版', '稳定版', '折合', '高清生成']) expect(html).not.toContain(text)
+    expect(trigger).toContain('12 💎/组 · 通常 4 张，折合 3 💎/图')
+    for (const text of ['特惠版', '稳定版', '高清生成']) expect(html).not.toContain(text)
     expect(trigger).not.toContain('/ 组 / 次')
   })
   it('renders one accessible compact trigger with the model, line and price in its title', () => {
@@ -107,5 +107,20 @@ describe('image model picker', () => {
     }
     expect(renderToStaticMarkup(<ImageModelPickerContent {...props} />)).not.toContain('上次使用')
     expect(renderToStaticMarkup(<ImageModelPickerContent {...props} rememberedModel="gemini-3-pro-image-preview" />)).toContain('上次使用')
+  })
+
+  it.each(['gallery', 'agent'] as const)('uses uniform cards and a price heading across every family in %s', scope => {
+    for (const familyId of ['nano-banana-pro', 'nano-banana-2.1', 'gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst', 'gpt-image-2', 'seedream-v5.5', 'midjourney-v82']) {
+      const html = renderToStaticMarkup(<ImageModelPickerContent value="gemini-3-pro-image-preview" familyId={familyId}
+        imageSize="2K" scope={scope} onFamilyChange={vi.fn()} onChange={vi.fn()} />)
+      const cards = html.match(/data-image-line-card=/g) ?? []
+      expect(cards.length).toBeGreaterThan(0)
+      expect(html.match(/class="imlc-info"/g)).toHaveLength(cards.length)
+      expect(html.match(/class="imlc-summary"/g)).toHaveLength(cards.length)
+      expect(html).not.toContain('imlc-footer')
+      expect(html).toContain('<span>价格</span>')
+      expect(html).not.toContain('积分 / 张')
+      expect(html).not.toContain('bg-[var(--app-bg-soft)] px-1.5 py-0.5')
+    }
   })
 })

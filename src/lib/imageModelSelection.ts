@@ -89,8 +89,9 @@ export function positionImageModelPicker(
   const width = Math.min(560, Math.max(0, viewportWidth - margin * 2))
   const above = Math.max(0, anchor.top - margin - gap)
   const below = Math.max(0, viewportHeight - anchor.bottom - margin - gap)
-  const placement = below >= 400 || below >= above ? 'bottom' as const : 'top' as const
-  const height = Math.min(400, placement === 'top' ? above : below)
+  const preferredHeight = 384
+  const placement = below >= preferredHeight || below >= above ? 'bottom' as const : 'top' as const
+  const height = Math.min(preferredHeight, placement === 'top' ? above : below)
   const left = Math.max(margin, Math.min(anchor.left, viewportWidth - width - margin))
   const top = placement === 'top' ? anchor.top - gap - height : anchor.bottom + gap
   return { left, top: Math.max(margin, Math.min(top, viewportHeight - height - margin)), width, height, placement }

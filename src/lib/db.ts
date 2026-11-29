@@ -390,7 +390,11 @@ function hashDataUrlFallback(dataUrl: string): string {
  * 存储图片，若已存在（按 hash 去重）则跳过。
  * 返回 image id。
  */
-export async function storeImage(dataUrl: string, source: NonNullable<StoredImage['source']> = 'upload'): Promise<string> {
+export async function storeImage(
+  dataUrl: string,
+  source: NonNullable<StoredImage['source']> = 'upload',
+  options: { archive?: boolean } = {},
+): Promise<string> {
   const id = await hashDataUrl(dataUrl)
   claimManagedLocalAsset(`image:${id}`)
   const existing = await getImage(id)
@@ -428,7 +432,9 @@ export async function storeImage(dataUrl: string, source: NonNullable<StoredImag
       })
     }
   }
-  if (source !== 'mask') notifyNewStudioMedia('image', id, source === 'generated' ? '生成图片' : '上传参考图')
+  if (source !== 'mask' && options.archive !== false) {
+    notifyNewStudioMedia('image', id, source === 'generated' ? '生成图片' : '上传参考图')
+  }
   return id
 }
 

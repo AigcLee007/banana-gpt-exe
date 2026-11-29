@@ -1,24 +1,23 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { getBananaModelById, getBananaModelCreditLabel, normalizeBananaModelId } from '../lib/bananaModels'
-import { isSeedream55FamilyModel } from '../lib/seedream55'
+import { normalizeBananaModelId, type ImageModelPriceSize } from '../lib/bananaModels'
 import {
   getImageModelFamilies, getImageModelFamily, getImageModelSelectionLabel, getPreferredImageModel,
   parseImageModelLineMemory, positionImageModelPicker, rememberImageModelLine,
   type ImageModelLineMemory,
 } from '../lib/imageModelSelection'
-import type { SizeTier } from '../lib/size'
 import { ChevronDownIcon } from './icons'
-import { isMidjourneyModel } from '../lib/midjourneyModels'
 import { imageLineCatalog, imageLineCatalogIsCached } from '../lib/imageLineCatalog'
 import { imageModelCatalogIsCached, type CatalogScope } from '../lib/imageModelCatalog'
+import { getImageModelPresentation } from '../lib/imageModelPresentation'
+import ImageModelLineList from './ImageModelLineList'
 
 interface PickerContentProps {
   scope?: CatalogScope
   value: string
   familyId: string
   rememberedModel?: string
-  imageSize: SizeTier
+  imageSize: ImageModelPriceSize | undefined
   onFamilyChange: (familyId: string) => void
   onChange: (model: string) => void
 }
@@ -29,6 +28,7 @@ export function ImageModelPickerContent({
   const IMAGE_MODEL_FAMILIES = getImageModelFamilies(scope)
   const family = IMAGE_MODEL_FAMILIES.find(item => item.id === familyId) ?? IMAGE_MODEL_FAMILIES[0]
   const selectedFamily = getImageModelFamily(value)
+  const [browseRevision, setBrowseRevision] = useState(0)
 
   const navigateColumn = (event: KeyboardEvent<HTMLElement>) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
@@ -43,7 +43,7 @@ export function ImageModelPickerContent({
 
   return (
     <>
-      <div className="grid min-h-0 flex-1 grid-cols-[44%_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[40%_minmax(0,1fr)]">
         <div className="flex min-h-0 min-w-0 flex-col border-r border-[color:var(--app-border)] bg-[var(--app-bg-soft)]/40">
           <div className="flex h-10 shrink-0 items-center justify-between px-3 text-[10px] font-medium tracking-wide text-[color:var(--app-text-subtle)]">
             <span>选择模型</span><span>{IMAGE_MODEL_FAMILIES.length} 款</span>
@@ -54,7 +54,7 @@ export function ImageModelPickerContent({
               const active = item.id === selectedFamily?.id
               return (
                 <button key={item.id} type="button" data-picker-item data-family-id={item.id}
-                  aria-pressed={browsing} onClick={() => onFamilyChange(item.id)}
+                  aria-pressed={browsing} onClick={() => { setBrowseRevision(revision => revision + 1); onFamilyChange(item.id) }}
                   className={'mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ' +
                     (browsing ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400' : 'text-[color:var(--app-text)] hover:bg-[var(--app-bg-soft)]')}>
                   <span className="min-w-0 flex-1 break-words leading-5">{item.label}</span>
@@ -65,45 +65,11 @@ export function ImageModelPickerContent({
             })}
           </div>
         </div>
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <div className="flex h-10 shrink-0 items-center justify-between gap-2 px-3 text-[10px] font-medium text-[color:var(--app-text-subtle)]">
-            <span>{family.id === 'midjourney-v82' ? '全系列入口' : '选择线路'}</span><span className="whitespace-nowrap">{family.id === 'midjourney-v82' ? '价格 / 图 · 组' : family.id === 'seedream-v5.5' ? '出图 + 参考图费用' : '积分 / 张'}</span>
-          </div>
-          <div role="radiogroup" aria-label={family.label + ' 线路'} onKeyDown={navigateColumn} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-2">
-            <div className="mb-2 px-1 text-xs font-semibold leading-5 text-[color:var(--app-text)]">{family.label}</div>
-            {family.lines.map(line => {
-              const selected = line.model === normalizeBananaModelId(value)
-              const remembered = !selected && line.model === rememberedModel
-              const group = getBananaModelById(line.model)?.groupPrice
-              return (
-                <button key={line.model} type="button" role="radio" aria-checked={selected}
-                  data-picker-item data-line-model={line.model} onClick={() => onChange(line.model)}
-                  className={'mb-2 flex w-full flex-col gap-2 rounded-xl border px-2.5 py-3 text-left text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ' +
-                    (selected ? 'border-blue-400/60 bg-blue-500/[0.07]' : 'border-[color:var(--app-border)] hover:border-blue-400/50 hover:bg-[var(--app-bg-soft)]')}>
-                  <span className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                    <span className="flex items-center gap-1.5 font-medium text-[color:var(--app-text)]">
-                      <span aria-hidden="true" className={'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border ' + (selected ? 'border-blue-500 bg-blue-500' : 'border-[color:var(--app-border-strong)]')}>
-                        {selected && <span className="h-1 w-1 rounded-full bg-white" />}
-                      </span>
-                      {line.label}
-                    </span>
-                    <span className="ml-auto whitespace-nowrap text-right font-medium tabular-nums text-[color:var(--app-text)]">{getBananaModelCreditLabel(line.model, imageSize)}</span>
-                  </span>
-                  {group && <span className="text-right text-[11px] tabular-nums text-[color:var(--app-text-subtle)]">
-                    {`${group.imageCount} 张 · 折合 ${group.credits / group.imageCount} 💎 / 张`}
-                  </span>}
-                  {(line.capabilities.length > 0 || remembered) && <span className="flex flex-wrap gap-1">
-                    {line.capabilities.map(tag => <span key={tag} className="rounded-md bg-[var(--app-bg-soft)] px-1.5 py-0.5 text-[10px] text-[color:var(--app-text-subtle)]">{tag}</span>)}
-                    {remembered && <span className="rounded-md bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">上次使用</span>}
-                  </span>}
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <ImageModelLineList key={`${family.id}:${scope}:${browseRevision}`} family={family} value={value} imageSize={imageSize}
+          scope={scope} rememberedModel={rememberedModel} onSelect={onChange} />
       </div>
-      <div className="shrink-0 border-t border-[color:var(--app-border)] px-3 py-2.5 text-[10px] text-[color:var(--app-text-subtle)]">
-        {family.id === 'midjourney-v82' ? '一组为一次任务，通常 4 张 · 在参数区选择版本 · 3 💎/图，12 💎/组，实际扣费以本站规则为准' : family.id === 'seedream-v5.5' ? '各线路能力与价格分别配置 · 实际扣费以本站结算为准' : '选择线路后生效 · 价格随图片尺寸更新'}
+      <div className="shrink-0 border-t border-[color:var(--app-border)] px-3 py-1.5 text-[10px] text-[color:var(--app-text-subtle)]">
+        选中线路即生效 · 能力与计费见 ⓘ
         {imageLineCatalogIsCached && imageLineCatalog.lines.some(line => line.familyId === family.id) && ' · 当前显示上次同步的价格'}
         {imageModelCatalogIsCached && ' · 模型列表为上次同步配置'}
       </div>
@@ -113,7 +79,7 @@ export function ImageModelPickerContent({
 
 interface ImageModelPickerProps {
   value: string
-  imageSize: SizeTier
+  imageSize: ImageModelPriceSize | undefined
   onChange: (model: string) => void
   className?: string
   memoryScope?: string
@@ -139,7 +105,8 @@ export default function ImageModelPicker({ value, imageSize, onChange, className
   const activeLine = activeFamily?.lines.find(line => line.model === normalizedValue)
   const family = IMAGE_MODEL_FAMILIES.find(item => item.id === familyId) ?? IMAGE_MODEL_FAMILIES[0]
   const label = getImageModelSelectionLabel(value)
-  const title = label + ' · ' + getBananaModelCreditLabel(value, imageSize) + (isMidjourneyModel(value) || isSeedream55FamilyModel(value) ? '' : ' / 张')
+  const presentation = getImageModelPresentation(value, imageSize, scope)
+  const title = [label, presentation.primaryPrice, presentation.secondaryPrice, presentation.priceContext].filter(Boolean).join(' · ')
 
   useEffect(() => {
     let stored: ImageModelLineMemory = memoryRef.current
@@ -209,20 +176,27 @@ export default function ImageModelPicker({ value, imageSize, onChange, className
   }
 
   const handlePanelKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return }
+    if (event.key === 'Escape') {
+      event.preventDefault(); event.stopPropagation()
+      const back = panelRef.current?.querySelector<HTMLButtonElement>('[data-return-lines]')
+      if (back) back.click()
+      else close(true)
+      return
+    }
     const target = event.target as HTMLElement
     if (event.key === 'ArrowRight' && target.closest('[data-family-id]')) {
       event.preventDefault()
       const targetFamilyId = target.closest<HTMLElement>('[data-family-id]')?.dataset.familyId
       const targetFamily = IMAGE_MODEL_FAMILIES.find(item => item.id === targetFamilyId) ?? family
       const targetModel = targetFamily.id === activeFamily?.id ? normalizedValue : getPreferredImageModel(targetFamily, memory)
+      panelRef.current?.querySelector<HTMLButtonElement>('[data-return-lines]')?.click()
       setFamilyId(targetFamily.id)
       requestAnimationFrame(() => panelRef.current?.querySelector<HTMLButtonElement>('[data-line-model="' + targetModel + '"]')?.focus())
     } else if (event.key === 'ArrowLeft' && target.closest('[data-line-model]')) {
       event.preventDefault()
       panelRef.current?.querySelector<HTMLButtonElement>('[data-family-id="' + familyId + '"]')?.focus()
     } else if (event.key === 'Tab') {
-      const buttons = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])
+      const buttons = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]') ?? []).filter(button => button.getClientRects().length)
       const first = buttons[0], last = buttons[buttons.length - 1]
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }

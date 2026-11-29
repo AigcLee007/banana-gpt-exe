@@ -32,6 +32,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('image composer parameter controls', () => {
+  it.each(['gallery', 'agent'])('groups the compact compression and clear actions in %s', mode => {
+    draft.state.appMode = mode
+    expect(renderToStaticMarkup(<InputBar />)).not.toContain('aria-label="压缩参考图"')
+    draft.state.inputImages = [{ id: 'reference', dataUrl: 'data:image/png;base64,YQ==' }]
+    const actions = renderToStaticMarkup(<InputBar />).match(/<div[^>]*aria-label="参考图操作"[^>]*>([\s\S]*?)<\/div>/)?.[1]
+    expect(actions).toMatch(/aria-label="压缩参考图".*>压缩<\/span>.*>清空<\/span>/)
+    draft.state.maskDraft = { targetImageId: 'reference' }
+    expect(renderToStaticMarkup(<InputBar />)).not.toContain('aria-label="压缩参考图"')
+  })
   it.each([
     ['gallery', '1K'], ['gallery', '4K'], ['agent', '2K'], ['agent', '4K'],
   ] as const)('shows the fixed Sunburst stable price in %s at %s', (mode, tier) => {
@@ -41,7 +50,9 @@ describe('image composer parameter controls', () => {
     draft.state.params = { ...DEFAULT_PARAMS, size: calculateImageSize(tier, '16:9')!, geminiImageSize: '2K' }
     draft.state.settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id, agentImageModel: model })
 
-    expect(renderToStaticMarkup(<InputBar />)).toContain('GPT-Image-2.6 Sunburst · 稳定优质 · 3.75 💎')
+    const html = renderToStaticMarkup(<InputBar />)
+    expect(html).toContain('GPT-Image-2.6 Sunburst · 稳定优质 · 3.75 💎')
+    expect(html).toContain(`3.75 💎/图 · 当前 ${tier}`)
   })
 
   it.each(['gallery', 'agent'])('shows the dedicated 4K price and matching dimensions in %s', (mode) => {
@@ -67,6 +78,20 @@ describe('image composer parameter controls', () => {
     expect(html).not.toContain('0.25')
     for (const label of ['尺寸', '透明背景', '格式', '复杂度', '质量', '高清']) expect(html).not.toContain('>' + label + '</span>')
   })
+  it.each(['gallery','agent'])('shows the Fast line price and fixed version in %s', mode => {
+    const model='Midjourney-v8.2-Fast'
+    const profile=createDefaultOpenAIProfile({model})
+    draft.state.appMode=mode
+    draft.state.params={...DEFAULT_PARAMS,size:'1:1',midjourneyNijiVersion:'7'}
+    draft.state.settings=normalizeSettings({...DEFAULT_SETTINGS,profiles:[profile],activeProfileId:profile.id,agentImageModel:model})
+    const html=renderToStaticMarkup(<InputBar />)
+    expect(html).toContain('官转特价')
+    expect(html).toContain('2 💎/图，8 💎/组')
+    const version=html.match(/<label[^>]*data-param="midjourney-version"[^>]*>([\s\S]*?)<\/label>/)?.[1]
+    expect(version).toContain('该线路固定 Midjourney 8.2')
+    expect(version).toContain('Midjourney 8.2')
+    expect(version).not.toContain('Niji')
+  })
   it.each(['gallery', 'agent'])('shows Seedream 5.5 controls and picker price without extra notes in %s', mode => {
     draft.state.prompt = 'cup'
     const model = 'seedream-v5.5'
@@ -82,9 +107,22 @@ describe('image composer parameter controls', () => {
     expect(html).toContain('>1.5K</span>')
     expect(html).toContain('最多 10 张参考图')
     expect(html).toContain('官转')
-    expect(html).toContain('4.5 💎/图 + 0.6 💎/参考图')
+    expect(html).toContain(' · 5 💎/图 · 参考图 0.6 💎/张 · 当前 1.5K')
     expect(html).not.toContain('role="note"')
     for (const label of ['质量', '透明背景', '格式', '复杂度']) expect(html).not.toContain('>' + label + '</span>')
+  })
+  it.each(['gallery','agent'])('uses actual Seedream official resolution prices in %s', mode => {
+    const model='seedream-v5.5'
+    const profile=createDefaultOpenAIProfile({model})
+    draft.state.appMode=mode
+    draft.state.settings=normalizeSettings({...DEFAULT_SETTINGS,profiles:[profile],activeProfileId:profile.id,agentImageModel:model})
+    for(const [size,price] of [['1K',4.5],['1.5K',5],['2K',6.2]] as const){
+      draft.state.params={...DEFAULT_PARAMS,size}
+      const html=renderToStaticMarkup(<InputBar />)
+      expect(html).toContain(` · ${price} 💎/图 · 参考图 0.6 💎/张 · 当前 ${size}`)
+      expect(html).not.toContain('各尺寸同价')
+      expect(html).not.toContain('role="note"')
+    }
   })
   it.each(['gallery', 'agent'])('restores portrait ratio and resolution from saved Seedream dimensions in %s', mode => {
     const model = 'seedream-v5.5'

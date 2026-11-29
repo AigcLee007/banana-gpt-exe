@@ -1,8 +1,10 @@
 import { SIZE_TIERS, type SizeTier } from './size'
 import { imageLineCatalog } from './imageLineCatalog'
 import { getCatalogLine, getCatalogModelOrder, isCatalogModelVisible, type CatalogScope } from './imageModelCatalog'
-import { MIDJOURNEY_MODEL, migrateMidjourneyModel } from './midjourneyVersions'
-import { SEEDREAM_55_MODEL, SEEDREAM_55_VISIONARY_MODEL, SEEDREAM_55_OUTPUT_CREDITS, SEEDREAM_55_REFERENCE_CREDITS, SEEDREAM_55_VISIONARY_OUTPUT_CREDITS } from './seedream55'
+import { MIDJOURNEY_MODEL, MIDJOURNEY_FAST_MODEL, migrateMidjourneyModel } from './midjourneyVersions'
+import { SEEDREAM_55_MODEL, SEEDREAM_55_VISIONARY_MODEL, SEEDREAM_55_OUTPUT_CREDITS, SEEDREAM_55_REFERENCE_CREDITS, SEEDREAM_55_VISIONARY_OUTPUT_CREDITS, getSeedream55OutputCredits, type Seedream55Size } from './seedream55'
+
+export type ImageModelPriceSize = SizeTier | Seedream55Size
 
 export type BananaModelRoute = 'gemini-native' | 'banana-t3-images' | 'visionary-images' | 'openai-images' | 'openai-responses' | 'midjourney' | 'seedream-images' | 'seedream-visionary-images'
 export type BananaQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -150,6 +152,19 @@ export const BANANA_MODEL_REGISTRY = [
     supportsReferenceImages: true,
   },
   {
+    displayName: 'Midjourney 全系列（官转特价线路）',
+    model: MIDJOURNEY_FAST_MODEL,
+    familyId: 'midjourney-v82',
+    familyLabel: 'Midjourney 全系列',
+    lineLabel: '官转特价线路',
+    lineShortLabel: '官转特价',
+    pricePerTaskCredits: 8,
+    pricePerImageCredits: 2,
+    capabilities: ['固定 Midjourney 8.2', '5 张参考图', '一次通常 4 张'],
+    providerRoute: 'midjourney',
+    supportsReferenceImages: true,
+  },
+  {
     displayName: 'GPT-Image-2.6 Flare',
     model: 'gpt-image-2.6-flare',
     pricePerImageCredits: 3.7,
@@ -283,7 +298,7 @@ export const BANANA_MODEL_REGISTRY = [
     familyLabel: 'Seedream 5.5',
     lineLabel: '官转线路',
     lineShortLabel: '官转',
-    capabilities: ['1K / 1.5K / 2K', '支持画幅比例', '最多 10 张参考图', '各尺寸同价'],
+    capabilities: ['1K / 1.5K / 2K', '支持画幅比例', '最多 10 张参考图', '按清晰度计费'],
     providerRoute: 'seedream-images',
     supportsReferenceImages: true,
     supportedSizeTiers: ['1K', '2K'],
@@ -415,9 +430,11 @@ export function getBananaRequestModel(model: string, imageSize: SizeTier): strin
   return getBananaModelById(model)?.sizes?.[imageSize]?.requestModel ?? model
 }
 
-export function getBananaModelCreditsPerImage(model: string, imageSize: SizeTier = '2K'): number | undefined {
+export function getBananaModelCreditsPerImage(model: string, imageSize: ImageModelPriceSize = '2K'): number | undefined {
   const entry = getBananaModelById(model)
-  const configured = entry?.sizes?.[imageSize]?.credits
+  if (entry?.providerRoute === 'seedream-images') return getSeedream55OutputCredits(imageSize)
+  const tier = imageSize === '1.5K' ? '2K' : imageSize
+  const configured = entry?.sizes?.[tier]?.credits
   if (configured !== undefined) return configured
   if (entry?.groupPrice) return entry.groupPrice.credits / entry.groupPrice.imageCount
   if (entry?.pricePerImageCredits !== undefined) return entry.pricePerImageCredits
@@ -429,9 +446,9 @@ export function formatBananaModelCredits(credits: number): string {
   return (Math.trunc(credits * 10) / 10).toFixed(1)
 }
 
-export function getBananaModelCreditLabel(model: string, imageSize: SizeTier = '2K'): string {
+export function getBananaModelCreditLabel(model: string, imageSize: ImageModelPriceSize = '2K'): string {
   const entry = getBananaModelById(model)
-  if (entry?.providerRoute === 'seedream-images') return `${SEEDREAM_55_OUTPUT_CREDITS} 💎/图 + ${SEEDREAM_55_REFERENCE_CREDITS} 💎/参考图`
+  if (entry?.providerRoute === 'seedream-images') return `${getSeedream55OutputCredits(imageSize)} 💎/图 + ${SEEDREAM_55_REFERENCE_CREDITS} 💎/参考图`
   if (entry?.providerRoute === 'seedream-visionary-images') return `${SEEDREAM_55_VISIONARY_OUTPUT_CREDITS} 💎/图`
   if (entry?.providerRoute === 'midjourney') {
     if (entry.pricePerTaskCredits === undefined) return '价格待配置'
@@ -440,7 +457,8 @@ export function getBananaModelCreditLabel(model: string, imageSize: SizeTier = '
   }
   const group = entry?.groupPrice
   if (group) return `${group.credits} 💎 / 组`
-  const configured = entry?.sizes?.[imageSize]?.credits ?? entry?.pricePerImageCredits
+  const tier = imageSize === '1.5K' ? '2K' : imageSize
+  const configured = entry?.sizes?.[tier]?.credits ?? entry?.pricePerImageCredits
   if (configured !== undefined) {
     const exact = Number.isInteger(configured) ? configured.toFixed(1) : String(configured)
     return `${exact} 💎`

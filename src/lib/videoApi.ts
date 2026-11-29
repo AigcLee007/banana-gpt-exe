@@ -10,6 +10,7 @@ import { wanAdapter } from './videoAdapters/wan'
 import { sdMediaAdapter } from './videoAdapters/sdMedia'
 import { buildVideoApiUrl } from './videoTransport'
 import { desktopApiFetch } from './desktopApiFetch'
+import { formatHttpApiError, HTTP_ERROR_GUIDANCE } from './apiErrors'
 
 export interface VideoRequest {
   task: VideoTaskRecord
@@ -63,6 +64,9 @@ export function formatVideoTaskError(detail: string, status?: number, model?: st
   const message = detail.trim()
   const wrapped = message.match(/^(提交|查询|下载)失败\s*[（(](\d+)[）)]\s*[:：]\s*([\s\S]*)$/)
   if (wrapped) return formatVideoApiError(Number(wrapped[2]), wrapped[3], wrapped[1], model)
+  if (status === 413) return '上传内容过大。若素材已清空，请先点击「调整后重试」恢复素材。点击「压缩」可缩小参考图，也可以减少素材后重试'
+  const codeOnly = /^http\s+([45]\d{2})$/i.exec(message)
+  if (status === undefined && codeOnly) return formatHttpApiError(Number(codeOnly[1]))
   if (message.startsWith('{')) {
     try {
       const nested = findVideoErrorDetail(JSON.parse(message))
@@ -71,12 +75,10 @@ export function formatVideoTaskError(detail: string, status?: number, model?: st
   }
   const lower = message.toLowerCase()
   const invalidKeyMessage = 'API Key 无效或无权使用该视频模型，请在设置 → API 配置中检查密钥和模型权限'
-  if (!message || /^http\s+\d+$/i.test(message)) {
+  if (!message || codeOnly || message.startsWith('<')) {
     if (status === 401 || status === 403) return invalidKeyMessage
     if (status === 404) return '视频任务不存在或已过期'
-    if (status === 429) return '视频服务当前繁忙，请稍后重试'
-    if (status !== undefined && status >= 500) return '中转站暂时不可用，请稍后重试'
-    return '视频请求未成功，请稍后重试'
+    return HTTP_ERROR_GUIDANCE[status ?? 0] ?? '视频请求未成功，请稍后重试'
   }
   if (lower.includes('grok_imagine_video_api_key is not configured') || lower.includes('api key is not configured') || lower.includes('api_key is not configured') || message.includes('视频服务尚未配置密钥') || message.includes('视频 API 配置缺少 API Key')) {
     return '请先在设置 → API 配置中填写 API Key'
@@ -105,9 +107,7 @@ export function formatVideoTaskError(detail: string, status?: number, model?: st
   }
   if (status === 401 || status === 403) return invalidKeyMessage
   if (status === 404) return '视频任务不存在或已过期'
-  if (status === 429) return '视频服务当前繁忙，请稍后重试'
-  if (status !== undefined && status >= 500) return '中转站暂时不可用，请稍后重试'
-  return '视频请求未成功，请检查参数后重试'
+  return HTTP_ERROR_GUIDANCE[status ?? 0] ?? '视频请求未成功，请检查参数后重试'
 }
 
 function findVideoErrorDetail(payload: unknown): string | undefined {

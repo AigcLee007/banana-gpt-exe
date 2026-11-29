@@ -234,6 +234,40 @@ describe('Midjourney durable image tasks', () => {
   })
   afterEach(() => { vi.useRealTimers(); vi.mocked(callImageApi).mockResolvedValue({ images: [] }) })
 
+  it('persists the Fast Agent line and regenerates it after switching the current line', async () => {
+    const fast = 'Midjourney-v8.2-Fast'
+    const profile = createDefaultOpenAIProfile({id:'mj-profile',apiKey:'mock-key',model:fast})
+    useStore.setState({appMode:'agent',settings:normalizeSettings({...DEFAULT_SETTINGS,profiles:[profile],activeProfileId:profile.id,agentImageModel:fast})})
+    for(let i=0;i<2;i++) vi.mocked(callAgentResponsesApi)
+      .mockResolvedValueOnce({text:'',images:[],outputItems:[{type:'function_call',name:'generate_image',call_id:`fast-${i}`,arguments:JSON.stringify({id:'cup',prompt:'cup'})}]})
+      .mockResolvedValueOnce({text:'done',images:[],outputItems:[]})
+    let sequence=0
+    vi.mocked(callImageApi).mockImplementation(async opts=>{
+      await opts.onMidjourneyTaskEnqueued?.({taskId:`fast-public-${++sequence}`})
+      return {images:Array.from({length:4},(_,i)=>`data:image/png;base64,fast${i}`)}
+    })
+    await submitAgentMessage()
+    await vi.waitFor(()=>expect(useStore.getState().tasks[0]?.status).toBe('done'))
+    const conversation=useStore.getState().agentConversations[0]
+    expect(conversation.rounds[0].midjourneyModel).toBe(fast)
+    expect(useStore.getState().tasks[0]).toMatchObject({apiModel:fast,midjourney:{taskId:'fast-public-1',version:'8.2'}})
+    useStore.setState(state=>({settings:{...state.settings,agentImageModel:'Midjourney-全系列'},params:{...state.params,midjourneyVersion:'6.1'}}))
+    await regenerateAgentAssistantMessage(conversation.id,conversation.rounds[0].id)
+    await vi.waitFor(()=>expect(callImageApi).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(callImageApi).mock.calls[1][0]).toMatchObject({settings:{model:fast},params:{midjourneyVersion:'8.2'}})
+  })
+
+  it('resumes a Fast gallery task through the stored model after the profile changes lines', async () => {
+    const task:TaskRecord={id:'fast-resume',prompt:'cup',params:{...DEFAULT_PARAMS,size:'1:1',midjourneyVersion:'8.2'},apiProvider:'openai',apiProfileId:'mj-profile',apiModel:'Midjourney-v8.2-Fast',midjourney:{taskId:'saved-fast',phase:'polling',recoverable:true,version:'8.2'},inputImageIds:['missing-original'],outputImages:[],status:'running',error:null,createdAt:Date.now(),finishedAt:null,elapsed:null}
+    useStore.setState({tasks:[task]})
+    vi.mocked(callImageApi).mockResolvedValueOnce({images:Array.from({length:4},(_,i)=>`data:image/png;base64,resumedfast${i}`)})
+    await retryTask(task)
+    await vi.waitFor(()=>expect(useStore.getState().tasks[0].status).toBe('done'))
+    expect(callImageApi).toHaveBeenCalledOnce()
+    expect(vi.mocked(callImageApi).mock.calls[0][0]).toMatchObject({settings:{model:'Midjourney-v8.2-Fast'},resumeMidjourneyTaskId:'saved-fast'})
+    expect(useStore.getState().tasks[0].outputImages).toHaveLength(4)
+  })
+
   it('persists task ID before polling, submits once and stores all five outputs', async () => {
     vi.mocked(callImageApi).mockImplementationOnce(async (opts) => {
       await opts.onMidjourneySubmitting?.()

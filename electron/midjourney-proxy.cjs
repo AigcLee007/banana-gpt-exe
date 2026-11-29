@@ -3,8 +3,8 @@ const dns = require('node:dns').promises
 const { isIP } = require('node:net')
 
 function classifyPath(path) {
-  if (path === '/midjourney-v82/generations') return ['POST', 'OPTIONS']
-  if (/^\/midjourney-v82\/tasks\/[A-Za-z0-9_-]+$/.test(path)) return ['GET', 'HEAD', 'OPTIONS']
+  if (/^\/(?:mouxihub-)?midjourney-v82\/generations$/.test(path)) return ['POST', 'OPTIONS']
+  if (/^\/(?:mouxihub-)?midjourney-v82\/tasks\/[A-Za-z0-9_-]+$/.test(path)) return ['GET', 'HEAD', 'OPTIONS']
   if (/^\/v1\/tasks\/[A-Za-z0-9_-]+\/artifacts(?:\/[A-Za-z0-9_.-]+(?:\/content)?)?$/.test(path)) return ['GET', 'HEAD', 'OPTIONS']
   return null
 }
@@ -27,8 +27,8 @@ function isPrivateAddress(address) {
 }
 
 function isMidjourneyPath(pathname, method) {
-  if (pathname === '/midjourney-v82/generations') return method === 'POST'
-  return /^\/midjourney-v82\/tasks\/[A-Za-z0-9_-]+$/.test(pathname) && ['GET', 'HEAD'].includes(method)
+  if (/^\/(?:mouxihub-)?midjourney-v82\/generations$/.test(pathname)) return method === 'POST'
+  return /^\/(?:mouxihub-)?midjourney-v82\/tasks\/[A-Za-z0-9_-]+$/.test(pathname) && ['GET', 'HEAD'].includes(method)
 }
 
 function isUnderConfiguredBase(target, configuredBase) {
@@ -57,7 +57,8 @@ function validateDesktopApiTarget(targetValue, baseValue, method) {
       !(target.pathname.startsWith('/v1beta/models/') && method === 'POST')) {
     return { status: 403, message: 'API 路径不在当前配置范围内' }
   }
-  if (target.pathname.startsWith('/midjourney-v82/') && !isMidjourneyPath(target.pathname, method)) {
+  if (/^\/(?:v1\/)?(?:mouxihub-)?midjourney-v82(?:\/|$)/.test(target.pathname) &&
+      (target.search || !isMidjourneyPath(target.pathname, method))) {
     return { status: 403, message: 'Midjourney API 路径不受支持' }
   }
   const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/g, '')

@@ -283,6 +283,8 @@ export interface AgentMessage {
 
 export interface AgentRound {
   id: string
+  /** Actual Midjourney line selected when this round was submitted. */
+  midjourneyModel?: string
   /** Midjourney generation settings for history/regeneration; never contains credentials. */
   midjourneyParams?: TaskParams
   index: number

@@ -16,6 +16,12 @@ const task = (patch: Partial<VideoTaskRecord> = {}): VideoTaskRecord => ({
 })
 
 describe('video task feedback', () => {
+  it('continues to display an offline Wan model in saved history', () => {
+    const html = renderToStaticMarkup(<VideoTaskCard task={task({ model: 'wan3.0-video-720p', adapter: 'wan', status: 'done', params: normalizeVideoParams({}, 'wan3.0-video-720p', 't2v') })} />)
+    expect(html).toContain('A fox walking')
+    expect(html).toContain('8s · 720P · 16:9')
+    expect(html).toContain('已完成')
+  })
   it.each([
     ['queued', undefined, '排队中'], ['running', undefined, '生成中'],
     ['running', true, '处理中'], ['done', undefined, '已完成'],

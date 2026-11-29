@@ -4,8 +4,8 @@ export const SEEDREAM_55_MODEL = 'seedream-v5.5'
 export const SEEDREAM_55_VISIONARY_MODEL = 'seedream-5.5'
 export const SEEDREAM_55_VISIONARY_SIZES = ['1K', '2K'] as const
 export class Seedream55VisionaryTimeoutError extends Error {
-  constructor() {
-    super('特价线路等待结果超时，请先在 New API 查询原任务，避免重复生成和扣费')
+  constructor(status?: number) {
+    super(`特价线路等待结果超时，请先在 New API 查询原任务，避免重复生成和扣费${status ? `（HTTP ${status}）` : ''}`)
     this.name = 'Seedream55VisionaryTimeoutError'
   }
 }
@@ -48,9 +48,14 @@ export function getSeedream55SizeSelection(size: string): { resolution: Seedream
   return { resolution, ratio }
 }
 // Confirmed site credit prices; configured separately for each line.
-export const SEEDREAM_55_OUTPUT_CREDITS = 4.5
+export const SEEDREAM_55_OUTPUT_CREDITS_BY_SIZE: Record<Seedream55Size, number> = { '1K': 4.5, '1.5K': 5, '2K': 6.2 }
+export const SEEDREAM_55_OUTPUT_CREDITS = SEEDREAM_55_OUTPUT_CREDITS_BY_SIZE['2K']
 export const SEEDREAM_55_REFERENCE_CREDITS = 0.6
 export const SEEDREAM_55_VISIONARY_OUTPUT_CREDITS = 3.75
+
+export function getSeedream55OutputCredits(size = '2K'): number {
+  return SEEDREAM_55_OUTPUT_CREDITS_BY_SIZE[getSeedream55SizeSelection(size).resolution]
+}
 
 export function isSeedream55Model(model: string): boolean {
   return model === SEEDREAM_55_MODEL
@@ -116,8 +121,8 @@ export function normalizeSeedream55Size(size: string): string {
   return SEEDREAM_55_SIZES.includes(size as Seedream55Size) || parseSeedream55Pixels(size) ? size : '2K'
 }
 
-export function estimateSeedream55Credits(referenceCount: number, outputCount: number): number {
-  return Number(((SEEDREAM_55_OUTPUT_CREDITS + referenceCount * SEEDREAM_55_REFERENCE_CREDITS) * outputCount).toFixed(3))
+export function estimateSeedream55Credits(referenceCount: number, outputCount: number, size = '2K'): number {
+  return Number(((getSeedream55OutputCredits(size) + referenceCount * SEEDREAM_55_REFERENCE_CREDITS) * outputCount).toFixed(3))
 }
 
 export function buildSeedream55Request(prompt: string, size: string, references: string[], base64: boolean) {

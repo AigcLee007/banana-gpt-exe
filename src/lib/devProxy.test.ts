@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildApiUrl, normalizeDevProxyConfig } from './devProxy'
+import { createMidjourneyProxyMiddleware } from '../../vite.config'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
 
 describe('buildApiUrl', () => {
   it('keeps Portal relative gateway requests on the same origin', () => {
@@ -91,6 +94,10 @@ describe('Docker API proxy config', () => {
     expect(nginxConfig).toContain('set $model_catalog_public ${MODEL_CATALOG_ADMIN_URL};')
   })
 
+  it('forwards explicit public catalog version queries to the catalog service', () => {
+    expect(nginxConfig).toContain('proxy_pass $model_catalog_public/image-model-catalog.json$is_args$args;')
+  })
+
   it('allows proxied billing quota requests as GET-only endpoints', () => {
     expect(nginxConfig).toMatch(/location \/api-proxy\/dashboard\/billing\//)
     expect(nginxConfig).toMatch(/location \/api-proxy\/v1\/dashboard\/billing\//)
@@ -111,5 +118,66 @@ describe('Docker API proxy config', () => {
     expect(nginxConfig).toContain('proxy_pass ${API_PROXY_LEGACY_V1_BASE_URL};')
     expect(nginxConfig).toContain('proxy_set_header Authorization $http_authorization;')
     expect(nginxConfig).not.toContain('GROK_IMAGINE_VIDEO_API_KEY')
+  })
+})
+
+describe('native Midjourney development middleware', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const config = { enabled: true, prefix: '/custom', target: 'https://api.example.test/v1', changeOrigin: true, secure: true }
+
+  function invoke(url: string, proxyConfig: typeof config | null, authorization = 'Bearer user-key', method = 'GET', body = '') {
+    return new Promise<{ status: number; body: string; next: boolean }>((resolve) => {
+      const req = Object.assign(Readable.from(body ? [body] : []), { url, method, headers: { authorization } }) as IncomingMessage
+      const res = {
+        statusCode: 200,
+        setHeader: vi.fn(),
+        end(body: unknown) { resolve({ status: res.statusCode, body: String(body), next: false }) },
+      } as unknown as ServerResponse
+      createMidjourneyProxyMiddleware(proxyConfig)(req, res, () => resolve({ status: res.statusCode, body: '', next: true }))
+    })
+  }
+
+  it.each(['/midjourney-v82/tasks/a', '/mouxihub-midjourney-v82/tasks/a', '/v1/tasks/a/artifacts'])('uses the configured root and authentication for %s', async (path) => {
+    const fetchMock = vi.fn(async () => new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await invoke(`/custom${path}`, config)).toMatchObject({ status: 200, body: 'ok', next: false })
+    expect(fetchMock).toHaveBeenCalledWith(`https://api.example.test${path}`, expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer user-key' }) }))
+  })
+
+  it('intercepts the new route when proxying is disabled', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await invoke('/custom/mouxihub-midjourney-v82/tasks/a', { ...config, enabled: false })).toMatchObject({ status: 403, next: false })
+    expect(await invoke('/api-proxy/mouxihub-midjourney-v82/tasks/a', null)).toMatchObject({ status: 403, next: false })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('forwards one native JSON generation request without adding v1', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response('ok'))
+    vi.stubGlobal('fetch', fetchMock)
+    const body = JSON.stringify({ model: 'Midjourney-v8.2-Fast', prompt: 'cup', n: 1 })
+    expect((await invoke('/custom/mouxihub-midjourney-v82/generations', config, 'Bearer user-key', 'POST', body)).status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.example.test/mouxihub-midjourney-v82/generations')
+    expect(await new Response(fetchMock.mock.calls[0][1].body).text()).toBe(body)
+  })
+
+  it('rejects native queries and missing auth before calling the upstream', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect((await invoke('/custom/mouxihub-midjourney-v82/tasks/a?extra=1', config)).status).toBe(403)
+    expect((await invoke('/custom/mouxihub-midjourney-v82/tasks/a', config, '')).status).toBe(401)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['/v1/mouxihub-midjourney-v82/generations', '/mouxihub-midjourney-v82', '/mouxihub-midjourney-v82/admin'])('rejects unsupported native path %s before the general proxy', async (path) => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await invoke(`/custom${path}`, config)).toMatchObject({ status: 403, next: false })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves unrelated paths to the other development handlers', async () => {
+    expect((await invoke('/custom/v1/images/generations', config)).next).toBe(true)
   })
 })

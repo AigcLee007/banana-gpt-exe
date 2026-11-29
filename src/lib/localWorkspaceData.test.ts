@@ -74,6 +74,16 @@ const assistantHistory = (id: string, sourceImageId: string, activeImageId = sou
 })
 
 describe('scoped local workspace data', () => {
+  it('round trips a Fast Agent line without an output task and strips credentials from its params',async()=>{
+    const data=emptyWorkspaceSnapshot()
+    const saved=conversation([])
+    saved.messages.unshift({id:'user',role:'user',content:'cup',roundId:'round',createdAt:1})
+    saved.rounds=[{id:'round',index:1,userMessageId:'user',assistantMessageId:'message',prompt:'cup',inputImageIds:[],outputTaskIds:[],status:'done',error:null,createdAt:1,finishedAt:2,midjourneyModel:'Midjourney-v8.2-Fast',midjourneyParams:{...DEFAULT_PARAMS,size:'16:9',midjourneyVersion:'8.2',apiKey:'SHOULD-NOT-EXPORT'} as never}]
+    data.agentConversations=[saved]
+    const restored=parseWorkspaceArchive(await buildWorkspaceArchive(data,['agent']),['agent'])
+    expect(restored.agentConversations[0].rounds[0]).toMatchObject({midjourneyModel:'Midjourney-v8.2-Fast',midjourneyParams:{size:'16:9',midjourneyVersion:'8.2'}})
+    expect(JSON.stringify(restored)).not.toContain('SHOULD-NOT-EXPORT')
+  })
   it.each(['svg', 'gif'])('round trips original %s data and image 2.6 parameters', async (format) => {
     const data = emptyWorkspaceSnapshot()
     const params = { ...DEFAULT_PARAMS, output_format: format, complexity: 'high', frame_count: 12, frame_duration_ms: 400, svgModel: 'gpt-6.1-sol' }

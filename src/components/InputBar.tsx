@@ -6,8 +6,10 @@ import { getActiveApiProfile, normalizeAgentImageModel, normalizeSettings } from
 import { DEFAULT_FAL_IMAGE_SIZE, getChangedParams, getOutputImageLimitForSettings, normalizeParamsForSettings } from '../lib/paramCompatibility'
 import { GEMINI_ASPECT_RATIOS, GEMINI_IMAGE_SIZES, getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize, type GeminiAspectRatio, type GeminiImageSize } from '../lib/geminiImageSizing'
 import { getAtImageQuery, getImageMentionLabel, getPromptIndexFromVisibleIndex, getPromptMentionParts, getSelectedImageMentionLabel, getSelectedTextMentionLabel, imageMentionMatches, insertImageMentionAtVisibleRange, insertTextMentionAtVisibleRange, isCursorInSelectedImageMention, stripImageMentionMarkers } from '../lib/promptImageMentions'
-import { normalize4KImageSize, normalizeImageSize } from '../lib/size'
-import { createMaskPreviewDataUrl } from '../lib/canvasImage'
+import { getImageSizeTier, normalize4KImageSize, normalizeImageSize } from '../lib/size'
+import { createMaskPreviewDataUrl, dataUrlToBlob, toApiInputImageDataUrl } from '../lib/canvasImage'
+import { canCompressReferenceSource, compressReferenceImage } from '../lib/referenceImageCompression'
+import CompressReferenceImagesButton from './CompressReferenceImagesButton'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { getSafeBoundingClientRect } from '../lib/domRect'
 import { collectAgentRoundOutputImageSlots } from '../lib/agentImageReferences'
@@ -29,7 +31,7 @@ import SizePickerModal from './SizePickerModal'
 import ViewportTooltip from './ViewportTooltip'
 import { ChevronDownIcon, CloseIcon } from './icons'
 import { getImageReferenceLimit, getMidjourneyRatios, isMidjourneyModel } from '../lib/midjourneyModels'
-import { MIDJOURNEY_VERSION_OPTIONS, midjourneyVersionSelection } from '../lib/midjourneyVersions'
+import { getMidjourneyVersionOptions, isFixedMidjourneyVersion, midjourneyVersionSelection } from '../lib/midjourneyVersions'
 
 
 function getMentionTagTextLength(el: Element) {
@@ -519,6 +521,7 @@ export default function InputBar() {
   const [showSizePicker, setShowSizePicker] = useState(false)
   const [showMobileUploadMenu, setShowMobileUploadMenu] = useState(false)
   const [maskPreviewUrl, setMaskPreviewUrl] = useState('')
+  const [compressingReferences, setCompressingReferences] = useState(false)
   const [imageDragIndex, setImageDragIndex] = useState<number | null>(null)
   const [imageDragOverIndex, setImageDragOverIndex] = useState<number | null>(null)
   const [atImageMenuIndex, setAtImageMenuIndex] = useState(0)
@@ -669,7 +672,7 @@ export default function InputBar() {
     })
   }, [appMode, effectiveSettings, activeProfile.id, agentImageModel])
   const hasSubmitApiConfig = Boolean(activeProfile.apiKey)
-  const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning)
+  const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning && !compressingReferences)
   const submitButtonAriaLabel = activeAgentIsRunning
     ? '停止生成'
     : hasSubmitApiConfig
@@ -734,6 +737,8 @@ export default function InputBar() {
   const transparentOutputEnabled = showTransparentOutputControl && params.transparent_output
   const geminiAspectRatio = normalizeGeminiAspectRatio(params.geminiAspectRatio ?? params.size)
   const geminiImageSize = normalizeGeminiImageSize(params.geminiImageSize ?? '2K')
+  const pickerImageSize = usesSeedream55Controls ? seedream55Size.resolution
+    : usesGeminiParamControls ? geminiImageSize : getImageSizeTier(sizeForControls)
   const geminiRatioOptions = GEMINI_ASPECT_RATIOS.map((ratio) => ({
     label: (
       <span className="inline-flex items-center gap-2">
@@ -1814,12 +1819,65 @@ export default function InputBar() {
     </button>
   )
 
+  const canCompressReferences = inputImages.some(image =>
+    image.id !== maskDraft?.targetImageId && canCompressReferenceSource(image.dataUrl),
+  )
+
+  const compressReferences = async () => {
+    if (compressingReferences) return
+    const draft = useStore.getState()
+    const matchesDraft = (current: typeof draft) => current.appMode === draft.appMode
+      && current.activeAgentConversationId === draft.activeAgentConversationId
+      && current.inputImages === draft.inputImages && current.maskDraft === draft.maskDraft
+    const files = new Map<string, File>()
+    setCompressingReferences(true)
+    try {
+      for (const image of draft.inputImages) {
+        if (image.id === draft.maskDraft?.targetImageId || !canCompressReferenceSource(image.dataUrl)) continue
+        const source = await toApiInputImageDataUrl(image.dataUrl)
+        const file = await compressReferenceImage(await dataUrlToBlob(source), draft.inputImages.length)
+        if (file) files.set(image.id, file)
+      }
+      if (!matchesDraft(useStore.getState())) {
+        showToast('参考图草稿已变化，请重新压缩', 'info')
+        return
+      }
+      if (files.size === 0) {
+        showToast('当前参考图无需压缩，或无法进一步缩小', 'info')
+        return
+      }
+      const replacements = new Map<string, (typeof inputImages)[number]>()
+      for (const [id, file] of files) {
+        const replacement = await createInputImageFromFile(file, { archive: false })
+        if (replacement) replacements.set(id, replacement)
+      }
+      const current = useStore.getState()
+      if (!matchesDraft(current)) {
+        showToast('参考图草稿已变化，请重新压缩', 'info')
+        return
+      }
+      current.setInputImages(draft.inputImages.map(image => replacements.get(image.id) ?? image), {
+        equivalentImageIds: Object.fromEntries([...replacements].map(([id, image]) => [id, image.id])),
+      })
+      showToast(`已压缩 ${replacements.size} 张参考图`, 'success')
+    } catch {
+      showToast('参考图压缩失败，请检查图片文件后重试', 'error')
+    } finally {
+      setCompressingReferences(false)
+    }
+  }
+
   const renderImageThumbs = () => {
     return (
       <div ref={imagesRef}>
         <div className="grid grid-cols-[repeat(auto-fill,52px)] justify-between gap-x-2 gap-y-3 mb-3">
           {inputImages.map((img, idx) => renderImageThumb(img, idx))}
-          {renderClearAllButton()}
+          {canCompressReferences ? (
+            <div role="group" aria-label="参考图操作" className="col-span-2 flex items-center gap-2">
+              <CompressReferenceImagesButton variant="tile" busy={compressingReferences} onClick={() => { void compressReferences() }} />
+              {renderClearAllButton()}
+            </div>
+          ) : renderClearAllButton()}
         </div>
         {touchDragPreview?.src && createPortal(
           <div
@@ -1841,7 +1899,7 @@ export default function InputBar() {
           <span className="text-gray-400 dark:text-gray-500 ml-1">模型</span>
           <ImageModelPicker
             value={galleryModel}
-            imageSize={geminiImageSize}
+            imageSize={pickerImageSize}
             memoryScope="gallery"
             onChange={(model) => {
               const nextModel = String(model)
@@ -1873,7 +1931,7 @@ export default function InputBar() {
           <span className="text-gray-400 dark:text-gray-500 ml-1">模型</span>
           <ImageModelPicker
             value={agentImageModel}
-            imageSize={geminiImageSize}
+            imageSize={pickerImageSize}
             memoryScope="agent"
             onChange={(model) => {
               const nextModel = normalizeBananaModelId(String(model))
@@ -1890,11 +1948,13 @@ export default function InputBar() {
             <Select value={params.size} onChange={(value) => setParams({ size: String(value) })}
               options={getMidjourneyRatios(activeImageModel).map(value => ({ label: value, value }))} className={selectClass} />
           </label>
-          <label className="flex flex-col gap-0.5">
+          <label className="flex flex-col gap-0.5" data-param="midjourney-version">
             <span className="text-gray-400 dark:text-gray-500 ml-1">版本</span>
-            <Select value={params.midjourneyNijiVersion ? `niji:${params.midjourneyNijiVersion}` : `mj:${params.midjourneyVersion ?? '8.2'}`}
+            <Select value={isFixedMidjourneyVersion(activeImageModel) ? 'mj:8.2' : params.midjourneyNijiVersion ? `niji:${params.midjourneyNijiVersion}` : `mj:${params.midjourneyVersion ?? '8.2'}`}
               onChange={(value) => setParams(midjourneyVersionSelection(String(value)))}
-              options={MIDJOURNEY_VERSION_OPTIONS} className={selectClass} />
+              disabled={isFixedMidjourneyVersion(activeImageModel)}
+              triggerTitle={isFixedMidjourneyVersion(activeImageModel) ? '该线路固定 Midjourney 8.2' : undefined}
+              options={getMidjourneyVersionOptions(activeImageModel)} className={selectClass} />
           </label>
         </>
       ) : usesSeedream55Controls ? (

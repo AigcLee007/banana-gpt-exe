@@ -1,0 +1,36 @@
+.imlc { position: relative; min-width: 0; container-type: inline-size; margin-bottom: 6px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-bg); color: var(--app-text); font-size: 12px; line-height: 1.5; overflow: hidden; }
+.imlc-selected { border-color: rgb(96 165 250 / .65); background: rgb(59 130 246 / .07); }
+.imlc .imlc-select { display: flex; flex-direction: column; justify-content: center; gap: 4px; width: 100%; min-width: 0; min-height: 66px; margin: 0; padding: 8px 44px 8px 10px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.imlc button.imlc-select { cursor: pointer; }
+.imlc button.imlc-select:hover { background: var(--app-bg-soft); border-color: transparent; }
+.imlc-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px 8px; width: 100%; min-height: 20px; }
+.imlc-name { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.imlc-radio { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border: 1px solid var(--app-border-strong); border-radius: 50%; flex-shrink: 0; }
+.imlc-selected .imlc-radio { border-color: #3b82f6; background: #3b82f6; }
+.imlc-radio > span { width: 4px; height: 4px; border-radius: 50%; background: #fff; }
+.imlc-remembered { padding: 1px 4px; border-radius: 4px; background: var(--app-bg-soft); color: var(--app-text-muted); font-size: 10px; font-weight: 400; white-space: nowrap; }
+.imlc-price { margin-left: auto; flex-shrink: 0; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.imlc-summary { color: var(--app-text-muted); overflow-wrap: anywhere; }
+.imlc-secondary { color: var(--app-text-muted); font-size: 11px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.imlc .imlc-info { position: absolute; top: 0; right: 0; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; width: 44px; min-height: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--app-text-muted); cursor: pointer; }
+.imlc .imlc-info:hover { color: var(--app-text); background: var(--app-bg-soft); }
+.imlc button:focus-visible,.imll button:focus-visible { outline: 2px solid #60a5fa; outline-offset: -3px; }
+.imll { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; color: var(--app-text); font-size: 12px; line-height: 1.5; }
+.imll-header { flex-shrink: 0; padding: 9px 12px 8px; }
+.imll-header > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.imll-header > div > span { flex-shrink: 0; margin-right: 40px; color: var(--app-text-subtle); font-size: 10px; }
+.imll-header p { margin: 3px 0 0; color: var(--app-text-muted); font-size: 11px; }
+.imll-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 2px; }
+.imll-detail-header { flex-shrink: 0; border-bottom: 1px solid var(--app-border); padding: 0 6px; }
+.imll .imll-detail-header button { min-height: 44px; padding: 8px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--app-text); font: inherit; cursor: pointer; }
+.imll-detail-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; }
+.imll-detail-page:focus-visible { outline: 2px solid #60a5fa; outline-offset: -3px; }
+.imll-detail-title { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 8px; overflow-wrap: anywhere; }
+.imll .imll-note { margin: 5px 0; font-size: 11px; color: var(--app-text-muted); overflow-wrap: anywhere; }
+.imlc-details { margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--app-border); font-size: 12px; line-height: 1.65; }
+.imlc-details > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 8px; margin-bottom: 12px; }
+.imlc-details > div:last-child { margin-bottom: 0; }
+.imlc-details dt { color: var(--app-text-subtle); }
+.imlc-details dd { margin: 0; overflow-wrap: anywhere; color: var(--app-text-muted); }
+@container (max-width: 250px) { .imlc .imlc-heading { flex-wrap: wrap; } .imlc-price { margin-left: auto; } }
+@container (max-width: 210px) { .imlc .imlc-heading { flex-direction: column; } .imlc-price { margin-left: 0; } }

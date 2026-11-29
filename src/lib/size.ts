@@ -161,6 +161,15 @@ const TIER_PIXEL_BUDGET: Record<SizeTier, number> = {
   '4K': MAX_PIXELS,  // 8_294_400
 }
 
+/** Match the size picker's pixel budgets, including portrait and wide images. */
+export function getImageSizeTier(size: string): SizeTier | undefined {
+  const match = SIZE_PATTERN.exec(size)
+  if (!match) return undefined
+  const area = Number(match[1]) * Number(match[2])
+  if (!Number.isFinite(area) || area <= 0) return undefined
+  return area <= TIER_PIXEL_BUDGET['1K'] ? '1K' : area <= TIER_PIXEL_BUDGET['2K'] ? '2K' : '4K'
+}
+
 export function normalize4KImageSize(size: string): string {
   const normalized = normalizeImageSize(size)
   const match = normalized.match(SIZE_PATTERN)

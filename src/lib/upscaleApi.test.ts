@@ -150,8 +150,9 @@ describe('error messages', () => {
     expect(formatUpscaleError(503, { error: { code: 'model_not_found', message: 'x' } })).toContain('没有开通')
     expect(formatUpscaleError(504, {})).toContain('超时')
     expect(formatUpscaleError(400, { error: { message: 'upscale-creative supports upscale_factor 2' } }))
-      .toBe('upscale-creative supports upscale_factor 2')
-    expect(formatUpscaleError(500, {})).toBe('放大失败（HTTP 500）')
+      .toContain('upscale-creative supports upscale_factor 2')
+    expect(formatUpscaleError(500, {})).toMatch(/服务端处理出错.*HTTP 500/)
+    expect(formatUpscaleError(413, {})).toMatch(/上传图片过大.*HTTP 413/)
   })
 })
 

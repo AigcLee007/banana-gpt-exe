@@ -103,7 +103,14 @@ describe('image picker viewport placement', () => {
     expect(pos.placement).toBe('top')
     expect(pos.top + pos.height).toBeLessThanOrEqual(642)
     expect(pos.width).toBe(560)
+    expect(pos.height).toBe(384)
     expect(pos.left).toBeGreaterThanOrEqual(8)
+  })
+
+  it('opens below when there is enough room for the compact four-line height', () => {
+    const pos = positionImageModelPicker({ left: 100, top: 600, bottom: 640 }, 1200, 1100)
+    expect(pos.placement).toBe('bottom')
+    expect(pos.height).toBe(384)
   })
 
   it('keeps narrow and short viewport panels inside all screen edges', () => {

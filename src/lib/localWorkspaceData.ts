@@ -6,6 +6,7 @@ import type { MediaPosterRecord, MediaRecord, VideoTaskRecord } from './videoTyp
 import type { VideoAssetCategoryRecord, VideoAssetRecord } from './videoAssetTypes'
 import { expandColorEditLineage, normalizeColorEditMetadata } from './colorEditVersions'
 import { normalizeColorAssistantHistoryRecord } from './colorAssistantHistory'
+import { isMidjourneyModel } from './midjourneyVersions'
 
 export type WorkspaceDataScope = 'gallery' | 'agent' | 'video'
 export interface WorkspaceSnapshot {
@@ -93,7 +94,12 @@ function sanitizeConversation(value: unknown): AgentConversation {
   const conversation = pick<AgentConversation>(value, 'id title activeRoundId createdAt updatedAt rounds messages')
   if (typeof conversation.title !== 'string' || !Array.isArray(conversation.rounds) || !Array.isArray(conversation.messages)) throw new Error('Agent 会话格式无效')
   conversation.rounds = conversation.rounds.map((value) => {
-    const round = pick<AgentConversation['rounds'][number]>(value, 'id index parentRoundId userMessageId assistantMessageId prompt inputImageIds maskTargetImageId maskImageId outputTaskIds status createdAt finishedAt')
+    const round = pick<AgentConversation['rounds'][number]>(value, 'id index parentRoundId userMessageId assistantMessageId prompt inputImageIds maskTargetImageId maskImageId outputTaskIds status createdAt finishedAt midjourneyModel midjourneyParams')
+    if (round.midjourneyModel !== undefined && (typeof round.midjourneyModel !== 'string' || !isMidjourneyModel(round.midjourneyModel))) {
+      delete round.midjourneyModel
+      delete round.midjourneyParams
+    }
+    if (round.midjourneyParams) round.midjourneyParams = pick(round.midjourneyParams, 'size n midjourneyVersion midjourneyNijiVersion')
     if (!['done', 'error'].includes(round.status) || typeof round.prompt !== 'string') throw new Error('备份包含无效或正在运行的 Agent 轮次')
     ids(round.inputImageIds); ids(round.outputTaskIds)
     return { ...round, error: null }

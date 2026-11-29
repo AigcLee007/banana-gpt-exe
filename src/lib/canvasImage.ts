@@ -1,4 +1,5 @@
 import { assertUsableMaskCoverage, classifyMaskAlpha, type MaskCoverage } from './mask'
+import { fetchImageUrlAsDataUrl } from './imageApiShared'
 
 export interface ImageDimensions {
   width: number
@@ -52,6 +53,7 @@ export async function imageDataUrlToPngBlob(dataUrl: string): Promise<Blob> {
 
 /** API references accept raster images; GIF inputs use the frame available at load. */
 export async function toApiInputImageDataUrl(dataUrl: string): Promise<string> {
+  if (/^\/image-result\/[12]\//.test(dataUrl)) return fetchImageUrlAsDataUrl(dataUrl, 'image/png', AbortSignal.timeout(30_000))
   if (!/^data:image\/(svg\+xml|gif)[;,]/i.test(dataUrl)) return dataUrl
   const blob = await imageDataUrlToPngBlob(dataUrl)
   return new Promise((resolve, reject) => {

@@ -10,12 +10,14 @@ import type { VideoReferenceItem } from '../lib/videoTypes'
 import { serializeVideoPrompt, getFrameReferences } from '../lib/videoPromptMentions'
 import { VideoImageIcon, VideoFilmIcon, VideoAudioIcon, VideoTrashIcon } from './VideoMediaIcons'
 import { useMediaBlobUrl } from '../hooks/useMediaBlobUrl'
-import { getSelectableVideoModels, getVideoModelDefinition, getVideoModelPriceLabel, getVideoDurationSpec, estimateVideoCredits, formatVideoResolution, type VideoResolution } from '../lib/videoModels'
+import { getSelectableVideoModels, isVideoModelUnavailable, getVideoModelDefinition, getVideoModelPriceLabel, getVideoDurationSpec, estimateVideoCredits, formatVideoResolution, type VideoResolution } from '../lib/videoModels'
 import Select from './Select'
 import ReferenceTile from './ReferenceTile'
 import VideoModelLogo from './VideoModelLogo'
 import VideoModelComparison from './VideoModelComparison'
 import WorkspaceMoreMenu from './WorkspaceMoreMenu'
+import CompressReferenceImagesButton from './CompressReferenceImagesButton'
+import { isCompressibleReferenceImage } from '../lib/referenceImageCompression'
 
 const MODEL_BADGE_STYLES = {
   recommended: 'bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 [.dark_&]:text-emerald-300',
@@ -48,6 +50,7 @@ export default function VideoInputBar() {
     removeRefVideo,
     removeRefAudio,
     uploadFile,
+    compressReferenceImages,
     generateVideo,
   } = useVideoStore()
 
@@ -55,6 +58,7 @@ export default function VideoInputBar() {
   const lastFrameInputRef = useRef<HTMLInputElement>(null)
   const referenceInputRef = useRef<HTMLInputElement>(null)
   const [uploadBusy, setUploadBusy] = useState(false)
+  const [compressingReferences, setCompressingReferences] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadMessage, setUploadMessage] = useState<string | null>(null)
   const assetLibrary = useVideoAssetStore((state) => state.assets)
@@ -63,6 +67,7 @@ export default function VideoInputBar() {
     setLibrary(assetLibrary.map((asset) => ({ id: asset.id, type: asset.type })))
   }, [assetLibrary])
   const modelDef = getVideoModelDefinition(model)
+  const modelUnavailable = isVideoModelUnavailable(model)
   const supportsTailFrame = Boolean(modelDef?.modes.flf2v)
   const refSpec = modelDef?.modes.ref2v
   const referenceMode = inputMode === 'reference' && Boolean(refSpec)
@@ -75,6 +80,25 @@ export default function VideoInputBar() {
   const frameReferences = getFrameReferences(firstFrameId, supportsTailFrame ? lastFrameId : null)
   const metadata = useVideoMediaMetadata([...refItems.map((item) => item.id), ...frameReferences.map((item) => item.id), ...library.map((item) => item.id)])
   const editorReferences = referenceMode ? refItems : frameReferences
+  const canCompressReferences = editorReferences.some(item => {
+    const mime = metadata[item.id]?.mime
+    return item.type === 'image' && (!mime || isCompressibleReferenceImage(mime))
+  })
+  const compressButton = canCompressReferences && (
+    <CompressReferenceImagesButton busy={compressingReferences} disabled={uploadBusy} onClick={async () => {
+      setCompressingReferences(true)
+      setUploadBusy(true)
+      try {
+        const count = await compressReferenceImages()
+        useStore.getState().showToast(count ? `已压缩 ${count} 张参考图` : '当前参考图无需压缩，或无法进一步缩小', count ? 'success' : 'info')
+      } catch (error) {
+        useStore.getState().showToast(error instanceof Error ? error.message : '参考图压缩失败，请重试', 'error')
+      } finally {
+        setUploadBusy(false)
+        setCompressingReferences(false)
+      }
+    }} />
+  )
   const editorLibrary = library.filter((item) => referenceMode ? (item.type === 'image' ? maxImages : item.type === 'video' ? maxVideos : maxAudios) > 0 : item.type === 'image')
   const addEditorLibrary = async (item: VideoReferenceItem): Promise<VideoReferenceItem> => {
     const asset = useVideoAssetStore.getState().assets.find((candidate) => candidate.id === item.id)
@@ -105,7 +129,7 @@ export default function VideoInputBar() {
   const activeImageCount = editorReferences.filter(item => item.type === 'image').length
   const estimatedCredits = estimateVideoCredits(model, params.duration, params.resolution, activeImageCount, referenceMode ? secondsFor('video') : 0, params.n)
   const estimatedCreditLabel = referencePricing || modelDef?.pricePerRequestYuan !== undefined ? String(estimatedCredits) : estimatedCredits.toFixed(1)
-  const canGenerate = (Boolean(prompt.trim()) || (modelDef?.allowsImageOnly && Boolean(firstFrameId))) && !uploadBusy && !missingReference && !(supportsTailFrame && !referenceMode && lastFrameId && !firstFrameId) && (!referenceMode || refItems.length > 0)
+  const canGenerate = !modelUnavailable && (Boolean(prompt.trim()) || (modelDef?.allowsImageOnly && Boolean(firstFrameId))) && !uploadBusy && !missingReference && !(supportsTailFrame && !referenceMode && lastFrameId && !firstFrameId) && (!referenceMode || refItems.length > 0)
 
   const upload = (target: 'reference' | 'first' | 'last') => {
     if (uploadBusy) return
@@ -180,7 +204,7 @@ export default function VideoInputBar() {
           <VideoModelLogo logo={currentModelDef.logo} className="h-4 w-4 shrink-0" />
           <span className={`flex min-w-0 items-center ${currentModelDef.adapter === 'wan' ? 'gap-1 sm:gap-1.5' : 'flex-wrap gap-x-1.5 gap-y-1'}`}>
             <span title={currentModelDef.displayName} className="min-w-0 truncate">{currentModelDef.displayName}</span>
-            {currentModelDef.badges?.map(badge => <span key={badge.label} data-video-model-badge className={`shrink-0 whitespace-nowrap rounded-full px-1 py-0.5 text-[10px] font-medium leading-none ring-1 ring-inset sm:px-1.5 ${MODEL_BADGE_STYLES[badge.tone]}`}>{badge.label}</span>)}
+            {modelUnavailable ? <span className="shrink-0 text-xs text-[color:var(--app-text-muted)]">已下线</span> : currentModelDef.badges?.map(badge => <span key={badge.label} data-video-model-badge className={`shrink-0 whitespace-nowrap rounded-full px-1 py-0.5 text-[10px] font-medium leading-none ring-1 ring-inset sm:px-1.5 ${MODEL_BADGE_STYLES[badge.tone]}`}>{badge.label}</span>)}
           </span>
         </span>
       ),
@@ -217,7 +241,10 @@ export default function VideoInputBar() {
 
       {!referenceMode ? (
         <section className="border-b border-[color:var(--app-border)] p-4">
-          <div className="mb-2 text-xs font-semibold text-[color:var(--app-text-muted)]">图片 <span className="font-normal">{supportsTailFrame ? '设置首帧和末帧，控制视频开始与结束' : '可选一张图片进行单图生视频'}</span></div>
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[color:var(--app-text-muted)]">
+            <div>图片 <span className="font-normal">{supportsTailFrame ? '设置首帧和末帧，控制视频开始与结束' : '可选一张图片进行单图生视频'}</span></div>
+            {compressButton}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <FrameSlot label={supportsTailFrame ? '起始帧' : '参考图片'} id={firstFrameId} onAdd={() => upload('first')} onRemove={() => { if (supportsTailFrame && lastFrameId) { setFirstFrame(lastFrameId); setLastFrame(null) } else setFirstFrame(null) }} />
             {supportsTailFrame && <FrameSlot label="结束帧" id={lastFrameId} onAdd={() => upload('last')} onRemove={() => setLastFrame(null)} />}
@@ -233,6 +260,7 @@ export default function VideoInputBar() {
               {maxVideos > 0 && <span aria-label={`视频 ${refVideoIds.length}/${maxVideos}`} className="inline-flex items-center gap-1 rounded-full border border-purple-400/40 bg-purple-500/10 px-2 py-1 text-purple-500" title="参考视频总时长"><VideoFilmIcon className="h-3.5 w-3.5 shrink-0" />{refVideoIds.length}/{maxVideos} ({durationText('video')})</span>}
               {maxAudios > 0 && <span aria-label={`音频 ${refAudioIds.length}/${maxAudios}`} className="inline-flex items-center gap-1 rounded-full border border-[color:var(--app-border)] px-2 py-1"><VideoAudioIcon className="h-3.5 w-3.5 shrink-0" />{refAudioIds.length}/{maxAudios} ({durationText('audio')})</span>}
             </div>
+            {compressButton}
             <ClearInputButton label="清空参考素材" disabled={!refItems.length || uploadBusy} onClick={() => {
               setReferenceItems([])
               setUploadMessage(null)
@@ -264,7 +292,7 @@ export default function VideoInputBar() {
         <fieldset className="min-w-0 space-y-2">
           <legend className="mb-2 text-xs font-semibold text-[color:var(--app-text-muted)]">创建设置</legend>
           <ParamRow label="数量">{modelDef?.fixedQuantity ? <span className="text-sm">1个</span> : <div className="flex h-9 flex-1 rounded-lg bg-[color:var(--app-input)] p-0.5">{[1, 2, 4].map((n) => <button key={n} type="button" onClick={() => setParams({ n })} className={`flex-1 rounded-md text-xs font-semibold ${params.n === n ? 'bg-blue-500 text-white' : 'text-[color:var(--app-text-muted)]'}`}>{n}个</button>)}</div>}</ParamRow>
-          <button data-testid="video-submit" type="button" disabled={!canGenerate || isGenerating} onClick={generateVideo} className="mt-3 w-full rounded-xl bg-blue-500 py-3 text-sm font-bold text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50">{isGenerating ? '正在创建…' : referenceDurationUnknown ? '✈ 创建（费用待估算）' : modelDef?.pricePerRequestCredits !== undefined || modelDef?.pricePerSecondCredits ? `✈ 创建（${referencePricing ? '预估 ' : ''}${estimatedCreditLabel} 积分）` : '✈ 创建'}</button>
+          <button data-testid="video-submit" type="button" disabled={!canGenerate || isGenerating} onClick={generateVideo} className="mt-3 w-full rounded-xl bg-blue-500 py-3 text-sm font-bold text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50">{modelUnavailable ? '模型已下线，请切换模型' : isGenerating ? '正在创建…' : referenceDurationUnknown ? '✈ 创建（费用待估算）' : modelDef?.pricePerRequestCredits !== undefined || modelDef?.pricePerSecondCredits ? `✈ 创建（${referencePricing ? '预估 ' : ''}${estimatedCreditLabel} 积分）` : '✈ 创建'}</button>
           {referencePricing && <p role="status" className="mt-2 text-xs leading-relaxed text-[color:var(--app-text-muted)]">{referenceDurationUnknown ? '参考视频时长尚未读取，完整费用待估算；以实际结算为准。' : '预估包含当前素材费用，按创建数量计算，以实际结算为准。'}</p>}
         </fieldset>
       </section>

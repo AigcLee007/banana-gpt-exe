@@ -34,6 +34,24 @@ beforeEach(() => {
 })
 
 describe('SD media workbench tasks', () => {
+  it('keeps offline Wan history intact while preventing a new request from a saved draft', async () => {
+    useVideoStore.getState().setModel('wan3.0-video-720p')
+    const history: import('./lib/videoTypes').VideoTaskRecord = {
+      id: 'wan-history', model: 'wan3.0-video-720p', status: 'done', adapter: 'wan', prompt: 'past video',
+      mode: 't2v', params: { duration: 8, resolution: '720p', aspectRatio: '16:9', audio: false, n: 1 },
+      inputs: { refImageIds: [], refVideoIds: [], refAudioIds: [] },
+      error: null, createdAt: 1, finishedAt: 2, elapsed: 1,
+    }
+    useVideoStore.setState({ tasks: [history] })
+    useVideoStore.getState().reuseTaskConfig(history.id)
+    await useVideoStore.getState().generateVideo()
+    expect(submitVideoTask).not.toHaveBeenCalled()
+    expect(useVideoStore.getState().tasks).toEqual([history])
+    expect(clientState.showToast).toHaveBeenCalledWith('该视频模型已下线，请选择其他模型', 'info')
+    useVideoStore.getState().setModel('sd2-933-3')
+    await useVideoStore.getState().generateVideo()
+    expect(submitVideoTask).toHaveBeenCalledOnce()
+  })
   it.each([['sd2-933-3', 45, 8], ['sd2-933-全', 60, 8], ['sd2.5-10-全', 37.5, 30]] as const)('saves %s exact per-task credits and authenticated adapter snapshot', async (model, credits, duration) => {
     useVideoStore.getState().setModel(model)
     useVideoStore.getState().setParams({ n: 4 })
@@ -141,7 +159,7 @@ describe('video workbench on LAN HTTP', () => {
       await new Promise<void>(resolve => { release = resolve })
       return { remoteTaskId: 'canceled-upload', status: 'queued', recoverable: true }
     })
-    useVideoStore.getState().setModel('wan3.0-video-720p')
+    useVideoStore.getState().setModel('sd2-933-3')
     const pending = useVideoStore.getState().generateVideo()
     await vi.waitFor(() => expect(entered).toBe(true))
     useVideoStore.getState().cancelTask(useVideoStore.getState().tasks[0].id)

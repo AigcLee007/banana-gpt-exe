@@ -14,8 +14,8 @@ const options = { settings: DEFAULT_SETTINGS, prompt: 'cup', params: { ...DEFAUL
 afterEach(() => vi.restoreAllMocks())
 
 describe('Midjourney all-series migration', () => {
-  it('registers only the formal model with a documented per-task price', () => {
-    expect(BANANA_GALLERY_MODELS.filter(item => item.providerRoute === 'midjourney').map(item => item.model)).toEqual([model])
+  it('registers the formal and Fast lines while retaining the original per-task price', () => {
+    expect(BANANA_GALLERY_MODELS.filter(item => item.providerRoute === 'midjourney').map(item => item.model)).toEqual([model, 'Midjourney-v8.2-Fast'])
     expect(getBananaModelCreditLabel(model)).toBe('3 💎/图，12 💎/组')
     expect(getBananaModelCreditsPerImage(model)).toBe(3)
     expect(parseImageModelLineMemory('{"midjourney-v82":"Midjourney v8.2-High"}')).toEqual({ 'midjourney-v82': model })

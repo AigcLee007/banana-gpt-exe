@@ -6,7 +6,7 @@ import type { VideoReferenceItem } from '../lib/videoTypes'
 
 const draft = vi.hoisted(() => ({ state: {} as Record<string, unknown> }))
 const editor = vi.hoisted(() => ({ onAddLibrary: undefined as undefined | ((item: VideoReferenceItem) => Promise<void | VideoReferenceItem>) }))
-const media = vi.hoisted(() => ({ metadata: {} as Record<string, { duration?: number }> }))
+const media = vi.hoisted(() => ({ metadata: {} as Record<string, { duration?: number; mime?: string }> }))
 vi.mock('../videoStore', () => ({ useVideoStore: Object.assign(() => draft.state, { getState: () => draft.state }) }))
 vi.mock('../videoAssetStore', () => ({ useVideoAssetStore: Object.assign(() => [], { getState: () => ({ assets: [{ id: 'image:gallery-1', type: 'image', storage: 'images' }] }) }) }))
 vi.mock('../lib/videoAssetBridge', () => ({ resolveVideoAssetToMediaReference: vi.fn(async () => ({ id: 'converted-media-1', type: 'image' })) }))
@@ -25,6 +25,19 @@ beforeEach(() => {
 })
 
 describe('video workbench controls from model capabilities', () => {
+  it('offers compression for frame images and image references', () => {
+    expect(renderToStaticMarkup(<VideoInputBar />)).not.toContain('aria-label="压缩参考图"')
+    draft.state.firstFrameId = 'frame'
+    expect(renderToStaticMarkup(<VideoInputBar />)).toMatch(/aria-label="压缩参考图"[^>]*>.*>压缩<\/span><\/button>/)
+    draft.state.model = 'sd2-933-3'
+    draft.state.inputMode = 'reference'
+    draft.state.refItems = [{ id: 'clip', type: 'video' }]
+    expect(renderToStaticMarkup(<VideoInputBar />)).not.toContain('aria-label="压缩参考图"')
+    draft.state.refItems = [{ id: 'reference', type: 'image' }]
+    expect(renderToStaticMarkup(<VideoInputBar />)).toContain('aria-label="压缩参考图"')
+    media.metadata = { reference: { mime: 'image/gif' } }
+    expect(renderToStaticMarkup(<VideoInputBar />)).not.toContain('aria-label="压缩参考图"')
+  })
   it('groups model choice, output settings and submission without hiding controls', () => {
     const html = renderToStaticMarkup(<VideoInputBar />)
     expect(html).toContain('<legend')
@@ -38,7 +51,18 @@ describe('video workbench controls from model capabilities', () => {
     const html = renderToStaticMarkup(<VideoInputBar />)
     expect(html).not.toContain('sd2.0-15s')
     expect(html).not.toContain('sd2.5-30s')
+    expect(html).not.toMatch(/Wan 3\.0|wan3\.0-video-720p/)
     expect(getSelectableVideoModels().map((item) => item.model)).toEqual(expect.arrayContaining(['sd2-933-3', 'sd2-933-全', 'sd2.5-10-全']))
+  })
+
+  it('marks an offline saved Wan choice and blocks new creation until the user switches models', () => {
+    draft.state.model = 'wan3.0-video-720p'
+    draft.state.params = normalizeVideoParams({}, 'wan3.0-video-720p', 't2v')
+    const html = renderToStaticMarkup(<VideoInputBar />)
+    expect(html).toContain('已下线')
+    expect(html).toContain('请切换模型')
+    expect(html.match(/<button[^>]*data-testid="video-submit"[^>]*>/)?.[0]).toContain('disabled')
+    expect(html).not.toContain('>30S长视频</span>')
   })
 
   it.each([
@@ -134,7 +158,6 @@ describe('video workbench controls from model capabilities', () => {
 
   it.each([
     ['MiniMax-H3', ['推荐', '稳定快速', '30S']],
-    ['wan3.0-video-720p', ['优质', '30S长视频']],
     ['sd2.0-15s', ['耗时较长']],
     ['sd2.5-30s', ['耗时较长']],
     ['sd2-933-3', ['原生真人脸', '稳定']],

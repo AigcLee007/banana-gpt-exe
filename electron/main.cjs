@@ -3,6 +3,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { EventEmitter } = require('node:events')
 const { handleUguuUpload } = require('./uguu-upload.cjs')
+const { createVisionaryElectronFetch, handleVisionaryResult } = require('./visionary-result.cjs')
 const { handleDesktopApiProxy, handleMidjourneyProxy, handleImageDownload } = require('./midjourney-proxy.cjs')
 const { createUpdateController, getUpdateFeed, isTrustedUpdateSender } = require('./desktop-updater.cjs')
 
@@ -89,6 +90,7 @@ app.whenReady().then(() => {
   desktopUpdates.start()
   if (!isDev) {
     const distDir = path.join(__dirname, '..', 'dist')
+    const fetchVisionaryResult = createVisionaryElectronFetch(net)
 
     protocol.handle('app', (request) => {
       const url = new URL(request.url)
@@ -97,6 +99,7 @@ app.whenReady().then(() => {
       if (url.pathname === '/desktop-api-proxy') return handleDesktopApiProxy(request, (...args) => net.fetch(...args))
       if (url.pathname.startsWith('/api-proxy/')) return handleMidjourneyProxy(request, (...args) => net.fetch(...args), process.env.API_PROXY_URL || 'https://vip.aittco.com')
       if (url.pathname === '/download-proxy') return handleImageDownload(request, (...args) => net.fetch(...args))
+      if (url.pathname.startsWith('/image-result/')) return handleVisionaryResult(request, fetchVisionaryResult)
       let pathname = decodeURIComponent(url.pathname)
 
       if (pathname === '/' || pathname === '') {

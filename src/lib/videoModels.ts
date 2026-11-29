@@ -41,6 +41,8 @@ export interface VideoDurationSpec {
 export interface VideoModelDefinition {
   displayName: string
   model: string
+  /** Keep metadata for historical tasks while excluding an offline model from new creation. */
+  unavailable?: boolean
   adapter: VideoAdapterId
   modes: Partial<Record<VideoMode, VideoModeSpec>>
   exclusiveModeGroups?: VideoMode[][]
@@ -131,6 +133,7 @@ export const VIDEO_MODELS: Record<string, VideoModelDefinition> = {
     },
   },
   'wan3.0-video-720p': {
+    unavailable: true,
     displayName: 'Wan 3.0 Video', model: 'wan3.0-video-720p', adapter: 'wan', logo: 'wan',
     badges: [
       { label: '优质', tone: 'quality' },
@@ -250,7 +253,11 @@ export function getAllVideoModels(): VideoModelDefinition[] {
 const HIDDEN_VIDEO_MODELS = new Set(['sd2.0-15s', 'sd2.5-30s'])
 
 export function getSelectableVideoModels(): VideoModelDefinition[] {
-  return getAllVideoModels().filter((def) => !HIDDEN_VIDEO_MODELS.has(def.model))
+  return getAllVideoModels().filter((def) => !def.unavailable && !HIDDEN_VIDEO_MODELS.has(def.model))
+}
+
+export function isVideoModelUnavailable(model: string): boolean {
+  return getVideoModelDefinition(model)?.unavailable === true
 }
 
 export function getVideoPricingMultiplier(model: string, duration: number): number {

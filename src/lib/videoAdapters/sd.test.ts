@@ -386,8 +386,8 @@ describe('SD asynchronous task responses', () => {
 
   it('keeps internal service details out of HTTP errors from submit, poll, and content', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: '内部服务 private-service.example.test 无法处理请求' }), { status: 503 })))
-    await expect(submitVideoTask(task())).rejects.toThrow('提交失败（503）：中转站暂时不可用，请稍后重试')
-    await expect(pollVideoTask('task-1', task())).rejects.toThrow('查询失败（503）：中转站暂时不可用，请稍后重试')
-    await expect(downloadVideoContent('task-1', task())).rejects.toThrow('下载失败（503）：中转站暂时不可用，请稍后重试')
+    await expect(submitVideoTask(task())).rejects.toMatchObject({ message: '提交失败（503）：服务暂时不可用或线路繁忙，请稍后再试' })
+    await expect(pollVideoTask('task-1', task())).rejects.toMatchObject({ message: '查询失败（503）：服务暂时不可用或线路繁忙，请稍后再试' })
+    await expect(downloadVideoContent('task-1', task())).rejects.toMatchObject({ message: '下载失败（503）：服务暂时不可用或线路繁忙，请稍后再试' })
   })
 })

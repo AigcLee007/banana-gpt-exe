@@ -12,6 +12,7 @@ import { is4KOnlyImageModel, usesGeminiImageParams } from './bananaModels'
 import { callMidjourneyImageApi } from './midjourneyImageApi'
 import { isMidjourneyModel } from './midjourneyModels'
 import { isSeedream55VisionaryModel } from './seedream55'
+import { formatSavedApiError, readHttpApiError } from './apiErrors'
 
 export type { CallApiOptions, CallApiResult } from './imageApiShared'
 export { normalizeBaseUrl } from './devProxy'
@@ -134,6 +135,7 @@ async function fetchBillingJson(url: string, apiKey: string, timeoutSeconds: num
       cache: 'no-store',
       signal: controller.signal,
     })
+    if (!response.ok) throw new Error(`${messagePrefix}失败：${await readHttpApiError(response)}`)
     const rawText = await response.text()
     let payload: unknown = null
     try {
@@ -142,19 +144,13 @@ async function fetchBillingJson(url: string, apiKey: string, timeoutSeconds: num
       payload = rawText
     }
 
-    if (!response.ok) {
-      const detail = typeof payload === 'object' && payload && 'error' in (payload as Record<string, unknown>)
-        ? JSON.stringify((payload as Record<string, unknown>).error)
-        : (typeof payload === 'string' && payload.trim() ? payload.trim() : response.statusText)
-      throw new Error(redactSecret(`${messagePrefix}失败：${detail || `HTTP ${response.status}`}`, apiKey))
-    }
     return payload
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new Error(`${messagePrefix}失败：请求超时`)
     }
     if (error instanceof Error) {
-      throw new Error(redactSecret(error.message, apiKey))
+      throw new Error(redactSecret(formatSavedApiError(error.message), apiKey))
     }
     throw error
   } finally {

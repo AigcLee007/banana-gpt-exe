@@ -24,8 +24,10 @@ describe('formatVideoApiError', () => {
   it('turns common relay errors into actionable Chinese messages', () => {
     expect(formatVideoApiError(401, JSON.stringify({ error: 'invalid api key' })))
       .toBe('提交失败（401）：API Key 无效或无权使用该视频模型，请在设置 → API 配置中检查密钥和模型权限')
-    expect(formatVideoApiError(429, '')).toBe('提交失败（429）：视频服务当前繁忙，请稍后重试')
-    expect(formatVideoApiError(502, 'Bad Gateway')).toBe('提交失败（502）：中转站暂时不可用，请稍后重试')
+    expect(formatVideoApiError(429, '')).toContain('请求过于频繁或达到并发限制')
+    expect(formatVideoApiError(502, 'Bad Gateway')).toContain('中转或上游服务连接异常')
+    expect(formatVideoApiError(413, '<html>too large</html>')).toMatch(/^提交失败（413）：.*「调整后重试」.*「压缩」/)
+    expect(formatVideoTaskError('HTTP 413')).toContain('点击「压缩」')
     expect(formatVideoTaskError('seconds must be between 1 and 15'))
       .toBe('视频时长必须是 1 到 15 秒')
     expect(formatVideoTaskError('Failed to fetch')).toBe('无法连接视频服务，请检查网络后重试')
@@ -47,6 +49,6 @@ describe('formatVideoApiError', () => {
 
   it('does not interpret every mention of API Key as an authentication failure', () => {
     expect(formatVideoApiError(429, '{"error":"rate limit exceeded for this api key"}'))
-      .toBe('提交失败（429）：视频服务当前繁忙，请稍后重试')
+      .toContain('请求过于频繁或达到并发限制')
   })
 })

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { VIDEO_MODELS, formatVideoResolution, getVideoDurationSpec, getVideoPricingMultiplier, type VideoModelDefinition } from '../lib/videoModels'
+import { VIDEO_MODELS, getSelectableVideoModels, formatVideoResolution, getVideoDurationSpec, getVideoPricingMultiplier, type VideoModelDefinition } from '../lib/videoModels'
 import { CloseIcon } from './icons'
 import VideoModelLogo from './VideoModelLogo'
 
@@ -28,7 +28,8 @@ function pricingBands(def: VideoModelDefinition, content: (duration: number) => 
 }
 
 export function VideoModelComparisonContent({ selectedModel }: { selectedModel: string }) {
-  const definitions = COMPARISON_MODELS.map(model => VIDEO_MODELS[model])
+  const selectable = new Set(getSelectableVideoModels().map(def => def.model))
+  const definitions = COMPARISON_MODELS.filter(model => selectable.has(model)).map(model => VIDEO_MODELS[model])
   const rows: { label: string; content: (def: VideoModelDefinition) => ReactNode }[] = [
     { label: '输出分辨率', content: def => <span className="font-semibold">{def.resolutions.map(formatVideoResolution).join(' / ')}</span> },
     { label: '生成时长', content: def => <>{def.durationByResolution ? def.resolutions.map(resolution => {
@@ -45,7 +46,7 @@ export function VideoModelComparisonContent({ selectedModel }: { selectedModel: 
     { label: '参考音频数量', content: def => `最多 ${def.modes.ref2v?.maxAudios ?? 0} 个` },
     { label: '首尾帧控制', content: def => def.modes.flf2v ? '支持首尾帧' : '仅支持单张起始图' },
   ]
-  const wanRefSeconds = VIDEO_MODELS['wan3.0-video-720p'].modes.ref2v?.maxRefMediaSeconds
+  const wanRefSeconds = definitions.find(def => def.adapter === 'wan')?.modes.ref2v?.maxRefMediaSeconds
   const h3 = VIDEO_MODELS['MiniMax-H3']
 
   return (
@@ -71,7 +72,7 @@ export function VideoModelComparisonContent({ selectedModel }: { selectedModel: 
       </table>
       <div className="space-y-2 border-t border-[color:var(--app-border)] bg-[color:var(--app-input)] p-4 text-xs leading-relaxed text-[color:var(--app-text-muted)]">
         <p>素材数量为多参考模式上限；单图生视频使用 1 张起始图，首尾帧模式使用 2 张图片。</p>
-        <p>{`Wan 参考视频和音频：每个 2–${wanRefSeconds} 秒，各合计 ≤${wanRefSeconds} 秒；音频需搭配图片或视频。`}</p>
+        {wanRefSeconds !== undefined && <p>{`Wan 参考视频和音频：每个 2–${wanRefSeconds} 秒，各合计 ≤${wanRefSeconds} 秒；音频需搭配图片或视频。`}</p>}
         <p>{`H3 生成超过 ${h3.durationPricing!.thresholdSeconds} 秒时，完整输出时长、参考视频及超额图片费用均按 ${h3.durationPricing!.multiplier} 倍计算；前 ${h3.referencePricing!.freeImages} 张图片和参考音频仍免费。`}</p>
         <p>生成价格按输出时长计费；H3 另加超额图片与参考视频费用。以上为单个视频价格，批量创建按数量计费，实际扣费以结算为准。</p>
       </div>

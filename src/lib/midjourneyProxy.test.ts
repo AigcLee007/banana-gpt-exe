@@ -7,6 +7,8 @@ const { handleMidjourneyProxy, handleDesktopApiProxy } = require('../../electron
 describe('shared development and Electron Midjourney proxy', () => {
   it.each([
     ['POST', '/midjourney-v82/generations'], ['GET', '/midjourney-v82/tasks/task-1'],
+    ['POST', '/mouxihub-midjourney-v82/generations'], ['GET', '/mouxihub-midjourney-v82/tasks/task-1'],
+    ['HEAD', '/mouxihub-midjourney-v82/tasks/task-1'],
     ['GET', '/v1/tasks/task-1/artifacts'], ['GET', '/v1/tasks/task-1/artifacts/image-1/content'],
   ])('forwards %s %s to the configured root with user auth', async (method, path) => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('ok'))
@@ -19,6 +21,11 @@ describe('shared development and Electron Midjourney proxy', () => {
     ['POST', '/v1/tasks/task-1/artifacts'], ['GET', '/v1/midjourney-v82/tasks/a'],
     ['GET', '/midjourney-v82/admin'], ['GET', '/v1/tasks/task-1/delete'],
     ['GET', '/midjourney-v82/tasks/task-1?url=https://evil.invalid'],
+    ['DELETE', '/mouxihub-midjourney-v82/tasks/task-1'],
+    ['GET', '/mouxihub-midjourney-v82/generations'], ['POST', '/mouxihub-midjourney-v82/tasks/task-1'],
+    ['GET', '/mouxihub-midjourney-v82/tasks/task-1?url=https://evil.invalid'],
+    ['GET', '/mouxihub-midjourney-v82/tasks/task-1/content'],
+    ['POST', '/v1/mouxihub-midjourney-v82/generations'],
   ])('rejects unapproved method/path %s %s', async (method, path) => {
     const fetchMock = vi.fn()
     const result = await handleMidjourneyProxy(new Request(`https://local/api-proxy${path}`, { method, headers: { Authorization: 'Bearer test-user' } }), fetchMock)
@@ -30,13 +37,36 @@ describe('shared development and Electron Midjourney proxy', () => {
     await handleMidjourneyProxy(new Request('https://local/custom/midjourney-v82/tasks/a', { headers: { Authorization: 'Bearer key' } }), fetchMock, 'https://vip.aittco.com/v1', '/custom')
     expect(fetchMock.mock.calls[0][0]).toBe('https://vip.aittco.com/midjourney-v82/tasks/a')
   })
+  it.each(['/midjourney-v82', '/mouxihub-midjourney-v82'])('requires Bearer authentication for %s', async (prefix) => {
+    const fetchMock = vi.fn()
+    for (const authorization of ['', 'Basic key', 'Bearer ']) {
+      const result = await handleMidjourneyProxy(new Request(`https://local/api-proxy${prefix}/tasks/a`, { headers: { Authorization: authorization } }), fetchMock)
+      expect(result.status).toBe(401)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it('configures restricted root routes in Nginx, development and packaged Electron', () => {
     const nginx = readFileSync(new URL('../../deploy/nginx.conf', import.meta.url), 'utf8')
     expect(nginx).toContain('location = /api-proxy/midjourney-v82/generations')
     expect(nginx).toContain('^/api-proxy/midjourney-v82/tasks/[A-Za-z0-9_-]+$')
+    expect(nginx).toContain('location = /api-proxy/mouxihub-midjourney-v82/generations')
+    expect(nginx).toContain('^/api-proxy/mouxihub-midjourney-v82/tasks/[A-Za-z0-9_-]+$')
     expect(nginx).toContain('^/api-proxy/v1/tasks/[A-Za-z0-9_-]+/artifacts')
     for (const file of ['../../vite.config.ts', '../../electron/main.cjs']) expect(readFileSync(new URL(file, import.meta.url), 'utf8')).toContain('handleMidjourneyProxy')
     expect(readFileSync(new URL('../../electron/main.cjs', import.meta.url), 'utf8')).toContain("url.pathname === '/desktop-api-proxy'")
+  })
+  it.each([
+    ['generations', 'POST OPTIONS'],
+    ['tasks/[A-Za-z0-9_-]+$', 'GET HEAD OPTIONS'],
+  ])('keeps the new Nginx %s route restricted', (path, methods) => {
+    const nginx = readFileSync(new URL('../../deploy/nginx.conf', import.meta.url), 'utf8')
+    const route = nginx.slice(nginx.indexOf(`/api-proxy/mouxihub-midjourney-v82/${path}`)).split('\n    }')[0]
+    expect(route).toContain(`limit_except ${methods} { deny all; }`)
+    expect(route).toContain('if ($args != "") { return 403; }')
+    expect(route).toContain('rewrite ^/api-proxy/(.*)$ /$1 break;')
+    expect(route).toContain('proxy_pass ${API_PROXY_LEGACY_V1_BASE_URL};')
+    expect(route).toContain('proxy_set_header Authorization $http_authorization;')
+    expect(route).toContain('error_page 301 302 303 307 308 = @midjourney_redirect_blocked;')
   })
 })
 
@@ -54,6 +84,8 @@ describe('Electron model API proxy', () => {
     ['POST', 'https://custom.example.test/v1/providers/image-maker/render'],
     ['POST', 'https://vip.aittco.com/midjourney-v82/generations'],
     ['GET', 'https://vip.aittco.com/midjourney-v82/tasks/task-1'],
+    ['POST', 'https://vip.aittco.com/mouxihub-midjourney-v82/generations'],
+    ['GET', 'https://vip.aittco.com/mouxihub-midjourney-v82/tasks/task-1'],
   ])('forwards %s %s and preserves upstream response', async (method, target) => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('upstream-body', { status: 201, headers: { 'Content-Type': 'application/json' } }))
     const request = new Request('https://local/desktop-api-proxy', {
@@ -88,6 +120,12 @@ describe('Electron model API proxy', () => {
     ['DELETE', 'https://api.example.test/v1/images/generations'],
     ['POST', 'https://api.example.test/private/admin'],
     ['POST', 'https://api.example.test/v2/images/generations'],
+    ['DELETE', 'https://api.example.test/mouxihub-midjourney-v82/tasks/task-1'],
+    ['GET', 'https://api.example.test/mouxihub-midjourney-v82/generations'],
+    ['GET', 'https://api.example.test/mouxihub-midjourney-v82/tasks/task-1?token=unexpected'],
+    ['POST', 'https://api.example.test/mouxihub-midjourney-v82/admin'],
+    ['POST', 'https://api.example.test/v1/mouxihub-midjourney-v82/generations'],
+    ['GET', 'https://api.example.test/v1/midjourney-v82/tasks/task-1'],
   ])('rejects unsafe destination or route %s %s', async (method, target) => {
     const parsedTarget = new URL(target)
     const fetchMock = vi.fn()
@@ -108,6 +146,17 @@ describe('Electron model API proxy', () => {
     const lookup = async () => [{ address: '93.184.216.34' }]
     expect((await handleDesktopApiProxy(new Request('https://local/desktop-api-proxy', { method: 'POST', headers: { 'X-Desktop-Api-Target': 'https://api.example.test/v1/images/generations', 'X-Desktop-Api-Base': 'https://api.example.test/v1' }, body: '{}' }), fetchMock, lookup)).status).toBe(401)
     expect((await handleDesktopApiProxy(new Request('https://local/desktop-api-proxy', { method: 'POST', headers: { Authorization: 'Bearer user-key' }, body: '{}' }), fetchMock, lookup)).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps native Midjourney routes restricted when the configured base is the host root', async () => {
+    const fetchMock = vi.fn()
+    for (const target of ['/mouxihub-midjourney-v82/admin', '/mouxihub-midjourney-v82/tasks/a?extra=1']) {
+      const response = await handleDesktopApiProxy(new Request('https://local/desktop-api-proxy', {
+        headers: { 'X-Desktop-Api-Target': `https://api.example.test${target}`, 'X-Desktop-Api-Base': 'https://api.example.test', Authorization: 'Bearer user-key' },
+      }), fetchMock, async () => [{ address: '93.184.216.34' }])
+      expect(response.status).toBe(403)
+    }
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

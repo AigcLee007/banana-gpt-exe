@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { parseImageModelCatalog, type CatalogScope, type ImageModelCatalog } from '../../shared/imageModelCatalog.mjs'
-import { getBananaModelById, getBananaModelCreditLabel } from '../lib/bananaModels'
+import { getImageModelPresentation } from '../lib/imageModelPresentation'
+import ImageModelLineList from '../components/ImageModelLineList'
 import { AdminApiError, adminRequest, validateAdminState, type AdminSession, type AdminState } from './modelCatalogAdminApi'
 import './modelCatalogAdmin.css'
 
@@ -13,10 +14,8 @@ function reorder<T>(items: T[], index: number, direction: number): T[] {
   return result
 }
 function Metadata({ model }: { model: string }) {
-  const entry = getBananaModelById(model)
-  const priceTier = entry?.supportedSizeTiers?.includes('2K') ? '2K' : entry?.supportedSizeTiers?.[0] ?? '2K'
-  const capabilities = [...(entry?.capabilities ?? []), ...(entry?.supportedSizeTiers?.length && !entry.capabilities?.length ? [entry.supportedSizeTiers.join(' / ')] : []), ...(entry?.supportsReferenceImages ? ['支持参考图'] : [])]
-  return <div className="mca-metadata"><code>{model}</code><span>{getBananaModelCreditLabel(model, priceTier)} {entry?.supportedSizeTiers && <small>（{priceTier} 基准）</small>}</span><span>{capabilities.join(' · ') || '标准图像生成'}</span></div>
+  const info = getImageModelPresentation(model, '2K')
+  return <div className="mca-metadata"><code>{model}</code><span>{info.primaryPrice} {info.secondaryPrice} {info.priceContext && <small>（{info.priceContext}）</small>}</span><span>{info.specification.label}：{info.specification.value} · 参考图：{info.referenceLabel}</span></div>
 }
 function Visibility({ value, prefix, onChange }: { value: Family['visibleIn']; prefix: string; onChange: (scope: CatalogScope, visible: boolean) => void }) {
   return <div className="mca-visibility">{scopes.map(scope => <label key={scope}><input type="checkbox" aria-label={`${prefix} ${scopeLabel[scope]}可见`} checked={value[scope]} onChange={event => onChange(scope, event.target.checked)} />{scopeLabel[scope]}</label>)}</div>
@@ -26,7 +25,12 @@ function MoveButtons({ label, index, length, onMove }: { label: string; index: n
 }
 function Preview({ catalog, scope }: { catalog: ImageModelCatalog; scope: CatalogScope }) {
   const families = catalog.families.filter(family => family.visibleIn[scope] && family.lines.some(line => line.visibleIn[scope]))
-  return <div data-catalog-preview className="mca-preview-grid">{families.map(family => <section key={family.id} data-preview-family={family.id} className="mca-preview-family"><h3>{family.label}</h3>{family.lines.filter(line => line.visibleIn[scope]).map(line => <div key={line.model} className="mca-preview-line"><div><strong>{line.label}</strong><span className="mca-tag">{line.shortLabel}</span></div><Metadata model={line.model} /></div>)}</section>)}</div>
+  return <div data-catalog-preview className="mca-preview-grid">{families.map(family => {
+    const lines = family.lines.filter(line => line.visibleIn[scope])
+    return <section key={family.id} data-preview-family={family.id} className="mca-preview-family">
+      <ImageModelLineList key={scope} family={{ ...family, lines }} imageSize="2K" scope={scope} />
+    </section>
+  })}</div>
 }
 export default function ModelCatalogAdmin() {
   const [session, setSession] = useState<AdminSession | null>(null)
@@ -96,7 +100,7 @@ export default function ModelCatalogAdmin() {
   const editFamily = (index: number, update: Partial<Family>) => catalog && edit({ ...catalog, families: catalog.families.map((family, i) => i === index ? { ...family, ...update } : family) })
   const save = () => run(async () => {
     if (!server || !catalog) return
-    if (!parseImageModelCatalog(catalog)) throw new Error('请检查名称，并为画廊和 Agent 各保留至少一条可见线路。')
+    if (!parseImageModelCatalog(catalog)) throw new Error('请检查名称，并为画廊和 Agent 各保留至少一条可见的原有线路，以支持旧版已安装客户端。')
     acceptState(await adminRequest<AdminState>('draft', 'PUT', { catalog, draftVersion: server.draftVersion }, session?.csrfToken)); setNotice('草稿已保存，请预览后发布。')
   })
   const reload = () => {
@@ -113,7 +117,7 @@ export default function ModelCatalogAdmin() {
     {session?.authenticated && !server && !busy && <section className="mca-card"><button onClick={() => void initialize()}>重试连接</button></section>}
     {session?.authenticated && server && catalog && <>
       <section className="mca-toolbar" aria-label="目录操作"><div><strong>{dirty ? '未保存修改' : '草稿已保存'}</strong><span>草稿 v{server.draftVersion} · 已发布 r{server.publishedRevision}</span></div><div className="mca-actions"><button disabled={busy || !dirty || !valid || conflict} onClick={() => void save()}>保存草稿</button><button disabled={busy || dirty || !valid || conflict} onClick={() => { setPreviewedVersion(server.draftVersion); setPreviewScope('gallery') }}>预览已保存草稿</button><button className="mca-primary" disabled={busy || !canPublish} onClick={() => void run(async () => { acceptState(await adminRequest<AdminState>('publish', 'POST', { draftVersion: server.draftVersion }, session.csrfToken)); setNotice('目录已发布。') })}>发布目录</button></div><p>保存草稿 → 预览 → 发布。每次修改后需要重新预览。</p></section>
-      {!valid && <p className="mca-message mca-error" role="alert">名称须为 1–60 字且不含控制字符；画廊和 Agent 各需至少一条可见线路。</p>}
+      {!valid && <p className="mca-message mca-error" role="alert">名称须为 1–60 字且不含控制字符；画廊和 Agent 各需至少一条可见线路，且须包含原有线路，以支持旧版已安装客户端。</p>}
       {(conflict || confirmReload) && <div className="mca-message mca-reload"><p>{confirmReload ? '载入服务器版本将丢弃当前未保存修改。' : '请先核对并保留需要的本地修改，再载入服务器版本。'}</p><button disabled={busy} onClick={reload}>{confirmReload ? '丢弃修改并载入最新版本' : '载入服务器最新版本'}</button>{confirmReload && <button onClick={() => setConfirmReload(false)}>继续编辑</button>}</div>}
       <section aria-labelledby="mca-editor-heading"><div className="mca-section-heading"><div><h2 id="mca-editor-heading">目录编辑</h2><p>{catalog.families.length} 个分组 · {catalog.families.reduce((sum, family) => sum + family.lines.length, 0)} 条线路。关闭分组会同时隐藏该范围内的全部线路。</p></div></div><fieldset disabled={busy} className="mca-editor-fieldset">{catalog.families.map((family, familyIndex) => <section key={family.id} className="mca-card mca-family" data-family-id={family.id}>
         <div className="mca-family-header"><span className="mca-number">{String(familyIndex + 1).padStart(2, '0')}</span><label className="mca-family-name">分组名称<input aria-label={`分组名称 ${family.id}`} maxLength={60} value={family.label} onChange={event => editFamily(familyIndex, { label: event.target.value })} /><small>{family.id}</small></label><Visibility prefix={`分组 ${family.id}`} value={family.visibleIn} onChange={(scope, visible) => editFamily(familyIndex, { visibleIn: { ...family.visibleIn, [scope]: visible } })} /><MoveButtons label={`分组 ${family.id} `} index={familyIndex} length={catalog.families.length} onMove={direction => edit({ ...catalog, families: reorder(catalog.families, familyIndex, direction) })} /></div>

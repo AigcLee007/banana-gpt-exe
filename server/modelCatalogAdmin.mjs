@@ -98,19 +98,28 @@ function readBody(req) {
   });
 }
 function validateSavedState(value) {
+  const draft = parseImageModelCatalog(value?.draft);
+  const published = parseImageModelCatalog(value?.published);
+  const history = Array.isArray(value?.history)
+    ? value.history.map(entry => ({ ...entry, catalog: parseImageModelCatalog(entry?.catalog) })) : null;
   if (!value || value.schemaVersion !== 1 || !integer(value.draftVersion) || !integer(value.publishedRevision)
-    || !parseImageModelCatalog(value.draft) || !parseImageModelCatalog(value.published)
-    || !Array.isArray(value.history) || !value.history.length
-    || value.history.length !== value.publishedRevision + 1
-    || !value.history.every(entry => integer(entry.revision) && entry.revision <= value.publishedRevision
-      && typeof entry.at === 'string' && Number.isFinite(Date.parse(entry.at)) && parseImageModelCatalog(entry.catalog))
-    || new Set(value.history.map(entry => entry.revision)).size !== value.history.length
-    || JSON.stringify(value.history.find(entry => entry.revision === value.publishedRevision)?.catalog) !== JSON.stringify(value.published)
+    || !draft || !published || !history?.length
+    || history.length !== value.publishedRevision + 1
+    || !history.every(entry => integer(entry.revision) && entry.revision <= value.publishedRevision
+      && typeof entry.at === 'string' && Number.isFinite(Date.parse(entry.at)) && entry.catalog)
+    || new Set(history.map(entry => entry.revision)).size !== history.length
+    || JSON.stringify(history.find(entry => entry.revision === value.publishedRevision)?.catalog) !== JSON.stringify(published)
     || (value.credentials !== null && (!value.credentials || !/^[a-f0-9]{32}$/.test(value.credentials.salt)
       || !/^[a-f0-9]{128}$/.test(value.credentials.hash)))) {
     throw new Error('Invalid model catalog admin data; refusing to replace saved state');
   }
-  return value;
+  return { ...value, draft, published, history };
+}
+
+function legacyPublicCatalog(catalog) {
+  return { ...catalog, families: catalog.families.map(family => ({
+    ...family, lines: family.lines.filter(line => line.model !== 'Midjourney-v8.2-Fast'),
+  })) };
 }
 
 /** One service instance owns a data directory; run setup separately to issue a bootstrap link. */
@@ -128,6 +137,8 @@ export async function createModelCatalogAdmin({ dataDir = resolve('.local/model-
     published: clone(defaults), publishedRevision: 0,
     history: [{ revision: 0, at: new Date().toISOString(), catalog: clone(defaults) }],
   };
+  // Validate every revision before writing anything, then persist the complete normalized state in one replacement.
+  if (existing && JSON.stringify(existing) !== JSON.stringify(state)) await atomicJson(statePath, state);
   let pending = Promise.resolve();
   let closed = false;
   const sessions = new Map();
@@ -196,7 +207,8 @@ export async function createModelCatalogAdmin({ dataDir = resolve('.local/model-
         if (closed) fail(503, 'Model catalog service is closed');
         if (publicRoute) {
           if (!['GET', 'HEAD'].includes(req.method)) fail(405, 'Method not allowed');
-          send(res, 200, state.published, true, req.method === 'HEAD');
+          const fullCatalog = new URL(req.url, allowedOrigin).searchParams.get('catalogVersion') === '2';
+          send(res, 200, fullCatalog ? state.published : legacyPublicCatalog(state.published), true, req.method === 'HEAD');
           return true;
         }
         const route = path.slice('/model-admin-api/'.length);

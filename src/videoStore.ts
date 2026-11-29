@@ -12,6 +12,7 @@ import {
   fallbackVideoMode,
   estimateVideoCredits,
   getVideoModelDefinition,
+  isVideoModelUnavailable,
 } from './lib/videoModels'
 import {
   getMedia,
@@ -25,7 +26,8 @@ import {
 import { submitVideoTask, pollVideoTask, downloadVideoContent, formatVideoTaskError } from './lib/videoApi'
 import { getActiveApiProfile } from './lib/apiProfiles'
 import { useStore } from './store'
-import { groupVideoReferences, serializeVideoPrompt, getFrameReferences } from './lib/videoPromptMentions'
+import { groupVideoReferences, serializeVideoPrompt, getFrameReferences, encodeVideoMention, parseVideoPrompt } from './lib/videoPromptMentions'
+import { compressReferenceImage } from './lib/referenceImageCompression'
 
 export interface VideoStoreState {
   preferences: VideoPreferences
@@ -79,6 +81,7 @@ export interface VideoStoreState {
   swapFirstLastFrame: () => void
 
   uploadFile: (file: File) => Promise<string>
+  compressReferenceImages: () => Promise<number>
   generateVideo: () => Promise<void>
   cancelTask: (id: string) => void
   deleteTask: (id: string) => Promise<void>
@@ -308,8 +311,61 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     }
   },
 
+  compressReferenceImages: async () => {
+    const draft = get()
+    const definition = getVideoModelDefinition(draft.model)
+    const references = draft.inputMode === 'reference' && definition?.modes.ref2v
+      ? draft.refItems
+      : getFrameReferences(draft.firstFrameId, definition?.modes.flf2v ? draft.lastFrameId : null)
+    const ids = new Set(references.filter(item => item.type === 'image').map(item => item.id))
+    const replacements = new Map<string, string>()
+    const uploadId = createLocalId()
+    let applied = false
+    set(state => ({ uploadingFiles: new Set(state.uploadingFiles).add(uploadId) }))
+    try {
+      for (const id of ids) {
+        const media = await getMedia(id)
+        if (!media) continue
+        const file = await compressReferenceImage(media.blob, ids.size)
+        if (file && (!definition?.imageMimeTypes || definition.imageMimeTypes.includes(file.type))) {
+          replacements.set(id, await uploadMediaFile(file, 'extracted'))
+        }
+      }
+      const current = get()
+      if (current.model !== draft.model || current.inputMode !== draft.inputMode || current.refItems !== draft.refItems
+        || current.firstFrameId !== draft.firstFrameId || current.lastFrameId !== draft.lastFrameId) {
+        throw new Error('参考素材已变化，请重新压缩')
+      }
+      if (!replacements.size) return 0
+      const replaceId = (id: string) => replacements.get(id) ?? id
+      set({
+        firstFrameId: current.firstFrameId && replaceId(current.firstFrameId),
+        lastFrameId: current.lastFrameId && replaceId(current.lastFrameId),
+        ...groupVideoReferences(current.refItems.map(item => item.type === 'image' ? { ...item, id: replaceId(item.id) } : item)),
+        prompt: parseVideoPrompt(current.prompt).map(part => {
+          if (part.kind === 'text') return part.text
+          if (part.mention.type !== 'image' || !replacements.has(part.mention.id)) return part.raw
+          return encodeVideoMention({ ...part.mention, id: replaceId(part.mention.id) })
+        }).join(''),
+      })
+      applied = true
+      return replacements.size
+    } finally {
+      if (!applied) await Promise.allSettled([...replacements.values()].map(deleteMedia))
+      set(state => {
+        const uploadingFiles = new Set(state.uploadingFiles)
+        uploadingFiles.delete(uploadId)
+        return { uploadingFiles }
+      })
+    }
+  },
+
   generateVideo: async () => {
     const state = get()
+    if (isVideoModelUnavailable(state.model)) {
+      useStore.getState().showToast('该视频模型已下线，请选择其他模型', 'info')
+      return
+    }
     if (state.isGenerating || state.uploadingFiles.size > 0) {
       useStore.getState().showToast('请等待素材上传完成后再创建', 'info')
       return

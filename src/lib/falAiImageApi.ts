@@ -1,4 +1,5 @@
 import { fal } from '@fal-ai/client'
+import { formatHttpApiError } from './apiErrors'
 import type { ApiProfile, FalApiResponse, TaskParams } from '../types'
 import { DEFAULT_FAL_BASE_URL } from './apiProfiles'
 import { desktopApiFetch } from './desktopApiFetch'
@@ -178,6 +179,14 @@ async function parseFalResult(payload: FalApiResponse, params: TaskParams, custo
 }
 
 export function getFalErrorMessage(err: unknown): string | null {
+  const detail = getFalErrorDetail(err)
+  const status = err && typeof err === 'object' && 'status' in err ? err.status : undefined
+  return typeof status === 'number' && status >= 400 && status < 600
+    ? formatHttpApiError(status, detail ?? '')
+    : detail
+}
+
+function getFalErrorDetail(err: unknown): string | null {
   const body = err && typeof err === 'object' && 'body' in err ? (err as { body?: unknown }).body : null
   if (!body || typeof body !== 'object') return null
 

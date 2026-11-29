@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AgentConversation, AgentMessage, AgentRound, ResponsesOutputItem, TaskRecord } from '../types'
 import { deleteAgentRoundFromConversation, editOutputs, getActiveAgentRounds, getAgentBranchLeafId, getAgentSiblingRounds, getCachedImage, ensureImageCached, regenerateAgentAssistantMessage, remapAgentRoundMentionsForPathChange, removeMultipleTasks, removeTask, reuseConfig, stopAgentResponse, updateTaskInStore, useStore } from '../store'
+import { formatSavedApiError } from '../lib/apiErrors'
 import { getPromptMentionParts } from '../lib/promptImageMentions'
 import { requestInputBarExpansion } from '../lib/inputBarPresentation'
 import { INPUT_BAR_LAYOUT_EVENT } from '../lib/inputBarLayout'
@@ -1162,10 +1163,10 @@ export default function AgentWorkspace() {
                         className="-m-2 flex cursor-copy select-text flex-col rounded-xl p-2 transition-colors hover:bg-red-50/60 dark:hover:bg-red-500/5"
                         title="点击复制完整报错"
                         onPointerDown={handleErrorCopyPointerDown}
-                        onClick={(e) => handleErrorCopyClick(e, message.content)}
+                        onClick={(e) => handleErrorCopyClick(e, formatSavedApiError(message.content))}
                       >
                         {(() => {
-                          const content = message.content.replace(/^请求失败：/, '');
+                          const content = formatSavedApiError(message.content.replace(/^请求失败：/, ''));
                           const [mainErr, ...hints] = content.split('\n提示：');
                           return (
                             <>

@@ -29,7 +29,7 @@ describe('Seedream 5.5 Visionary line', () => {
       expect(getPreferredImageModel(family, memory), scope).toBe(model)
     }
     expect(getBananaModelCreditLabel(model)).toBe('3.75 💎/图')
-    expect(getBananaModelCreditLabel('seedream-v5.5')).toBe('4.5 💎/图 + 0.6 💎/参考图')
+    expect(getBananaModelCreditLabel('seedream-v5.5')).toBe('6.2 💎/图 + 0.6 💎/参考图')
     expect(getBananaSupportedSizeTiers(model)).toEqual(['1K', '2K'])
     expect(getImageReferenceLimit(model)).toBe(9)
     expect(getImageReferenceLimit('seedream-v5.5')).toBe(10)

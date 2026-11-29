@@ -55,7 +55,10 @@ export async function uploadUguuMedia(media: MediaRecord, signal?: AbortSignal):
       throw new Error(controller.signal.aborted ? '素材上传超时，请稍后重试' : '素材上传失败，请检查网络后重试')
     }
     signal?.throwIfAborted()
-    if (!response.ok) throw new Error('素材上传失败，请稍后重试')
+    if (!response.ok) {
+      if (response.status === 413) throw new Error('素材上传失败，文件过大。恢复素材后，可点击「压缩」缩小参考图，或换用较小的文件（HTTP 413）')
+      throw new Error(`素材上传失败，请稍后重试（HTTP ${response.status}）`)
+    }
     try { payload = await response.json() }
     catch {
       signal?.throwIfAborted()

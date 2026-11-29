@@ -1,3 +1,4 @@
+import { isVisionaryResultUrl } from '../lib/visionaryResult'
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { useStore, getCachedImage, ensureImageCached, reuseConfig, editOutputs, removeTask, updateTaskInStore, showCodexCliPrompt, getCodexCliPromptKey, retryTask } from '../store'
 import { useCloseOnEscape } from '../hooks/useCloseOnEscape'
@@ -8,6 +9,7 @@ import { getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImage
 import { formatImageRatio } from '../lib/size'
 import { readGifMetadata } from '../lib/gif'
 import { detectImageOutputFormat } from '../lib/imageApiShared'
+import { formatSavedApiError } from '../lib/apiErrors'
 import { ActualValueBadge, DetailParamValue } from '../lib/paramDisplay'
 import { copyImageSourceToClipboard, copyTextToClipboard, getClipboardFailureMessage } from '../lib/clipboard'
 import { createMaskPreviewDataUrl } from '../lib/canvasImage'
@@ -69,10 +71,6 @@ export default function DetailModal() {
     () => tasks.find((t) => t.id === detailTaskId) ?? null,
     [tasks, detailTaskId],
   )
-  const taskDownloadApiKey = useMemo(() => {
-    if (!task?.apiProfileId) return ''
-    return settings.profiles.find((profile) => profile.id === task.apiProfileId)?.apiKey?.trim() ?? ''
-  }, [settings.profiles, task?.apiProfileId])
   const streamPreviewItems = useMemo(() => {
     const slotEntries = streamPreviewSlots
       ? Object.entries(streamPreviewSlots)
@@ -269,7 +267,7 @@ export default function DetailModal() {
   const showSourceInfo = Boolean(task.apiProvider || task.apiProfileName || task.apiModel)
   const isFalReconnecting = task.status === 'error' && task.falRecoverable
   const isCustomReconnecting = task.status === 'error' && task.customRecoverable
-  const rawImageUrls = task.rawImageUrls ?? []
+  const rawImageUrls = (task.rawImageUrls ?? []).filter(url => !isVisionaryResultUrl(url))
   const streamPreviewLen = streamPreviewItems.length
   const currentStreamPreviewSrc = activeStreamPreviewSrc
   const streamPartialImageIds = task.streamPartialImageIds ?? []
@@ -329,7 +327,7 @@ export default function DetailModal() {
   }
 
   const handleCopyError = async () => {
-    const errorText = task.error || '生成失败'
+    const errorText = formatSavedApiError(task.error || '生成失败')
     try {
       await copyTextToClipboard(errorText)
       showToast('完整报错已复制', 'success')
@@ -373,7 +371,7 @@ export default function DetailModal() {
     if (!currentOutputImageId || !task) return
 
     try {
-      const result = await downloadImageIds([currentOutputImageId], `task-${task.id}`, { apiKey: taskDownloadApiKey })
+      const result = await downloadImageIds([currentOutputImageId], `task-${task.id}`)
       if (result.successCount === 0) {
         showToast('下载失败', 'error')
       } else {
@@ -390,7 +388,7 @@ export default function DetailModal() {
     if (!task?.outputImages?.length) return
 
     try {
-      const result = await downloadImageIds(task.outputImages, `task-${task.id}`, { apiKey: taskDownloadApiKey })
+      const result = await downloadImageIds(task.outputImages, `task-${task.id}`)
       if (result.successCount === 0) {
         showToast('下载失败', 'error')
       } else if (result.failCount > 0) {
@@ -409,7 +407,7 @@ export default function DetailModal() {
     if (!currentOriginalOutputImageId || !task) return
 
     try {
-      const result = await downloadImageIds([currentOriginalOutputImageId], `task-${task.id}-orig`, { apiKey: taskDownloadApiKey })
+      const result = await downloadImageIds([currentOriginalOutputImageId], `task-${task.id}-orig`)
       if (result.successCount === 0) {
         showToast('下载失败', 'error')
       } else {
@@ -425,7 +423,7 @@ export default function DetailModal() {
     if (!task || !streamPartialImageIds.length) return
 
     try {
-      const result = await downloadImageIds(streamPartialImageIds, `task-${task.id}-partial`, { apiKey: taskDownloadApiKey })
+      const result = await downloadImageIds(streamPartialImageIds, `task-${task.id}-partial`)
       if (result.successCount === 0) {
         showToast('下载失败', 'error')
       } else if (result.failCount > 0) {
@@ -709,7 +707,7 @@ export default function DetailModal() {
                   WebkitLineClamp: 10,
                 }}
               >
-                {task.error || '生成失败'}
+                {formatSavedApiError(task.error || '生成失败')}
               </p>
               <div className="mt-3 flex items-center justify-center gap-2">
                 <div className="relative group">
@@ -748,16 +746,16 @@ export default function DetailModal() {
                     </ViewportTooltip>
                   </div>
                 )}
-                {task.rawImageUrls && task.rawImageUrls.length > 0 && (
+                {rawImageUrls.length > 0 && (
                   <div className="relative group">
                     <button
                       type="button"
                       {...copyRawUrlsTooltip.handlers}
                       onClick={async (e) => {
-                        if (task.rawImageUrls!.length === 1) {
+                        if (rawImageUrls.length === 1) {
                           copyRawUrlsTooltip.handlers.onClick()
                           try {
-                            await copyTextToClipboard(task.rawImageUrls![0])
+                            await copyTextToClipboard(rawImageUrls[0])
                             showToast('图片链接已复制', 'success')
                           } catch (err) {
                             showToast(getClipboardFailureMessage('复制链接失败', err), 'error')
@@ -833,7 +831,7 @@ export default function DetailModal() {
           <div data-selectable-text className="flex-1">
             {((task.status === 'error' && outputLen > 0) || svgFormatMismatch || (gifMetadata && gifMetadata.frameCount < 2)) && (
               <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-400">
-                {task.error || (svgFormatMismatch
+                {task.error ? formatSavedApiError(task.error) : (svgFormatMismatch
                   ? `请求的是 SVG，上游实际返回 ${detectedOutputFormat.toUpperCase()} 图片。原文件已保留，请检查上游的 SVG 支持和参数转发。`
                   : `上游返回的 GIF 只有 ${gifMetadata?.frameCount} 帧，是静态图片，无法播放动画。请检查中转的动图参数转发。`)}
               </p>

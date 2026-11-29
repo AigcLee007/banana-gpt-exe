@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PARAMS } from '../types'
 import { DEFAULT_SETTINGS } from './apiProfiles'
 import { callImageApi } from './api'
-import { getBananaModelById, getBananaModelCreditLabel } from './bananaModels'
+import { getBananaModelById, getBananaModelCreditLabel, getBananaModelCreditsPerImage } from './bananaModels'
 import { getImageReferenceLimit } from './midjourneyModels'
 import { normalizeParamsForSettings } from './paramCompatibility'
 import { getImageModelFamily, rememberImageModelLine, getPreferredImageModel } from './imageModelSelection'
@@ -40,9 +40,16 @@ describe('Seedream 5.5 contract', () => {
     const family = getImageModelFamily('seedream-v5.5')!
     expect(getPreferredImageModel(family, rememberImageModelLine({}, 'seedream-v5.5'))).toBe('seedream-v5.5')
     expect(getImageReferenceLimit('seedream-v5.5')).toBe(10)
-    expect(getBananaModelCreditLabel('seedream-v5.5')).toBe('4.5 💎/图 + 0.6 💎/参考图')
-    expect(estimateSeedream55Credits(2, 3)).toBe(17.1)
-    expect(estimateSeedream55Credits(1, 3)).toBe(15.3)
+    expect(getBananaModelCreditLabel('seedream-v5.5')).toBe('6.2 💎/图 + 0.6 💎/参考图')
+    expect(estimateSeedream55Credits(2, 3)).toBe(22.2)
+    expect(estimateSeedream55Credits(1, 3)).toBe(20.4)
+  })
+  it.each([['1K',4.5],['1.5K',5],['2K',6.2]] as const)('prices the official %s tier and pixel ratios without changing reference fees', (resolution,price) => {
+    expect(getBananaModelCreditLabel('seedream-v5.5',resolution)).toBe(`${price} 💎/图 + 0.6 💎/参考图`)
+    expect(getBananaModelCreditsPerImage('seedream-v5.5',resolution)).toBe(price)
+    expect(estimateSeedream55Credits(2,3,resolution)).toBe(Number(((price+1.2)*3).toFixed(3)))
+    expect(estimateSeedream55Credits(1,2,getSeedream55Size(resolution,'9:16'))).toBe(Number(((price+0.6)*2).toFixed(3)))
+    expect(getBananaModelById('seedream-v5.5')?.capabilities).not.toContain('各尺寸同价')
   })
   it.each(['1K', '1.5K', '2K'])('builds whitelisted JSON for %s, omitting image for text generation', size => {
     expect(buildSeedream55Request(' prompt ', size, [], false)).toEqual({ model: 'seedream-v5.5', prompt: 'prompt', size, n: 1 })

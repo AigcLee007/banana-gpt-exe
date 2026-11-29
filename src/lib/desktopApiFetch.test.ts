@@ -8,6 +8,20 @@ afterEach(() => {
 })
 
 describe('desktopApiFetch', () => {
+  it.each([
+    ['POST','https://vip.aittco.com/mouxihub-midjourney-v82/generations','https://vip.aittco.com/mouxihub-midjourney-v82/generations'],
+    ['GET','https://vip.aittco.com/mouxihub-midjourney-v82/tasks/task-fast','https://vip.aittco.com/mouxihub-midjourney-v82/tasks/task-fast'],
+    ['POST','/api-proxy/mouxihub-midjourney-v82/generations','https://vip.aittco.com/mouxihub-midjourney-v82/generations'],
+    ['GET','/api-proxy/mouxihub-midjourney-v82/tasks/task-fast','https://vip.aittco.com/mouxihub-midjourney-v82/tasks/task-fast'],
+  ])('proxies Fast %s %s under a v1 API profile',async(method,url,target)=>{
+    vi.stubGlobal('window',{location:{protocol:'app:',origin:'app://local'}})
+    const fetchMock=vi.fn(async(_input:RequestInfo|URL,_init?:RequestInit)=>new Response('ok'))
+    vi.stubGlobal('fetch',fetchMock)
+    await desktopApiFetch(url,{method,headers:{Authorization:'Bearer mock-key'},...(method==='POST'?{body:'{}'}:{})},'https://vip.aittco.com/v1')
+    expect(fetchMock.mock.calls[0][0]).toBe('/desktop-api-proxy')
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('X-Desktop-Api-Target')).toBe(target)
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer mock-key')
+  })
   it('sends desktop API requests through the app protocol without putting the key in the local URL', async () => {
     vi.stubGlobal('window', { location: { protocol: 'app:', origin: 'app://local' } })
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('ok'))

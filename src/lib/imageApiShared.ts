@@ -1,4 +1,5 @@
 import type { ApiProfile, AppMode, AppSettings, TaskParams } from '../types'
+import { formatHttpApiError, readHttpApiError } from './apiErrors'
 import { DEFAULT_SVG_MODEL, supportsGptImage26Params } from './imageModels'
 
 export const STREAMING_UNSUPPORTED_HINT = ' 当前服务端可能不支持流式图片返回，可尝试关闭「流式传输」后重试。'
@@ -14,7 +15,7 @@ export function appendStreamingFormatHint(message: string): string {
 
 export function maybeAppendStreamingHint(message: string, status: number, streamImages?: boolean): string {
   if (streamImages !== true) return message
-  if (status === 401 || status === 403 || status === 404 || status === 408 || status === 429) return message
+  if (status === 401 || status === 403 || status === 404 || status === 408 || status === 413 || status === 429) return message
   if (status >= 500 && status < 600) return message
   return appendStreamingUnsupportedHint(message)
 }
@@ -198,6 +199,7 @@ async function probeNoCorsReachability(url: string, timeoutMs = 8000): Promise<'
 }
 
 export async function fetchImageUrlAsDataUrl(url: string, fallbackMime: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<string> {
+  const isProxiedResult = url.startsWith('/image-result/')
   if (isDataUrl(url)) return normalizeBase64Image(url, fallbackMime)
 
   let response: Response
@@ -222,7 +224,13 @@ export async function fetchImageUrlAsDataUrl(url: string, fallbackMime: string, 
   }
 
   if (!response.ok) {
-    throw new Error(`图片 URL 下载失败：HTTP ${response.status}`)
+    const status = response.status
+    throw new Error(status === 403 || status === 404 || status === 410
+      ? `图片下载失败，链接可能已失效或访问受限，请查看原任务（HTTP ${status}）`
+      : `图片下载失败：${formatHttpApiError(status)}`)
+  }
+  if (isProxiedResult && !/^image\/(?:png|jpe?g|webp|gif|avif)(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+    throw new Error('结果地址未返回图片')
   }
 
   const blob = await response.blob()
@@ -230,22 +238,7 @@ export async function fetchImageUrlAsDataUrl(url: string, fallbackMime: string, 
 }
 
 export async function getApiErrorMessage(response: Response): Promise<string> {
-  let errorMsg = `HTTP ${response.status}`
-  try {
-    const errJson = await response.json()
-    if (errJson.error?.message) errorMsg = errJson.error.message
-    else if (typeof errJson.detail === 'string') errorMsg = errJson.detail
-    else if (Array.isArray(errJson.detail)) errorMsg = errJson.detail.map((item: unknown) => typeof item === 'string' ? item : JSON.stringify(item)).join('\n')
-    else if (typeof errJson.error === 'string') errorMsg = errJson.error
-    else if (errJson.message) errorMsg = errJson.message
-  } catch {
-    try {
-      errorMsg = await response.text()
-    } catch {
-      /* ignore */
-    }
-  }
-  return errorMsg
+  return readHttpApiError(response)
 }
 
 export function pickActualParams(source: unknown): Partial<TaskParams> {

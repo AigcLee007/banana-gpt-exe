@@ -2,8 +2,8 @@ import type { ApiProfile } from '../types'
 import { buildRootApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { desktopApiFetch } from './desktopApiFetch'
 import { assertImageInputPayloadSize, fetchImageUrlAsDataUrl, getApiErrorMessage, getDataUrlDecodedByteSize, normalizeBase64Image, type CallApiOptions, type CallApiResult } from './imageApiShared'
-import { getImageReferenceLimit, getMidjourneyRatios, isMidjourneyModel, MIDJOURNEY_MODEL } from './midjourneyModels'
-import { resolveMidjourneyVersion } from './midjourneyVersions'
+import { getImageReferenceLimit, isMidjourneyRatio, isMidjourneyModel, MIDJOURNEY_MODEL } from './midjourneyModels'
+import { getMidjourneyApiPrefix, isFixedMidjourneyVersion, resolveMidjourneyVersionForModel } from './midjourneyVersions'
 import { uploadUguuMedia } from './uguuUpload'
 export { MIDJOURNEY_HIGH, MIDJOURNEY_LOW } from './midjourneyModels'
 
@@ -28,12 +28,14 @@ function validReference(value: string) {
   } catch { return false }
 }
 
-export function buildMidjourneyRequest(opts: CallApiOptions, profile: ApiProfile) {
+interface MidjourneyRequest { model: string; prompt: string; size: string; n: 1; images?: string[]; quality?: 'auto'; version?: string; niji_version?: string }
+
+export function buildMidjourneyRequest(opts: CallApiOptions, profile: ApiProfile): MidjourneyRequest {
   if (!isMidjourneyModel(profile.model)) throw new Error('未知的 Midjourney 模型')
   if (!opts.prompt.trim() || opts.prompt.length > 32768) throw new Error('prompt 必须是非空字符串，最多 32768 个字符')
   if (opts.maskDataUrl) throw new Error('Midjourney 基础生图不支持遮罩，请移除遮罩')
-  if (!getMidjourneyRatios(profile.model).includes(opts.params.size)) throw new Error('size 必须为该模型支持的画面比例')
-  const version = resolveMidjourneyVersion(opts.params)
+  if (!isMidjourneyRatio(opts.params.size, profile.model)) throw new Error('size 必须为该模型支持的画面比例')
+  const version = resolveMidjourneyVersionForModel(opts.params, profile.model)
   const limit = getImageReferenceLimit(profile.model)
   if (opts.inputImageDataUrls.length > limit) throw new Error(`参考图最多 ${limit} 张`)
   if (opts.inputImageDataUrls.some(value => /^data:/i.test(value) && getDataUrlDecodedByteSize(value) > MAX_REFERENCE_UPLOAD_BYTES)) {
@@ -41,11 +43,11 @@ export function buildMidjourneyRequest(opts: CallApiOptions, profile: ApiProfile
   }
   if (opts.inputImageDataUrls.some(value => !validReference(value))) throw new Error('参考图必须为公网 HTTP(S) 图片 URL 或有效的图片 Base64 data URL')
   assertImageInputPayloadSize(opts.inputImageDataUrls.reduce((sum, value) => sum + value.length, 0))
-  return {
-    model: MIDJOURNEY_MODEL, ...version, prompt: opts.prompt, size: opts.params.size, n: 1,
-    quality: 'auto',
+  const common: MidjourneyRequest = {
+    model: profile.model, prompt: opts.prompt, size: opts.params.size, n: 1,
     ...(opts.inputImageDataUrls.length ? { images: opts.inputImageDataUrls } : {}),
   }
+  return isFixedMidjourneyVersion(profile.model) ? common : { ...common, model: MIDJOURNEY_MODEL, ...version, quality: 'auto' }
 }
 
 /** Local originals stay in storage; temporary upload URLs exist only for this submission. */
@@ -137,12 +139,13 @@ export async function callMidjourneyImageApi(opts: CallApiOptions, profile: ApiP
   let taskId = opts.resumeMidjourneyTaskId
   const redact = (message: string) => profile.apiKey ? message.split(profile.apiKey).join('[REDACTED]') : message
   try {
+    const prefix = getMidjourneyApiPrefix(profile.model)
     if (!taskId) {
       if (!profile.apiKey.trim()) throw new Error('请先填写 API Key')
       const payload = buildMidjourneyRequest(opts, profile)
-      if (payload.images) payload.images = await uploadLocalReferences(payload.images)
+      if (payload.images && !isFixedMidjourneyVersion(profile.model)) payload.images = await uploadLocalReferences(payload.images)
       await opts.onMidjourneySubmitting?.()
-      const created = await requestJson(profile, 'midjourney-v82/generations', payload)
+      const created = await requestJson(profile, `${prefix}/generations`, payload)
       taskId = typeof created.task_id === 'string' ? created.task_id : undefined
       if (!taskId) throw new Error('Midjourney 未返回 task_id；请先检查本站任务记录，避免重复提交')
       await opts.onMidjourneyTaskEnqueued?.({ taskId })
@@ -151,7 +154,7 @@ export async function callMidjourneyImageApi(opts: CallApiOptions, profile: ApiP
     while (true) {
       let task: Record<string, any>
       try {
-        task = await requestJson(profile, `midjourney-v82/tasks/${encodeURIComponent(taskId)}`)
+        task = await requestJson(profile, `${prefix}/tasks/${encodeURIComponent(taskId)}`)
         failures = 0
       } catch (error) {
         const retryable = (error as { retryable?: boolean }).retryable ?? (error instanceof TypeError || (error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name)))
@@ -162,7 +165,7 @@ export async function callMidjourneyImageApi(opts: CallApiOptions, profile: ApiP
       }
       if (task.status === 'SUCCESS') {
         const result = await readImages(profile, taskId, Array.isArray(task.result?.data) ? task.result.data : [])
-        const version = resolveMidjourneyVersion(opts.params)
+        const version = resolveMidjourneyVersionForModel(opts.params, profile.model)
         const actualParams = { n: 1, quality: 'auto' as const, midjourneyVersion: version.version, midjourneyNijiVersion: version.niji_version }
         return { ...result, actualParams, actualParamsList: result.images.map(() => actualParams) }
       }

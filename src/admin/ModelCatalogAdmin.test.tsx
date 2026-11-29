@@ -90,6 +90,29 @@ describe('model catalog administration', () => {
     expect(container.textContent).toContain('目录已发布')
   })
 
+  it('previews saved labels with shared capability cards and independent details in both modes', async () => {
+    await render()
+    const model = 'seedream-v5.5'
+    await input(`线路名称 ${model}`, '官转自定义名称')
+    await click(button('保存草稿')); await click(button('预览已保存草稿'))
+    for (const mode of ['画廊', 'Agent']) {
+      await click(button(`${mode} 预览`))
+      const card = container.querySelector(`[data-catalog-preview] [data-image-line-card="${model}"]`)!
+      expect(card.textContent).toContain('官转自定义名称')
+      expect(card.textContent).toContain('6.2 💎/图')
+      expect(card.textContent).toContain('参考图 0.6 💎/张')
+      expect(card.textContent).toContain('最多10张参考图')
+      expect(card.querySelector('[role="radio"]')).toBeNull()
+      await click(card.querySelector<HTMLButtonElement>('[data-line-details]')!)
+      const detail = container.querySelector('[data-catalog-preview] [data-line-detail-page="seedream-v5.5"]')!
+      expect(detail.textContent).toContain('1.5K：5')
+      const family = detail.closest('[data-preview-family]')!
+      await click(family.querySelector<HTMLButtonElement>('[data-return-lines]')!)
+      expect(family.querySelector('[data-image-line-card="seedream-v5.5"]')).not.toBeNull()
+      expect(requests.some(request => /generations|edits/.test(request.path))).toBe(false)
+    }
+  })
+
   it('keeps local edits after conflicts and offers an explicit latest-state reload', async () => {
     await render(); await input(`分组名称 ${defaults.families[0].id}`, '保留本地修改'); conflict = true
     await click(button('保存草稿'))
@@ -145,5 +168,15 @@ describe('model catalog administration', () => {
     await click(button('丢弃修改并载入最新版本'))
     expect(requests.filter(item => item.path === 'state')).toHaveLength(2)
     expect(container.textContent).toContain('已载入服务器最新版本')
+  })
+
+  it('explains why Fast alone cannot be the only visible line for a scope', async () => {
+    await render()
+    for (const checkbox of container.querySelectorAll<HTMLInputElement>('[aria-label^="线路 "][aria-label$=" 画廊可见"]')) {
+      if (!checkbox.getAttribute('aria-label')!.includes('Midjourney-v8.2-Fast')) await click(checkbox)
+    }
+    expect(button('保存草稿').disabled).toBe(true)
+    expect(container.textContent).toContain('原有线路')
+    expect(container.textContent).toContain('旧版已安装客户端')
   })
 })

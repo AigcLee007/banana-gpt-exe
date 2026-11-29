@@ -21,7 +21,7 @@ function isTargetInApiBase(target: URL, base: URL): boolean {
   if (target.origin !== base.origin) return false
   const basePath = base.pathname.replace(/\/+$/, '') || '/'
   const underBase = basePath === '/' || target.pathname === basePath || target.pathname.startsWith(`${basePath}/`)
-  return underBase || /^\/midjourney-v82\/(?:generations|tasks\/[A-Za-z0-9_-]+)$/.test(target.pathname) || /^\/v1beta\/models\/[^/]+:[A-Za-z]+$/.test(target.pathname)
+  return underBase || /^\/(?:mouxihub-)?midjourney-v82\/(?:generations|tasks\/[A-Za-z0-9_-]+)$/.test(target.pathname) || /^\/v1beta\/models\/[^/]+:[A-Za-z]+$/.test(target.pathname)
 }
 
 function getDesktopTarget(rawUrl: string, apiBaseUrl?: string): { target: URL; base: URL } | null {

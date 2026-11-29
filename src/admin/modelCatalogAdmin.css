@@ -55,6 +55,7 @@
 .mca-preview-panel { scroll-margin-top: 180px; }
 .mca-preview-family { border: 1px solid var(--app-border, #d9dfdd); border-radius: 10px; overflow: hidden; }
 .mca-preview-family h3 { padding: 14px 16px; background: var(--app-bg, #f7f9f8); }
+.mca-preview-family .imll { height: 360px; }
 .mca-preview-line { padding: 14px 16px; border-top: 1px solid var(--app-border, #d9dfdd); }
 .mca-preview-line > div:first-child { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .mca-tag { font-size: 11px; padding: 2px 7px; border: 1px solid var(--app-border, #d9dfdd); border-radius: 5px; color: var(--app-text-muted, #65716c); }

@@ -4,8 +4,8 @@ import { getActiveApiProfile } from './apiProfiles'
 import { getBananaMaxSizeTier, getBananaQualityOptions, is4KOnlyImageModel, usesGeminiImageParams } from './bananaModels'
 import { getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize } from './geminiImageSizing'
 import { normalize4KImageSize, normalizeImageSize } from './size'
-import { getMidjourneyRatios, isMidjourneyModel } from './midjourneyModels'
-import { resolveMidjourneyVersion } from './midjourneyVersions'
+import { isMidjourneyRatio, isMidjourneyModel } from './midjourneyModels'
+import { resolveMidjourneyVersionForModel } from './midjourneyVersions'
 import { getSeedream55LineSizeSelection, getSeedream55Size, isSeedream55FamilyModel, isSeedream55VisionaryModel, normalizeSeedream55Size, SEEDREAM_55_SIZES } from './seedream55'
 
 export const DEFAULT_FAL_IMAGE_SIZE = '1360x1024'
@@ -43,11 +43,11 @@ export function normalizeParamsForSettings(
     }
   }
   if (activeProfile.provider === 'openai' && isMidjourneyModel(imageModel)) {
-    const version = resolveMidjourneyVersion(params)
+    const version = resolveMidjourneyVersionForModel(params, imageModel)
     return {
       ...DEFAULT_PARAMS,
       n: Math.min(MAX_OPENAI_OUTPUT_IMAGES, Math.max(1, Math.trunc(params.n || 1))),
-      size: getMidjourneyRatios(imageModel).includes(params.size) ? params.size : '1:1',
+      size: isMidjourneyRatio(params.size, imageModel) ? params.size : '1:1',
       midjourneyVersion: version.version,
       seedreamResolution: undefined,
       midjourneyNijiVersion: version.niji_version,

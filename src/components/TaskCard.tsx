@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import type { TaskRecord } from '../types'
 import { useStore, ensureImageCached, ensureImageThumbnailCached, subscribeImageThumbnail, updateTaskInStore, retryTask } from '../store'
+import { formatSavedApiError } from '../lib/apiErrors'
 import { formatImageRatio } from '../lib/size'
 import { getParamDisplay, ActualValueBadge } from '../lib/paramDisplay'
 import { DEFAULT_IMAGES_MODEL, DEFAULT_FAL_MODEL } from '../lib/apiProfiles'
@@ -332,6 +333,7 @@ export default function TaskCard({
   const defaultModelForProvider = task.apiProvider === 'fal' ? DEFAULT_FAL_MODEL : DEFAULT_IMAGES_MODEL
   const showModel = task.apiModel && task.apiModel !== defaultModelForProvider
   const isInterrupted = task.status === 'error' && task.error === '已停止生成。'
+  const errorMessage = task.error && formatSavedApiError(task.error)
 
   return (
     <div className="relative rounded-xl">
@@ -571,7 +573,7 @@ export default function TaskCard({
               </p>
             )}
           </div>
-          {presentationState === 'error' && task.error && <p className="mb-1 truncate text-xs text-red-500" title={task.error}>{task.error}</p>}
+          {presentationState === 'error' && errorMessage && <p className="mb-1 truncate text-xs text-red-500" title={errorMessage}>{errorMessage}</p>}
           <div className="mt-auto flex flex-col gap-1.5">
             {/* 参数与信息：横向滚动 */}
             <div 

@@ -4,6 +4,7 @@ import { getBananaModelRoute, getBananaRequestModel, isBananaT3ImagesModel, isGe
 import { getImageReferenceLimit } from './midjourneyModels'
 import { buildApiUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { desktopApiFetch } from './desktopApiFetch'
+import { hasVisionaryResultProxy, isVisionaryResultUrl, visionaryResultProxyPath } from './visionaryResult'
 import { buildSeedream55Request, buildSeedream55VisionaryRequest, isSeedream55FamilyModel, isSeedream55VisionaryModel, Seedream55VisionaryTimeoutError } from './seedream55'
 import { getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize } from './geminiImageSizing'
 import { isVectorOrAnimatedFormat } from './imageModels'
@@ -272,7 +273,7 @@ async function callGeminiNativeGenerateContent(opts: CallApiOptions, profile: Ap
 async function normalizeBananaT3InputImages(inputImages: string[], signal: AbortSignal): Promise<string[]> {
   return Promise.all(inputImages.map((image) => {
     if (!isHttpUrl(image)) return Promise.resolve(image)
-    return fetchImageUrlAsDataUrl(`/download-proxy?url=${encodeURIComponent(image)}`, 'image/png', signal)
+    return fetchImageUrlAsDataUrl(visionaryResultProxyPath(image) ?? `/download-proxy?url=${encodeURIComponent(image)}`, 'image/png', signal)
   }))
 }
 
@@ -399,13 +400,22 @@ async function callBananaImages(opts: CallApiOptions, profile: ApiProfile): Prom
     }, profile.baseUrl)
 
     if (!response.ok) {
-      if (visionary && [408, 504, 524].includes(response.status)) throw new Error('稳定线路等待结果超时，请先在 New API 查询原任务，避免重复生成和扣费')
+      if (visionary && [408, 504, 524].includes(response.status)) throw new Error(`稳定线路等待结果超时，请先在 New API 查询原任务，避免重复生成和扣费（HTTP ${response.status}）`)
       throw new Error(await getApiErrorMessage(response))
     }
 
     const result = await parseImagesApiResponse(await response.json() as ImageApiResponse, MIME_MAP[opts.params.output_format], controller.signal, visionary)
-    const images = result.images
-    const rawImageUrls = result.rawImageUrls
+    const images = visionary && hasVisionaryResultProxy() ? await Promise.all(result.images.map(async image => {
+      const path = visionaryResultProxyPath(image)
+      if (!path) return image
+      try {
+        return await fetchImageUrlAsDataUrl(path, 'image/png', AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]))
+      } catch {
+        // Keep the result available for a later download attempt without creating another task.
+        return path
+      }
+    })) : result.images
+    const rawImageUrls = visionary ? result.rawImageUrls?.filter(url => !isVisionaryResultUrl(url)) : result.rawImageUrls
     const actualParams = mergeActualParams(result.actualParams, {
       geminiAspectRatio: requestSpec.aspectRatio,
       geminiImageSize: requestSpec.imageSize,
@@ -1050,7 +1060,7 @@ async function callSeedream55ImagesSingle(opts: CallApiOptions, profile: ApiProf
       signal: controller.signal,
     }, profile.baseUrl)
     if (!response.ok) {
-      if (visionary && [408, 504, 524].includes(response.status)) throw new Seedream55VisionaryTimeoutError()
+      if (visionary && [408, 504, 524].includes(response.status)) throw new Seedream55VisionaryTimeoutError(response.status)
       throw new Error(await getApiErrorMessage(response))
     }
     return await parseImagesApiResponse(await response.json() as ImageApiResponse, 'image/png', controller.signal, visionary)

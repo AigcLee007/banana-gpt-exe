@@ -332,7 +332,7 @@ describe('callImageApi', () => {
     const remoteReferenceUrl = 'https://visionary.beer/api/generations/result.png?token=expired'
     const imageBlob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (String(url) === `/download-proxy?url=${encodeURIComponent(remoteReferenceUrl)}`) {
+      if (String(url) === '/image-result/1/api/generations/result.png?token=expired') {
         return new Response(imageBlob, {
           status: 200,
           headers: { 'Content-Type': 'image/png' },
@@ -359,7 +359,7 @@ describe('callImageApi', () => {
       inputImageDataUrls: [remoteReferenceUrl],
     })
 
-    expect(fetchMock).toHaveBeenCalledWith(`/download-proxy?url=${encodeURIComponent(remoteReferenceUrl)}`, expect.objectContaining({
+    expect(fetchMock).toHaveBeenCalledWith('/image-result/1/api/generations/result.png?token=expired', expect.objectContaining({
       cache: 'no-store',
     }))
     const upstreamCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/v1/images/generations'))
@@ -495,13 +495,14 @@ describe('callImageApi', () => {
     expect(result.rawImageUrls).toEqual([imageUrl])
   })
 
-  it('keeps Visionary image URLs for later proxied download', async () => {
+  it('caches Visionary result bytes through the first-party route without returning the upstream URL', async () => {
     const imageUrl = 'https://visionary.beer/api/generations/result.png'
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url.includes('/v1/images/generations')) {
         return Response.json({ model: 'nano-banana-pro', data: [{ url: imageUrl }] })
       }
+      if (url === '/image-result/1/api/generations/result.png') return new Response(new Blob(['result'], { type: 'image/png' }))
       throw new Error(`unexpected fetch: ${url}`)
     })
 
@@ -518,9 +519,42 @@ describe('callImageApi', () => {
     })
 
     expect(String(fetchMock.mock.calls[0][0])).toContain('/v1/images/generations')
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(result.images).toEqual([imageUrl])
-    expect(result.rawImageUrls).toEqual([imageUrl])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result.images).toEqual(['data:image/png;base64,cmVzdWx0'])
+    expect(result.rawImageUrls).toBeUndefined()
+  })
+
+  it('keeps Visionary previews usable on a static host without the image proxy', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DOCKER_DEPLOYMENT', 'false')
+    const url = 'https://media.visionary.beer/media/result.webp?signature=one'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      if (String(input).includes('/v1/images/generations')) return Response.json({ data: [{ url }] })
+      return new Response('Not found', { status: 404 })
+    })
+
+    const result = await callImageApi({
+      settings: createGeminiSettings('nano-banana-pro'),
+      prompt: 'prompt',
+      params: DEFAULT_PARAMS,
+      inputImageDataUrls: [],
+    })
+
+    expect(result.images).toEqual([url])
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('explains a 413 from Nano Banana official quality without submitting again', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 413 }))
+    const reference = 'data:image/png;base64,' + 'A'.repeat(3 * 1024 * 1024)
+    await expect(callImageApi({
+      settings: createGeminiSettings('nano-banana-pro-better'),
+      prompt: 'prompt',
+      params: { ...DEFAULT_PARAMS, geminiAspectRatio: '1:1', geminiImageSize: '2K' },
+      inputImageDataUrls: [reference],
+    })).rejects.toThrow('参考图过大或上传内容总量超限。若输入区已清空，请先恢复参考图，再点击「压缩」或减少张数后重试（HTTP 413）')
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(String(fetchMock.mock.calls[0][1]?.body).includes(reference)).toBe(true)
   })
 
   it('normalizes Nano_Banana_Pro to gemini-3-pro-image-preview before calling Gemini endpoint', async () => {
@@ -2000,6 +2034,7 @@ describe('bananaModels', () => {
       'seedream-v5.5',
       'seedream-5.5',
       'Midjourney-全系列',
+      'Midjourney-v8.2-Fast',
     ])
     expect(visibleModels).toContain('nano-banana-pro-official-t3')
     expect(visibleModels).not.toContain('gpt-5.5')

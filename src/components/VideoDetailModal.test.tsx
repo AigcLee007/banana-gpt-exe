@@ -13,6 +13,18 @@ beforeEach(() => {
 })
 
 describe('video task detail pricing', () => {
+  it('retains offline Wan model metadata for saved task details', () => {
+    draft.state.tasks = [{
+      id: 'task-price', model: 'wan3.0-video-720p', adapter: 'wan', mode: 't2v', prompt: 'past video',
+      params: normalizeVideoParams({}, 'wan3.0-video-720p', 't2v'),
+      inputs: { refImageIds: [], refVideoIds: [], refAudioIds: [] },
+      status: 'done', error: null, createdAt: 1, finishedAt: 2, elapsed: 1,
+    }]
+    const html = renderToStaticMarkup(<VideoDetailModal />)
+    expect(html).toContain('Wan 3.0 Video')
+    expect(html).toContain('past video')
+    expect(html).toContain('视频预览不可用')
+  })
   it.each([
     ['running', true, '处理中'], ['running', undefined, '生成中'],
     ['canceled', undefined, '已停止跟踪'], ['done', undefined, '视频预览不可用'],

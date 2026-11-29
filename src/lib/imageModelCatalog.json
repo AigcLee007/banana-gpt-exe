@@ -284,6 +284,15 @@
             "gallery": true,
             "agent": true
           }
+        },
+        {
+          "model": "Midjourney-v8.2-Fast",
+          "label": "官转特价线路",
+          "shortLabel": "官转特价",
+          "visibleIn": {
+            "gallery": true,
+            "agent": true
+          }
         }
       ]
     }

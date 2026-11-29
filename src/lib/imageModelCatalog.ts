@@ -18,7 +18,7 @@ export async function loadImageModelCatalog(
 ) {
   try {
     const base = location.protocol === 'app:' ? 'https://m.aittco.com' : location.href
-    const response = await request(new URL('/image-model-catalog.json', base), {
+    const response = await request(new URL('/image-model-catalog.json?catalogVersion=2', base), {
       credentials: 'omit', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(1500),
     })
     const catalog = response.ok ? parseImageModelCatalog(await response.json()) : null

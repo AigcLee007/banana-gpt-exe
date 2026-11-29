@@ -16,14 +16,14 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers() }
 
 describe('Midjourney registration and parameters', () => {
   it('registers a single series while migrating durable line memory', () => {
-    expect(BANANA_GALLERY_MODELS.filter(item => item.providerRoute === 'midjourney').map(item => item.model)).toEqual([MIDJOURNEY_MODEL])
+    expect(BANANA_GALLERY_MODELS.filter(item => item.providerRoute === 'midjourney').map(item => item.model)).toEqual([MIDJOURNEY_MODEL, 'Midjourney-v8.2-Fast'])
     for (const model of [MIDJOURNEY_MODEL, MIDJOURNEY_LOW, MIDJOURNEY_HIGH]) {
       expect(getBananaModelRoute(model)).toBe('midjourney')
       expect(getBananaModelCreditLabel(model)).toBe('3 💎/图，12 💎/组')
     }
     const family = getImageModelFamily(MIDJOURNEY_LOW)!
     expect(family.label).toBe('Midjourney 全系列')
-    expect(family.lines).toHaveLength(1)
+    expect(family.lines).toHaveLength(2)
     const memory = parseImageModelLineMemory(JSON.stringify(rememberImageModelLine({}, MIDJOURNEY_HIGH)))
     expect(getPreferredImageModel(family, memory)).toBe(MIDJOURNEY_MODEL)
   })

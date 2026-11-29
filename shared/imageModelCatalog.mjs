@@ -5,6 +5,9 @@ const keys = (value, names) => record(value) && Object.keys(value).length === na
 const label = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 60 && !/\p{Cc}/u.test(value)
 const visibility = value => keys(value, ['gallery', 'agent']) && typeof value.gallery === 'boolean' && typeof value.agent === 'boolean'
 const identities = new Map(defaults.families.map(family => [family.id, new Set(family.lines.map(line => line.model))]))
+const fastFamilyId = 'midjourney-v82'
+const fastModel = 'Midjourney-v8.2-Fast'
+const fastDefault = defaults.families.find(family => family.id === fastFamilyId).lines.find(line => line.model === fastModel)
 
 // Presentation only: identities, protocols, prices and capabilities cannot be changed here.
 export function parseImageModelCatalog(value) {
@@ -17,7 +20,8 @@ export function parseImageModelCatalog(value) {
       || !label(family.label) || !visibility(family.visibleIn) || !Array.isArray(family.lines)) return null
     seen.add(family.id)
     const allowed = identities.get(family.id)
-    if (family.lines.length !== allowed.size) return null
+    const legacy = family.id === fastFamilyId && family.lines.length === allowed.size - 1
+    if (family.lines.length !== allowed.size && !legacy) return null
     const models = new Set()
     const lines = []
     for (const line of family.lines) {
@@ -26,8 +30,15 @@ export function parseImageModelCatalog(value) {
       models.add(line.model)
       lines.push({ model: line.model, label: line.label.trim(), shortLabel: line.shortLabel.trim(), visibleIn: { ...line.visibleIn } })
     }
+    // Only the prior complete catalog may be upgraded. Never make a newly added line visible on an existing installation.
+    if (legacy) {
+      if (models.has(fastModel) || [...allowed].some(model => model !== fastModel && !models.has(model))) return null
+      lines.push({ ...fastDefault, visibleIn: { gallery: false, agent: false } })
+    }
     families.push({ id: family.id, label: family.label.trim(), visibleIn: { ...family.visibleIn }, lines })
   }
-  if (!['gallery', 'agent'].every(scope => families.some(family => family.visibleIn[scope] && family.lines.some(line => line.visibleIn[scope])))) return null
+  // The legacy public projection must remain usable by installed clients that do not know Fast.
+  if (!['gallery', 'agent'].every(scope => families.some(family => family.visibleIn[scope]
+    && family.lines.some(line => line.model !== fastModel && line.visibleIn[scope])))) return null
   return { schemaVersion: 1, families }
 }

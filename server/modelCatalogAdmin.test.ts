@@ -7,11 +7,17 @@ import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createModelCatalogAdmin } from './modelCatalogAdmin.mjs';
+import defaults from '../src/lib/imageModelCatalog.json';
+import { parseImageModelCatalog } from '../shared/imageModelCatalog.mjs';
 
 const run = promisify(execFile);
 const origin = 'http://localhost:5190';
 const password = 'a sufficiently long password';
 const cleanups: Array<() => Promise<unknown>> = [];
+const fastModel = 'Midjourney-v8.2-Fast';
+const legacyCatalog = (catalog = defaults) => ({ ...structuredClone(catalog), families: catalog.families.map(family => ({
+  ...structuredClone(family), lines: structuredClone(family.lines.filter(line => line.model !== fastModel)),
+})) });
 afterEach(async () => { vi.useRealTimers(); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
 async function fixture(dataDir?: string, secureCookies?: boolean, trustProxy = false) {
@@ -75,6 +81,14 @@ describe('model catalog admin HTTP service', () => {
     expect(head.headers.get('access-control-allow-origin')).toBe('*');
     expect(publicResult.data.families).toHaveLength(7);
     expect(publicResult.data.families.flatMap((family: any) => family.lines)).toHaveLength(24);
+    expect(publicResult.data).toEqual(legacyCatalog());
+    const full = (await f.request('/image-model-catalog.json?catalogVersion=2')).data;
+    expect(full).toEqual(defaults);
+    expect(full.families.flatMap((family: any) => family.lines)).toHaveLength(25);
+    expect((await f.request('/image-model-catalog.json?catalogVersion=1')).data).toEqual(publicResult.data);
+    const fullHead = await fetch(f.base + '/image-model-catalog.json?catalogVersion=2', { method: 'HEAD' });
+    expect(fullHead.status).toBe(200);
+    expect(await fullHead.text()).toBe('');
     expect((await f.request('/model-admin-api/session')).data).toEqual({ authenticated: false, configured: false });
     expect((await f.request('/model-admin-api/state')).status).toBe(401);
     expect((await f.request('/unrelated')).status).toBe(404);
@@ -113,12 +127,13 @@ describe('model catalog admin HTTP service', () => {
       f.request('/model-admin-api/draft', 'PUT', { catalog, draftVersion: initial.draftVersion }),
     ]);
     expect(saves.map(item => item.status).sort()).toEqual([200, 409]);
-    expect((await f.request('/image-model-catalog.json')).data).toEqual(initial.published);
+    expect((await f.request('/image-model-catalog.json?catalogVersion=2')).data).toEqual(initial.published);
     expect((await f.request('/model-admin-api/publish', 'POST', { draftVersion: initial.draftVersion })).status).toBe(409);
     const saved = saves.find(item => item.status === 200)!.data;
     const published = await f.request('/model-admin-api/publish', 'POST', { draftVersion: saved.draftVersion });
     expect(published.data.publishedRevision).toBe(1);
-    expect((await f.request('/image-model-catalog.json')).data).toEqual(catalog);
+    expect((await f.request('/image-model-catalog.json?catalogVersion=2')).data).toEqual(catalog);
+    expect((await f.request('/image-model-catalog.json')).data).toEqual(legacyCatalog(catalog));
     expect((await f.request('/model-admin-api/rollback', 'POST', { revision: 0, expectedPublishedRevision: 0 })).status).toBe(409);
     const rollback = await f.request('/model-admin-api/rollback', 'POST', { revision: 0, expectedPublishedRevision: 1 });
     expect(rollback.data.publishedRevision).toBe(2);
@@ -127,13 +142,98 @@ describe('model catalog admin HTTP service', () => {
     expect(rollback.data.draftVersion).toBe(saved.draftVersion + 1);
     await f.close();
     const restarted = await fixture(f.dir);
-    expect((await restarted.request('/image-model-catalog.json')).data).toEqual(initial.published);
+    expect((await restarted.request('/image-model-catalog.json?catalogVersion=2')).data).toEqual(initial.published);
     const login = await restarted.request('/model-admin-api/login', 'POST', { password });
     expect(login.status).toBe(200);
     const recovered = (await restarted.request('/model-admin-api/state', 'GET', undefined, {
       Cookie: login.response.headers.get('set-cookie')!.split(';')[0],
     })).data;
     expect(recovered).toEqual(rollback.data);
+  });
+
+  it('persists migration of legacy drafts, publications and every historical revision without changing administrator data', async () => {
+    const f = await fixture();
+    await f.setup();
+    await f.close();
+    const file = join(f.dir, 'admin.json');
+    const original = JSON.parse(await readFile(file, 'utf8'));
+    const revisionZero = legacyCatalog();
+    revisionZero.families.reverse();
+    revisionZero.families[0].label = '历史 MJ 名称';
+    const published = legacyCatalog();
+    published.families[0].label = '已发布自定义名称';
+    published.families[0].lines.reverse();
+    const t3 = published.families[0].lines.find(line => line.model === 'nano-banana-pro-official-t3')!;
+    t3.label = '保留的 T3 名称'; t3.shortLabel = '旧简称'; t3.visibleIn = { gallery: false, agent: false };
+    const draft = structuredClone(published);
+    draft.families[0].label = '未发布草稿名称';
+    const legacy = { ...original, draft, draftVersion: 7, published, publishedRevision: 1, history: [
+      { revision: 1, at: '2026-11-28T01:00:00Z', catalog: published },
+      { revision: 0, at: '2026-11-27T01:00:00Z', catalog: revisionZero },
+    ] };
+    await writeFile(file, JSON.stringify(legacy));
+    const migrated = await fixture(f.dir);
+    const normalized = JSON.parse(await readFile(file, 'utf8'));
+    expect(normalized).toEqual({ ...legacy, draft: parseImageModelCatalog(draft), published: parseImageModelCatalog(published),
+      history: legacy.history.map(entry => ({ ...entry, catalog: parseImageModelCatalog(entry.catalog) })),
+    });
+    expect(normalized.credentials).toEqual(original.credentials);
+    for (const catalog of [normalized.draft, normalized.published, ...normalized.history.map((entry: any) => entry.catalog)]) {
+      expect(catalog.families.flatMap((family: any) => family.lines)).toHaveLength(25);
+      expect(catalog.families.find((family: any) => family.id === 'midjourney-v82').lines.at(-1)).toMatchObject({
+        model: fastModel, visibleIn: { gallery: false, agent: false },
+      });
+    }
+    expect((await migrated.request('/image-model-catalog.json')).data).toEqual(published);
+    expect((await migrated.request('/image-model-catalog.json?catalogVersion=2')).data).toEqual(normalized.published);
+    const login = await migrated.request('/model-admin-api/login', 'POST', { password });
+    expect(login.status).toBe(200);
+    const headers = { Cookie: login.response.headers.get('set-cookie')!.split(';')[0], 'X-Model-Catalog-CSRF': login.data.csrfToken };
+    const state = (await migrated.request('/model-admin-api/state', 'GET', undefined, headers)).data;
+    expect(state.draft).toEqual(normalized.draft);
+    expect(state.draftVersion).toBe(7);
+    expect(state.publishedRevision).toBe(1);
+    const rollback = await migrated.request('/model-admin-api/rollback', 'POST', { revision: 0, expectedPublishedRevision: 1 }, headers);
+    expect(rollback.status).toBe(200);
+    expect(rollback.data.published).toEqual(normalized.history[1].catalog);
+    expect(rollback.data.history.map((entry: any) => entry.revision)).toEqual([2, 1, 0]);
+    await migrated.close();
+    const saved = await readFile(file, 'utf8');
+    const restarted = await fixture(f.dir);
+    expect((await restarted.request('/image-model-catalog.json?catalogVersion=2')).data).toEqual(normalized.history[1].catalog);
+    expect(await readFile(file, 'utf8')).toBe(saved);
+    expect((await restarted.request('/model-admin-api/login', 'POST', { password })).status).toBe(200);
+  });
+
+  it.each(['draft', 'published', 'history'] as const)('refuses invalid saved %s identities without overwriting the file', async target => {
+    const f = await fixture();
+    await f.setup();
+    await f.close();
+    const file = join(f.dir, 'admin.json');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    const catalog = target === 'history' ? saved.history[0].catalog : saved[target];
+    catalog.families[0].lines[0].model = 'unknown-full-schema-model';
+    const invalid = JSON.stringify(saved);
+    await writeFile(file, invalid);
+    await expect(createModelCatalogAdmin({ dataDir: f.dir, origin })).rejects.toThrow('refusing to replace saved state');
+    expect(await readFile(file, 'utf8')).toBe(invalid);
+  });
+
+  it('publishes Fast visibility in the full catalog and excludes only Fast for older clients', async () => {
+    const f = await fixture();
+    await f.setup();
+    const catalog = structuredClone(defaults);
+    const family = catalog.families.find(family => family.id === 'midjourney-v82')!;
+    family.lines.reverse();
+    const fast = family.lines.find(line => line.model === fastModel)!;
+    fast.label = '自定义 Fast 名称'; fast.visibleIn = { gallery: false, agent: true };
+    family.lines.find(line => line.model === 'Midjourney-全系列')!.label = '保留的原线路名称';
+    const saved = await f.request('/model-admin-api/draft', 'PUT', { catalog, draftVersion: 0 });
+    expect(saved.status).toBe(200);
+    expect((await f.request('/model-admin-api/publish', 'POST', { draftVersion: saved.data.draftVersion })).status).toBe(200);
+    expect((await f.request('/image-model-catalog.json?catalogVersion=2')).data).toEqual(catalog);
+    expect((await f.request('/image-model-catalog.json')).data).toEqual(legacyCatalog(catalog));
+    expect((await f.request('/model-admin-api/state')).data.published).toEqual(catalog);
   });
 
   it('rejects invalid input and oversized bodies without corrupting the saved catalog', async () => {

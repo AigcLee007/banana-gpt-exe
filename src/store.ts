@@ -23,6 +23,7 @@ import type {
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_PARAMS } from './types'
 import { ensureGalleryImageAssets } from './lib/videoAssetBridge'
 import { DEFAULT_SETTINGS, getActiveApiProfile, getCustomProviderDefinition, mergeImportedSettings, normalizeSettings, redactManagedKeys, restoreSavedImageSelections, validateApiProfile } from './lib/apiProfiles'
+import { formatSavedApiError } from './lib/apiErrors'
 import { dismissAllTooltips } from './lib/tooltipDismiss'
 import { remapImageMentionsForOrder, replaceImageMentionsForApi } from './lib/promptImageMentions'
 import {
@@ -63,7 +64,7 @@ import { isVectorOrAnimatedFormat } from './lib/imageModels'
 import { AGENT_FIXED_MODEL, getBananaModelRoute, isGeminiNativeModel, normalizeBananaModelId, usesGeminiImageParams } from './lib/bananaModels'
 import { isMidjourneyModel, getImageReferenceLimit } from './lib/midjourneyModels'
 import { isSeedream55FamilyModel, isSeedream55VisionaryModel, Seedream55VisionaryTimeoutError } from './lib/seedream55'
-import { getMidjourneyTaskParams, migrateMidjourneyModel, resolveMidjourneyVersion, MIDJOURNEY_MODEL } from './lib/midjourneyVersions'
+import { getMidjourneyTaskParams, migrateMidjourneyModel, resolveMidjourneyVersionForModel, MIDJOURNEY_MODEL } from './lib/midjourneyVersions'
 import { MidjourneyTaskError } from './lib/midjourneyImageApi'
 import { createTransparentOutputMeta, getTransparentRequestParams, removeKeyedBackgroundFromDataUrl } from './lib/transparentImage'
 import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
@@ -425,6 +426,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
   return {
     id: round.id,
     ...(round.midjourneyParams && typeof round.midjourneyParams === 'object' ? { midjourneyParams: { ...round.midjourneyParams } } : {}),
+    ...(typeof round.midjourneyModel === 'string' && isMidjourneyModel(round.midjourneyModel) ? { midjourneyModel: round.midjourneyModel } : {}),
     index: typeof round.index === 'number' ? round.index : fallbackIndex + 1,
     parentRoundId: typeof round.parentRoundId === 'string' ? round.parentRoundId : null,
     userMessageId: round.userMessageId,
@@ -1907,7 +1909,7 @@ function scheduleMidjourneyRecovery(taskId: string, delayMs = 5000) {
 async function persistMidjourneyState(taskId: string, state: NonNullable<TaskRecord['midjourney']>) {
   const task = useStore.getState().tasks.find(item => item.id === taskId)
   if (!task) throw new Error('任务记录不存在，无法保存任务编号')
-  const version = resolveMidjourneyVersion(getMidjourneyTaskParams(task))
+  const version = resolveMidjourneyVersionForModel(getMidjourneyTaskParams(task), task.apiModel ?? MIDJOURNEY_MODEL)
   const updated = { ...task, midjourney: { ...task.midjourney, version: version.version, nijiVersion: version.niji_version, ...state } }
   await putTask(updated)
   useStore.getState().setTasks(useStore.getState().tasks.map(item => item.id === taskId ? updated : item))
@@ -3224,7 +3226,7 @@ export async function submitAgentMessage() {
   }
   const round: AgentRound = {
     id: roundId,
-    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams } } : {}),
+    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
     index: shouldAppendToEditingRound && editingRound ? editingRound.index : parentPath.length + 1,
     parentRoundId,
     ...(editingRoundHasErrorAssistantMessage && editingRoundAssistantMessage ? { assistantMessageId: editingRoundAssistantMessage.id } : {}),
@@ -3325,7 +3327,7 @@ export async function regenerateAgentAssistantMessage(conversationId: string, ro
   const inputImageIds = uniqueIds(sourceRound.inputImageIds)
   const sourceImageTask = state.tasks.find(task => sourceRound.outputTaskIds.includes(task.id) && (task.apiProvider ?? 'openai') === 'openai' && (isMidjourneyModel(task.apiModel ?? '') || isSeedream55FamilyModel(task.apiModel ?? '')))
   const savedImageParams = sourceRound.midjourneyParams ?? (sourceImageTask ? getMidjourneyTaskParams(sourceImageTask) : undefined)
-  const savedImageModel = sourceRound.midjourneyParams ? MIDJOURNEY_MODEL : sourceImageTask?.apiModel ?? MIDJOURNEY_MODEL
+  const savedImageModel = sourceRound.midjourneyModel ?? sourceImageTask?.apiModel ?? MIDJOURNEY_MODEL
   const requestSettings = createSettingsForApiProfile(savedImageParams ? { ...normalizedSettings, agentImageModel: savedImageModel } : normalizedSettings, activeProfile)
   const imageParamSettings = createAgentImageSettings(requestSettings)
   const normalizedParams = {
@@ -3344,7 +3346,7 @@ export async function regenerateAgentAssistantMessage(conversationId: string, ro
         round.id === sourceRound.id
           ? {
               ...round,
-              ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams } } : {}),
+              ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
               outputTaskIds: [],
               responseId: undefined,
               responseOutput: undefined,
@@ -3369,7 +3371,7 @@ export async function regenerateAgentAssistantMessage(conversationId: string, ro
   const newUserMessageId = genId()
   const newRound: AgentRound = {
     id: newRoundId,
-    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams } } : {}),
+    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
     index: sourceRound.index,
     parentRoundId: sourceRound.parentRoundId ?? null,
     userMessageId: newUserMessageId,
@@ -4198,7 +4200,7 @@ async function executeAgentRound(
       return
     }
 
-    let message = err instanceof Error ? err.message : String(err)
+    let message = formatSavedApiError(err instanceof Error ? err.message : String(err))
     const usesApiProxy = activeProfile.apiProxy ?? requestSettings.apiProxy
     const networkErrorHint = getApiRequestNetworkErrorHint(err, startedAt, usesApiProxy, activeProfile)
     if (networkErrorHint && !message.includes(IMAGE_FETCH_CORS_HINT)) {
@@ -4509,7 +4511,7 @@ async function executeTask(taskId: string) {
       })
       scheduleCustomRecovery(taskId)
     } else {
-      let errorMessage = err instanceof Error ? err.message : String(err)
+      let errorMessage = formatSavedApiError(err instanceof Error ? err.message : String(err))
       const settings = useStore.getState().settings
       const profile = getTaskApiProfile(settings, latestTask)
       const usesApiProxy = profile?.apiProxy ?? settings.apiProxy
@@ -5291,14 +5293,14 @@ export async function addImageFromFile(file: File): Promise<void> {
   useStore.getState().addInputImage(image)
 }
 
-export async function createInputImageFromFile(file: File): Promise<InputImage | null> {
-  return withDesktopWork(() => createInputImageFromFileInternal(file))
+export async function createInputImageFromFile(file: File, options?: { archive?: boolean }): Promise<InputImage | null> {
+  return withDesktopWork(() => createInputImageFromFileInternal(file, options))
 }
 
-async function createInputImageFromFileInternal(file: File): Promise<InputImage | null> {
+async function createInputImageFromFileInternal(file: File, options?: { archive?: boolean }): Promise<InputImage | null> {
   if (!file.type.startsWith('image/')) return null
   const dataUrl = await fileToDataUrl(file)
-  const id = await storeImage(dataUrl, 'upload')
+  const id = await storeImage(dataUrl, 'upload', options)
   cacheImage(id, dataUrl)
   return { id, dataUrl }
 }
