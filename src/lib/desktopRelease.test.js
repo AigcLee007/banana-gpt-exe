@@ -125,10 +125,22 @@ describe('native release publication', () => {
   })
   it('builds DMG-only Mac artifacts without requiring Apple signing secrets', () => {
     const workflow = yaml.load(readFileSync(join(process.cwd(), '.github', 'workflows', 'desktop-build.yml'), 'utf8'))
-    expect(workflow.jobs['build-macos'].steps.find(step => step.run?.includes('electron-builder'))?.run).toContain('--mac dmg')
+    const mac = workflow.jobs['build-macos']
+    expect(mac.steps.find(step => step.run?.includes('electron-builder'))?.run).toContain('--mac dmg')
+    const smokeTest = mac.steps.findIndex(step => step.run?.includes('smoke-test-mac-dmg.sh'))
+    const upload = mac.steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'))
+    expect(smokeTest).toBeGreaterThanOrEqual(0)
+    expect(smokeTest).toBeLessThan(upload)
     expect(workflow.jobs['build-macos'].env.CSC_IDENTITY_AUTO_DISCOVERY).toBe('false')
     expect(workflow.jobs['build-macos'].env?.APPLE_ID).toBeUndefined()
     expect(workflow.jobs['build-macos'].steps.some(step => step.run?.includes('verify-mac-release'))).toBe(false)
+  })
+  it.each(['', 'developer-id.p12'])('sets Mac signature options for CSC_LINK=%s', (link) => {
+    const config = JSON.parse(execFileSync(process.execPath, [
+      '-p', "JSON.stringify(require('./build/desktop-updates.cjs').mac)",
+    ], { encoding: 'utf8', env: { ...process.env, CSC_LINK: link } }))
+    expect(config.identity).toBe(link ? undefined : '-')
+    expect(config.hardenedRuntime).toBe(link ? undefined : false)
   })
   it('enables native update feeds on Windows only', () => {
     expect(getUpdateFeed('win32', 'x64')).toBe('https://m.aittco.com/downloads/updates/win-x64/')

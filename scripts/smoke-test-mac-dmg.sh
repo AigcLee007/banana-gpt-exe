@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 || ! -f "$1" ]]; then
+  echo 'Expected exactly one built DMG' >&2
+  exit 1
+fi
+
+work_dir=$(mktemp -d)
+mount_dir="$work_dir/mount"
+mounted=false
+app_pid=
+cleanup() {
+  if [[ -n "$app_pid" ]]; then
+    kill "$app_pid" 2>/dev/null || true
+    wait "$app_pid" 2>/dev/null || true
+  fi
+  if [[ "$mounted" == true ]]; then
+    hdiutil detach "$mount_dir" || return
+  fi
+  rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+mkdir "$mount_dir"
+hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$1"
+mounted=true
+
+apps=("$mount_dir"/*.app)
+if [[ ${#apps[@]} -ne 1 || ! -d "${apps[0]}" ]]; then
+  echo 'Expected exactly one application in the DMG' >&2
+  exit 1
+fi
+app="$work_dir/${apps[0]##*/}"
+ditto "${apps[0]}" "$app"
+hdiutil detach "$mount_dir"
+mounted=false
+
+codesign --verify --deep --strict --verbose=2 "$app"
+executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+lipo -verify_arch "$(uname -m)" "$app/Contents/MacOS/$executable"
+"$app/Contents/MacOS/$executable" --user-data-dir="$work_dir/profile" >"$work_dir/launch.log" 2>&1 &
+app_pid=$!
+
+sleep 8
+if ! kill -0 "$app_pid" 2>/dev/null; then
+  cat "$work_dir/launch.log" >&2
+  echo 'The packaged macOS app exited during startup' >&2
+  exit 1
+fi
+echo 'The installed app stayed running through startup'

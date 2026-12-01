@@ -1,7 +1,7 @@
 {
   "name": "gpt-image-playground",
   "private": true,
-  "version": "0.4.6-banana.26",
+  "version": "0.4.6-banana.27",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -41,7 +41,7 @@
   },
   "build": {
     "appId": "com.aigclee007.bananagpt",
-    "productName": "艾特智绘",
+    "productName": "�����ǻ�",
     "directories": {
       "output": "release"
     },

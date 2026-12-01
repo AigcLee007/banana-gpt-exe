@@ -27,5 +27,7 @@ module.exports = {
   mac: {
     ...build.mac,
     target: ['dmg'],
+    // Manual DMGs use ad-hoc signatures, which have no Developer ID Team ID.
+    ...(process.env.CSC_LINK ? {} : { identity: '-', hardenedRuntime: false }),
   },
 }
