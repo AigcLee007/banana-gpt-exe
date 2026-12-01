@@ -38,12 +38,17 @@ mounted=false
 codesign --verify --deep --strict --verbose=2 "$app"
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 lipo "$app/Contents/MacOS/$executable" -verify_arch "$(uname -m)"
-"$app/Contents/MacOS/$executable" --user-data-dir="$work_dir/profile" >"$work_dir/launch.log" 2>&1 &
+touch "$work_dir/launch.log"
+"$app/Contents/MacOS/$executable" --enable-logging=stderr --user-data-dir="$work_dir/profile" >"$work_dir/launch.log" 2>&1 &
 app_pid=$!
 
 sleep 8
 if ! kill -0 "$app_pid" 2>/dev/null; then
   cat "$work_dir/launch.log" >&2
+  reports="$HOME/Library/Logs/DiagnosticReports"
+  if [[ -d "$reports" ]]; then
+    find "$reports" -maxdepth 1 -name '*.ips' -newer "$work_dir" -exec head -c 16000 {} \; >&2
+  fi
   echo 'The packaged macOS app exited during startup' >&2
   exit 1
 fi
