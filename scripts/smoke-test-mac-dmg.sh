@@ -37,7 +37,7 @@ mounted=false
 
 codesign --verify --deep --strict --verbose=2 "$app"
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
-lipo -verify_arch "$(uname -m)" "$app/Contents/MacOS/$executable"
+lipo "$app/Contents/MacOS/$executable" -verify_arch "$(uname -m)"
 "$app/Contents/MacOS/$executable" --user-data-dir="$work_dir/profile" >"$work_dir/launch.log" 2>&1 &
 app_pid=$!
 
