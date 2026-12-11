@@ -86,7 +86,7 @@ describe('scoped local workspace data', () => {
   })
   it.each(['svg', 'gif'])('round trips original %s data and image 2.6 parameters', async (format) => {
     const data = emptyWorkspaceSnapshot()
-    const params = { ...DEFAULT_PARAMS, output_format: format, complexity: 'high', frame_count: 12, frame_duration_ms: 400, svgModel: 'gpt-6.1-sol' }
+    const params = { ...DEFAULT_PARAMS, output_format: format, complexity: 'high', frame_count: 12, frame_duration_ms: 400, svgModel: 'gpt-6.1-sol', nanoBanana3ThinkingLevel: 'HIGH' as const, nanoBanana3GoogleSearch: true, nanoBanana3TransparentBackground: true, nanoBanana3LayerDecomposition: true }
     data.tasks = [{ ...task('format-task', 'output'), params, actualParams: params, actualParamsByImage: { output: params } } as TaskRecord]
     const dataUrl = format === 'svg' ? 'data:image/svg+xml;base64,PHN2Zy8+' : 'data:image/gif;base64,R0lGODlh'
     data.images = [{ ...image('output'), dataUrl }]

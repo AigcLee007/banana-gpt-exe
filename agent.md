@@ -1,70 +1,17 @@
-# Agent Notes
+# 项目协作说明
 
-## Server Deployment: m.aittco.com
+## 每次更新后的交付说明
 
-This project is deployed on the server by pulling the repository and rebuilding a local Docker image.
+完成项目更新后，即使用户只要求修改代码、合并或推送，也要在最终回复中主动交代以下两项。按 [版本更新说明](版本更新说明.md) 核对流程，以本次实际提交和验证结果为准。
 
-Important: the Dockerfile is not in the repository root. Use `deploy/Dockerfile`.
+- **服务器更新**。说明本次是否需要部署，以及具体要更新哪些服务。需要部署时，提供可在服务器终端直接复制执行的命令，注明对应提交、检查方法和回滚步骤。
+- **客户端升级发布**。说明本次是否需要新安装包。需要发版时，写明当前版本、拟发布版本、版本提交和 GitHub Actions 的具体操作。说明 Windows 用户如何检查更新，以及 Mac 用户如何下载新版。
 
-### Server Facts
+分别说明代码推送、网页部署、安装包构建、安装包正式发布和下载站清单切换的实际状态。纯文档等无需上线的更新，也要明确说明服务器和客户端均无需更新。按用户本次授权执行相应步骤。
 
-- Project directory: `/opt/banana-gpt-exe`
-- Container name: `gpt-image-playground`
-- Image tag: `gpt-image-playground:latest`
-- Container port: `80`
-- Host binding: `127.0.0.1:8080`
-- Public domain: `https://m.aittco.com`
-- Nginx should proxy the site to `127.0.0.1:8080`
+## 生产服务
 
-### Update Commands
-
-Run these commands on the server:
-
-```bash
-cd /opt/banana-gpt-exe
-
-git pull origin main
-
-docker build -f deploy/Dockerfile -t gpt-image-playground:latest .
-
-docker stop gpt-image-playground
-docker rm gpt-image-playground
-
-docker run -d \
-  --name gpt-image-playground \
-  --restart unless-stopped \
-  -p 127.0.0.1:8080:80 \
-  -e DEFAULT_API_URL=https://vip.aittco.com/v1 \
-  -e ENABLE_API_PROXY=true \
-  -e LOCK_API_PROXY=true \
-  -e API_PROXY_URL=https://vip.aittco.com/v1 \
-  gpt-image-playground:latest
-
-docker ps --filter "name=gpt-image-playground"
-```
-
-### Verify Logs
-
-```bash
-docker logs --tail=100 gpt-image-playground
-```
-
-### Common Mistake
-
-Do not run:
-
-```bash
-docker build -t gpt-image-playground:latest .
-```
-
-That fails because the root directory does not contain `Dockerfile`.
-
-Use this instead:
-
-```bash
-docker build -f deploy/Dockerfile -t gpt-image-playground:latest .
-```
-
-## Release Reminder
-
-When the user asks to release, deploy, publish, or update a version, read and follow [`版本更新说明.md`](版本更新说明.md). Remind the user that Web deployment, desktop installation packages, and the download site's `version.json` are separate release steps.
+- 站点为 `https://m.aittco.com`，服务器项目目录为 `/opt/banana-gpt-exe`。
+- 网页容器为 `gpt-image-playground`，使用 `deploy/Dockerfile` 构建，对宿主机绑定 `127.0.0.1:8080`。
+- 模型目录容器为 `aittco-model-admin`，使用 `deploy/model-catalog.Dockerfile` 构建。同一 Docker 网络内使用 `model-catalog` 别名，网页通过 `MODEL_CATALOG_ADMIN_URL=http://model-catalog:5190` 访问。
+- 生成具体部署命令前核对现有 Docker 网络、挂载、代理设置和目录数据卷。发布方法和验收见 [版本更新说明](版本更新说明.md)。

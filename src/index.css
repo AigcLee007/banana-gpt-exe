@@ -373,6 +373,16 @@ body {
   border-color: var(--app-border) !important;
 }
 
+:root[data-theme] input[data-checkbox-tone="primary"]:checked {
+  background-color: #3b82f6 !important;
+  border-color: #3b82f6 !important;
+}
+
+:root[data-theme] input[data-checkbox-tone="danger"]:checked {
+  background-color: #ef4444 !important;
+  border-color: #ef4444 !important;
+}
+
 :root[data-theme] .text-gray-900,
 :root[data-theme] .text-gray-800,
 :root[data-theme] .text-gray-700,

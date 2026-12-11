@@ -15,9 +15,9 @@ const origin = 'http://localhost:5190';
 const password = 'a sufficiently long password';
 const cleanups: Array<() => Promise<unknown>> = [];
 const fastModel = 'Midjourney-v8.2-Fast';
-const legacyCatalog = (catalog = defaults) => ({ ...structuredClone(catalog), families: catalog.families.map(family => ({
-  ...structuredClone(family), lines: structuredClone(family.lines.filter(line => line.model !== fastModel)),
-})) });
+const legacyCatalog = (catalog = defaults) => ({ ...structuredClone(catalog), families: catalog.families
+  .filter(family => family.id !== 'nano-banana-3')
+  .map(family => ({ ...structuredClone(family), lines: structuredClone(family.lines.filter(line => line.model !== fastModel)) })) });
 afterEach(async () => { vi.useRealTimers(); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
 async function fixture(dataDir?: string, secureCookies?: boolean, trustProxy = false) {
@@ -84,7 +84,10 @@ describe('model catalog admin HTTP service', () => {
     expect(publicResult.data).toEqual(legacyCatalog());
     const full = (await f.request('/image-model-catalog.json?catalogVersion=2')).data;
     expect(full).toEqual(defaults);
-    expect(full.families.flatMap((family: any) => family.lines)).toHaveLength(25);
+    expect(full.families.flatMap((family: any) => family.lines)).toHaveLength(27);
+    expect(full.families.find((family: any) => family.id === 'nano-banana-3').lines.map((line: any) => line.model)).toEqual([
+      'gemini-nano-banana-3-offical', 'gemini-nano-banana-3',
+    ]);
     expect((await f.request('/image-model-catalog.json?catalogVersion=1')).data).toEqual(publicResult.data);
     const fullHead = await fetch(f.base + '/image-model-catalog.json?catalogVersion=2', { method: 'HEAD' });
     expect(fullHead.status).toBe(200);
@@ -92,6 +95,33 @@ describe('model catalog admin HTTP service', () => {
     expect((await f.request('/model-admin-api/session')).data).toEqual({ authenticated: false, configured: false });
     expect((await f.request('/model-admin-api/state')).status).toBe(401);
     expect((await f.request('/unrelated')).status).toBe(404);
+  });
+
+  it('migrates stored admin catalogs by adding the new family without replacing current presentation choices', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'catalog-admin-legacy-'));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const legacy = structuredClone(defaults);
+    legacy.families = legacy.families.filter(family => family.id !== 'nano-banana-3');
+    const pro = legacy.families.find(family => family.id === 'nano-banana-pro')!;
+    pro.label = 'Saved Pro label';
+    pro.lines[0].visibleIn = { gallery: false, agent: true };
+    await writeFile(join(dir, 'admin.json'), JSON.stringify({
+      schemaVersion: 1, credentials: null,
+      draft: legacy, draftVersion: 0,
+      published: legacy, publishedRevision: 0,
+      history: [{ revision: 0, at: new Date().toISOString(), catalog: legacy }],
+    }));
+
+    const restarted = await fixture(dir);
+    await restarted.setup();
+    const state = (await restarted.request('/model-admin-api/state')).data;
+    const migratedPro = state.published.families.find((family: any) => family.id === 'nano-banana-pro');
+    expect(migratedPro.label).toBe('Saved Pro label');
+    expect(migratedPro.lines[0].visibleIn).toEqual({ gallery: false, agent: true });
+    expect(state.published.families.find((family: any) => family.id === 'nano-banana-3')).toMatchObject({
+      visibleIn: { gallery: true, agent: true },
+      lines: [{ model: 'gemini-nano-banana-3-offical' }, { model: 'gemini-nano-banana-3' }],
+    });
   });
 
   it('bootstraps a running server once, sets protected cookies, and enforces Origin/CSRF', async () => {
@@ -179,7 +209,7 @@ describe('model catalog admin HTTP service', () => {
     });
     expect(normalized.credentials).toEqual(original.credentials);
     for (const catalog of [normalized.draft, normalized.published, ...normalized.history.map((entry: any) => entry.catalog)]) {
-      expect(catalog.families.flatMap((family: any) => family.lines)).toHaveLength(25);
+      expect(catalog.families.flatMap((family: any) => family.lines)).toHaveLength(27);
       expect(catalog.families.find((family: any) => family.id === 'midjourney-v82').lines.at(-1)).toMatchObject({
         model: fastModel, visibleIn: { gallery: false, agent: false },
       });

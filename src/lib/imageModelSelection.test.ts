@@ -13,10 +13,11 @@ describe('image model families and lines', () => {
     expect(new Set(ids).size).toBe(ids.length)
     expect(ids).not.toContain('gpt-5.5')
     expect(ids).not.toContain('seedream-5-pro')
-    expect(IMAGE_MODEL_FAMILIES).toHaveLength(7)
+    expect(IMAGE_MODEL_FAMILIES).toHaveLength(8)
     expect(IMAGE_MODEL_FAMILIES.map(family => family.id)).toEqual([
       'nano-banana-pro',
       'nano-banana-2.1',
+      'nano-banana-3',
       'gpt-image-2.6-sunburst',
       'gpt-image-2.5-sunburst',
       'gpt-image-2',
@@ -60,6 +61,15 @@ describe('image model families and lines', () => {
       ['nano-banana-2.1-better', '官方优质'],
       ['nano-banana-2.1-L', '特价线路'],
       ['nano-banana-2.1-V', '稳定线路'],
+    ])
+  })
+
+  it('groups the Nano Banana 3 routes with their exact public model IDs', () => {
+    const family = getImageModelFamily('gemini-nano-banana-3-offical')
+    expect(family?.label).toBe('Nano Banana 3')
+    expect(family?.lines.map(({ model, label }) => [model, label])).toEqual([
+      ['gemini-nano-banana-3-offical', '官转线路'],
+      ['gemini-nano-banana-3', '稳定线路'],
     ])
   })
 

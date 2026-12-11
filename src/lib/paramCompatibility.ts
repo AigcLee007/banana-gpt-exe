@@ -1,7 +1,7 @@
 import { DEFAULT_PARAMS, type ApiProfile, type AppSettings, type TaskParams } from '../types'
 import { getImageGenerationModel, isVectorOrAnimatedFormat, supportsGptImage26Params } from './imageModels'
 import { getActiveApiProfile } from './apiProfiles'
-import { getBananaMaxSizeTier, getBananaQualityOptions, is4KOnlyImageModel, usesGeminiImageParams } from './bananaModels'
+import { getBananaMaxSizeTier, getBananaQualityOptions, is4KOnlyImageModel, isNanoBanana3Model, usesGeminiImageParams } from './bananaModels'
 import { getGeminiOutputPixels, normalizeGeminiAspectRatio, normalizeGeminiImageSize } from './geminiImageSizing'
 import { normalize4KImageSize, normalizeImageSize } from './size'
 import { isMidjourneyRatio, isMidjourneyModel } from './midjourneyModels'
@@ -23,6 +23,7 @@ export function normalizeParamsForSettings(
 ): TaskParams {
   const activeProfile = getActiveApiProfile(settings)
   const imageModel = getImageGenerationModel(activeProfile)
+  const nanoBanana3 = isNanoBanana3Model(imageModel)
   if (activeProfile.provider === 'openai' && isSeedream55FamilyModel(imageModel)) {
     const visionary = isSeedream55VisionaryModel(imageModel)
     const selection = getSeedream55LineSizeSelection(imageModel, params)
@@ -63,6 +64,11 @@ export function normalizeParamsForSettings(
   const size = ((params.seedreamResolution !== undefined || params.midjourneyQuality !== undefined || params.midjourneyVersion !== undefined || params.midjourneyNijiVersion !== undefined) && params.size.includes(':')) || SEEDREAM_55_SIZES.some(size => size === params.size) ? DEFAULT_PARAMS.size : params.size
   const nextParams: TaskParams = {
     ...params,
+    nanoBanana3ThinkingLevel: nanoBanana3 && ['LOW', 'MEDIUM', 'HIGH'].includes(params.nanoBanana3ThinkingLevel ?? '')
+      ? params.nanoBanana3ThinkingLevel : undefined,
+    nanoBanana3GoogleSearch: nanoBanana3 && params.nanoBanana3GoogleSearch === true,
+    nanoBanana3TransparentBackground: nanoBanana3 && params.nanoBanana3TransparentBackground === true,
+    nanoBanana3LayerDecomposition: nanoBanana3 && params.nanoBanana3LayerDecomposition === true,
     seedreamResolution: undefined,
     midjourneyQuality: undefined,
     midjourneyHd: undefined,
@@ -79,9 +85,8 @@ export function normalizeParamsForSettings(
     const geminiAspectRatio = params.geminiAspectRatio
       ? normalizeGeminiAspectRatio(params.geminiAspectRatio)
       : normalizeGeminiAspectRatio(params.size)
-    const geminiImageSize = params.geminiImageSize
-      ? normalizeGeminiImageSize(params.geminiImageSize)
-      : '2K'
+    const normalizedGeminiSize = params.geminiImageSize ? normalizeGeminiImageSize(params.geminiImageSize) : '2K'
+    const geminiImageSize = nanoBanana3 ? normalizedGeminiSize : normalizedGeminiSize === '8K' ? '4K' : normalizedGeminiSize
     const geminiOutputPixels = getGeminiOutputPixels(geminiAspectRatio, geminiImageSize)
     nextParams.size = geminiOutputPixels
     nextParams.geminiAspectRatio = geminiAspectRatio

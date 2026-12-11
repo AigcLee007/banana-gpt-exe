@@ -5,12 +5,39 @@ import { createDefaultOpenAIProfile, DEFAULT_SETTINGS, normalizeSettings } from 
 import { BANANA_GALLERY_MODELS, usesGeminiImageParams } from '../lib/bananaModels'
 import { calculateImageSize } from '../lib/size'
 
-const draft = vi.hoisted(() => ({ state: {} as Record<string, unknown>, pickerOnChange: null as ((model: string) => void) | null }))
+const draft = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  pickerOnChange: null as ((model: string) => void) | null,
+  thinkingOnChange: null as ((value: string | number) => void) | null,
+  imageSizeOnChange: null as ((value: string | number) => void) | null,
+  checkboxOnChange: {} as Record<string, (checked: boolean) => void>,
+  checkboxProps: {} as Record<string, Record<string, unknown>>,
+}))
 vi.mock('./ImageModelPicker', async (importOriginal) => {
   const original = await importOriginal<typeof import('./ImageModelPicker')>()
   return { default: (props: Parameters<typeof original.default>[0]) => {
     if (props.memoryScope === 'gallery') draft.pickerOnChange = props.onChange
     return <original.default {...props} />
+  } }
+})
+vi.mock('./Select', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./Select')>()
+  return { default: (props: Parameters<typeof original.default>[0]) => {
+    if (props.options.some(option => ['LOW', 'MEDIUM', 'HIGH'].includes(String(option.value)))) {
+      draft.thinkingOnChange = props.onChange
+    }
+    if (props.options.some(option => option.value === '8K')) draft.imageSizeOnChange = props.onChange
+    return <original.default {...props} />
+  } }
+})
+vi.mock('./Checkbox', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./Checkbox')>()
+  return { ...original, Checkbox: (props: Parameters<typeof original.Checkbox>[0]) => {
+    if (typeof props.label === 'string') {
+      draft.checkboxOnChange[props.label] = props.onChange
+      draft.checkboxProps[props.label] = props as unknown as Record<string, unknown>
+    }
+    return <original.Checkbox {...props} />
   } }
 })
 vi.mock('../store', () => ({
@@ -23,6 +50,10 @@ import InputBar from './InputBar'
 
 beforeEach(() => {
   draft.pickerOnChange = null
+  draft.thinkingOnChange = null
+  draft.imageSizeOnChange = null
+  draft.checkboxOnChange = {}
+  draft.checkboxProps = {}
   vi.stubGlobal('window', { innerWidth: 1280 })
   draft.state = {
     prompt: '', appMode: 'gallery', inputImages: [], params: { ...DEFAULT_PARAMS }, settings: DEFAULT_SETTINGS,
@@ -201,6 +232,99 @@ describe('image composer parameter controls', () => {
     expect(html).toContain('value="200"')
   })
 
+  it.each(['gallery', 'agent'] as const)('shows and updates Nano Banana 3 controls in %s mode', mode => {
+    const model = mode === 'gallery' ? 'gemini-nano-banana-3-offical' : 'gemini-nano-banana-3'
+    const profile = createDefaultOpenAIProfile({ model })
+    draft.state.appMode = mode
+    draft.state.params = {
+      ...DEFAULT_PARAMS,
+      geminiImageSize: '4K',
+      nanoBanana3ThinkingLevel: 'HIGH',
+      nanoBanana3GoogleSearch: true,
+      nanoBanana3TransparentBackground: true,
+      nanoBanana3LayerDecomposition: true,
+    }
+    draft.state.settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id, agentImageModel: model })
+    const setParams = vi.fn()
+    draft.state.setParams = setParams
+
+    const html = renderToStaticMarkup(<InputBar />)
+    expect(html).toContain('>Thinking</span>')
+    expect(html).toContain('>4K / 4096x4096</span>')
+    expect(html).toContain('Google Search')
+    expect(html).toContain('透明背景')
+    expect(html).toContain('位图分层')
+    expect(html).toContain('第二行功能区')
+    expect(html).toContain('生成图像前的推理强度')
+    expect(html).toContain('允许模型使用 Google 搜索实时信息')
+    expect(html).toContain('Alpha 通道')
+    expect(html).toContain('分别编辑的位图图层')
+    expect(html).toContain('在提示词中明确写出')
+    expect(html).toContain('只勾选位图分层不会触发拆分')
+    expect(html).toContain('order-2 col-span-full grid')
+    expect(html).toContain('items-center justify-items-center')
+    expect(html).toContain('flex min-w-0 flex-row items-center justify-center gap-1')
+    expect(html).toContain('order-1')
+    expect(html).toMatch(/data-param="nano-banana-3-thinking"[\s\S]*?title="生成图像前的推理强度/)
+    expect(html.match(/<input[^>]*type="checkbox"[^>]*checked=""/g)?.length).toBeGreaterThanOrEqual(3)
+
+    draft.thinkingOnChange?.('MEDIUM')
+    draft.checkboxOnChange['Google Search']?.(false)
+    draft.checkboxOnChange['透明背景']?.(false)
+    draft.checkboxOnChange['位图分层']?.(false)
+    expect(setParams).toHaveBeenCalledWith({ nanoBanana3ThinkingLevel: 'MEDIUM' })
+    expect(setParams).toHaveBeenCalledWith({ nanoBanana3GoogleSearch: false })
+    expect(setParams).toHaveBeenCalledWith({ nanoBanana3TransparentBackground: false })
+    expect(setParams).toHaveBeenCalledWith({ nanoBanana3LayerDecomposition: false })
+    expect(html).not.toContain('8K 不支持位图分层')
+  })
+
+  it('clears Nano Banana 3 layer decomposition when switching to 8K', () => {
+    const model = 'gemini-nano-banana-3-offical'
+    const profile = createDefaultOpenAIProfile({ model })
+    draft.state.params = {
+      ...DEFAULT_PARAMS,
+      geminiImageSize: '2K',
+      nanoBanana3LayerDecomposition: true,
+    }
+    draft.state.settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
+    const setParams = vi.fn()
+    draft.state.setParams = setParams
+
+    renderToStaticMarkup(<InputBar />)
+    draft.imageSizeOnChange?.('8K')
+
+    expect(setParams).toHaveBeenCalledWith(expect.objectContaining({
+      geminiImageSize: '8K',
+      nanoBanana3LayerDecomposition: false,
+    }))
+  })
+
+  it.each(['gallery', 'agent'] as const)('disables Nano Banana 3 layer decomposition at 8K in %s mode', mode => {
+    const model = mode === 'gallery' ? 'gemini-nano-banana-3-offical' : 'gemini-nano-banana-3'
+    const profile = createDefaultOpenAIProfile({ model })
+    draft.state.appMode = mode
+    draft.state.params = {
+      ...DEFAULT_PARAMS,
+      geminiImageSize: '8K',
+      nanoBanana3LayerDecomposition: true,
+    }
+    draft.state.settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id, agentImageModel: model })
+
+    const html = renderToStaticMarkup(<InputBar />)
+    expect(html).toContain('8K 不支持位图分层')
+    expect(html).toContain('在提示词中明确写出')
+    expect(draft.checkboxProps['位图分层']).toMatchObject({ disabled: true, checked: false })
+  })
+
+  it.each(['gemini-3-pro-image-preview', 'nano-banana-2.1-L'])('hides Nano Banana 3 feature controls for %s', model => {
+    const profile = createDefaultOpenAIProfile({ model })
+    draft.state.settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
+    const html = renderToStaticMarkup(<InputBar />)
+    for (const label of ['Thinking', 'Google Search', '透明背景', '位图分层']) expect(html).not.toContain(label)
+    expect(html).not.toContain('8K /')
+  })
+
   it('keeps SVG and GIF disabled in Agent mode', () => {
     draft.state.appMode = 'agent'
     draft.state.settings = normalizeSettings({ ...DEFAULT_SETTINGS, agentImageModel: 'gpt-image-2.6-sunburst-1k' })
@@ -258,7 +382,9 @@ describe('image composer parameter controls', () => {
       const html = renderToStaticMarkup(<InputBar />)
       expect(html).toContain('>比例</span>')
       expect(html).toContain('>图片尺寸</span>')
-      expect(html).toContain('grid-cols-[minmax(0,1fr)_6.5rem_10rem_4rem]')
+      expect(html).toContain(model === 'gemini-nano-banana-3-offical' || model === 'gemini-nano-banana-3'
+        ? 'grid-cols-[minmax(0,1fr)_6.5rem_10rem_5rem]'
+        : 'grid-cols-[minmax(0,1fr)_6.5rem_10rem_4rem]')
     },
   )
 })

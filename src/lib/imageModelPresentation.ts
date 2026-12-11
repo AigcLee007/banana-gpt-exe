@@ -1,4 +1,5 @@
-import { getBananaModelById, getBananaModelCreditsPerImage, getBananaQualityOptions, getBananaSupportedSizeTiers, type ImageModelPriceSize } from './bananaModels'
+import { GEMINI_IMAGE_SIZES } from './geminiImageSizing'
+import { getBananaModelById, getBananaModelCreditsPerImage, getBananaQualityOptions, getBananaSupportedSizeTiers, isNanoBanana3Model, type ImageModelPriceSize } from './bananaModels'
 import { getImageReferenceLimit } from './midjourneyModels'
 import { getMidjourneyVersionOptions, isMidjourneyModel } from './midjourneyVersions'
 import { isSeedream55Model, isSeedream55VisionaryModel, SEEDREAM_55_REFERENCE_CREDITS, SEEDREAM_55_SIZES, SEEDREAM_55_VISIONARY_SIZES } from './seedream55'
@@ -21,7 +22,8 @@ export function getImageModelPresentation(model: string, imageSize: ImageModelPr
   const officialSeedream = isSeedream55Model(model)
   const specialSeedream = isSeedream55VisionaryModel(model)
   const seedream = officialSeedream || specialSeedream
-  const sizes: readonly ImageModelPriceSize[] = officialSeedream ? SEEDREAM_55_SIZES
+  const sizes: readonly ImageModelPriceSize[] = isNanoBanana3Model(model) ? GEMINI_IMAGE_SIZES
+    : officialSeedream ? SEEDREAM_55_SIZES
     : specialSeedream ? SEEDREAM_55_VISIONARY_SIZES : getBananaSupportedSizeTiers(model)
   // Browsing a different family must show the price for a supported setting, not an impossible 4K/1.5K selection.
   const priceSize = imageSize !== undefined && sizes.includes(imageSize) ? imageSize : sizes.includes('2K') ? '2K' : sizes[0]
@@ -42,6 +44,7 @@ export function getImageModelPresentation(model: string, imageSize: ImageModelPr
   const special: string[] = []
   if (entry?.providerRoute === 'openai-images' && getBananaQualityOptions(model).includes('max')) special.push('Max 质量')
   if (entry?.supportsOutputOptions) special.push(...(scope === 'gallery' ? ['GIF / SVG 输出'] : []), '复杂度调节')
+  if (isNanoBanana3Model(model)) special.push('网页搜索', '透明背景', '推理强度调节', '多图层分层')
   if (seedream) special.push('画幅比例选择')
   if (midjourney && versions.length > 1) special.push('Midjourney / Niji 版本选择')
   let restrictions = midjourney ? '按组生成；通常每组 4 张，以实际返回数量为准；不支持遮罩'

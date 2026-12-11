@@ -1,6 +1,6 @@
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
-import { getBananaModelRoute, getBananaRequestModel, isBananaT3ImagesModel, isGeminiNativeModel, isVisionaryImagesModel, normalizeBananaModelId } from './bananaModels'
+import { getBananaModelRoute, getBananaRequestModel, getGeminiPluginPrefix, isBananaT3ImagesModel, isGeminiNativeModel, isNanoBanana3Model, isVisionaryImagesModel, normalizeBananaModelId } from './bananaModels'
 import { getImageReferenceLimit } from './midjourneyModels'
 import { buildApiUrl, isApiProxyAvailable, isApiProxyLocked, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { desktopApiFetch } from './desktopApiFetch'
@@ -132,7 +132,7 @@ function resolveGeminiRequestSpec(params: TaskParams) {
   }
 }
 
-function buildGeminiGenerateContentPayload(opts: CallApiOptions, _profile: ApiProfile): Record<string, unknown> {
+function buildGeminiGenerateContentPayload(opts: CallApiOptions, profile: ApiProfile): Record<string, unknown> {
   const parts: Array<Record<string, unknown>> = [{ text: opts.prompt }]
   for (const dataUrl of opts.inputImageDataUrls) {
     const [meta, data] = dataUrl.split(',')
@@ -144,7 +144,7 @@ function buildGeminiGenerateContentPayload(opts: CallApiOptions, _profile: ApiPr
   }
 
   const imageConfig = resolveGeminiRequestSpec(opts.params)
-  return {
+  const payload: Record<string, unknown> = {
     contents: [{ parts }],
     generationConfig: {
       responseModalities: ['IMAGE'],
@@ -154,6 +154,30 @@ function buildGeminiGenerateContentPayload(opts: CallApiOptions, _profile: ApiPr
       },
     },
   }
+
+  if (isNanoBanana3Model(profile.model)) {
+    if (opts.params.nanoBanana3ThinkingLevel) {
+      const upstreamThinkingLevel = {
+        LOW: 'minimal',
+        MEDIUM: 'medium',
+        HIGH: 'high',
+      }[opts.params.nanoBanana3ThinkingLevel]
+      ;(payload.generationConfig as Record<string, unknown>).thinkingConfig = {
+        thinkingLevel: upstreamThinkingLevel,
+      }
+    }
+    if (opts.params.nanoBanana3GoogleSearch) payload.tools = [{ googleSearch: {} }]
+    if (opts.params.nanoBanana3TransparentBackground) {
+      payload.transparentBackground = true
+      payload.background = 'transparent'
+    }
+    if (opts.params.nanoBanana3LayerDecomposition && imageConfig.imageSize !== '8K') {
+      payload.layer_decomposition = true
+      payload.layer_decomposition_options = {}
+    }
+  }
+
+  return payload
 }
 
 function collectGeminiImageResults(source: unknown, output: string[] = [], seen = new Set<unknown>()) {
@@ -210,14 +234,20 @@ function normalizeGeminiImageResult(payload: unknown): CallApiResult {
 }
 
 async function callGeminiNativeGenerateContent(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
+  if (isNanoBanana3Model(profile.model) && opts.maskDataUrl) {
+    throw new Error('Nano Banana 3 线路不支持遮罩编辑，请改用参考图生成')
+  }
   const proxyConfig = readClientDevProxyConfig()
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), profile.timeout * 1000)
   const requestSpec = resolveGeminiRequestSpec(opts.params)
   const requestModel = getBananaRequestModel(profile.model, requestSpec.imageSize)
-  const endpointUrl = `${getGeminiApiBaseUrl(profile, proxyConfig, useApiProxy)}/v1beta/models/${encodeURIComponent(requestModel)}:generateContent`
-  const urlWithKey = appendQuery(endpointUrl, { key: profile.apiKey.trim() })
+  const pluginPrefix = getGeminiPluginPrefix(profile.model)
+  const baseUrl = getGeminiApiBaseUrl(profile, proxyConfig, useApiProxy)
+  const pluginPath = pluginPrefix ? `/${pluginPrefix}` : ''
+  const endpointUrl = `${baseUrl}${pluginPath}/v1beta/models/${encodeURIComponent(requestModel)}:generateContent`
+  const urlWithKey = appendQuery(endpointUrl, pluginPrefix ? undefined : { key: profile.apiKey.trim() })
 
   try {
     if (import.meta.env.DEV) {
@@ -251,8 +281,6 @@ async function callGeminiNativeGenerateContent(opts: CallApiOptions, profile: Ap
     }
 
     const result = normalizeGeminiImageResult(await response.json())
-    const images = result.images.slice(-1)
-    const rawImageUrls = result.rawImageUrls?.filter((url) => images.includes(url))
     const actualParams = mergeActualParams(result.actualParams, {
       geminiAspectRatio: requestSpec.aspectRatio,
       geminiImageSize: requestSpec.imageSize,
@@ -260,10 +288,8 @@ async function callGeminiNativeGenerateContent(opts: CallApiOptions, profile: Ap
     })
     return {
       ...result,
-      images,
-      ...(rawImageUrls?.length ? { rawImageUrls } : { rawImageUrls: undefined }),
       actualParams,
-      actualParamsList: images.map(() => actualParams),
+      actualParamsList: result.images.map(() => actualParams),
     }
   } finally {
     clearTimeout(timeoutId)

@@ -94,6 +94,25 @@
       ]
     },
     {
+      "id": "nano-banana-3",
+      "label": "Nano Banana 3",
+      "visibleIn": { "gallery": true, "agent": true },
+      "lines": [
+        {
+          "model": "gemini-nano-banana-3-offical",
+          "label": "官转线路",
+          "shortLabel": "官转",
+          "visibleIn": { "gallery": true, "agent": true }
+        },
+        {
+          "model": "gemini-nano-banana-3",
+          "label": "稳定线路",
+          "shortLabel": "稳定",
+          "visibleIn": { "gallery": true, "agent": true }
+        }
+      ]
+    },
+    {
       "id": "gpt-image-2.6-sunburst",
       "label": "GPT-Image-2.6 Sunburst",
       "visibleIn": {

@@ -146,6 +146,141 @@ describe('callImageApi', () => {
     expect(body.moderation).toBeUndefined()
   })
 
+  it.each([
+    ['gemini-nano-banana-3-offical', '/nano-banana/v1beta/models/gemini-nano-banana-3-offical:generateContent'],
+    ['gemini-nano-banana-3', '/routek-banana3/v1beta/models/gemini-nano-banana-3:generateContent'],
+  ] as const)('uses the Bearer-authenticated Gemini endpoint and every size tier for %s', async (model, endpoint) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] } }],
+    }))
+
+    for (const imageSize of ['1K', '2K', '4K', '8K'] as const) {
+      await callImageApi({
+        settings: createGeminiSettings(model), prompt: 'prompt',
+        params: { ...DEFAULT_PARAMS, geminiImageSize: imageSize }, inputImageDataUrls: [],
+      })
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    for (const [index, [url, init]] of fetchMock.mock.calls.entries()) {
+      const requestUrl = new URL(String(url))
+      expect(requestUrl.pathname).toBe(endpoint)
+      expect(requestUrl.searchParams.has('key')).toBe(false)
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key')
+      expect(JSON.parse(String(init?.body)).generationConfig.imageConfig.imageSize).toBe(['1K', '2K', '4K', '8K'][index])
+    }
+  })
+
+  it.each(['gemini-nano-banana-3-offical', 'gemini-nano-banana-3'] as const)(
+    'sends Nano Banana 3 native features and retains every returned image for %s', async model => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+        candidates: [
+          { content: { parts: [
+            { inlineData: { mimeType: 'image/png', data: 'Zmlyc3Q=' } },
+            { inline_data: { mime_type: 'image/jpeg', data: 'c2Vjb25k' } },
+          ] } },
+        ],
+      }))
+
+      const result = await callImageApi({
+        settings: createGeminiSettings(model), prompt: 'Search and render product research',
+        params: {
+          ...DEFAULT_PARAMS,
+          geminiAspectRatio: '16:9', geminiImageSize: '4K',
+          nanoBanana3ThinkingLevel: 'HIGH', nanoBanana3GoogleSearch: true,
+          nanoBanana3TransparentBackground: true, nanoBanana3LayerDecomposition: true,
+        },
+        inputImageDataUrls: ['data:image/png;base64,aW5wdXQ='],
+      })
+
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(new URL(String(url)).searchParams.has('key')).toBe(false)
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-key')
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        contents: [{ parts: [
+          { text: 'Search and render product research' },
+          { inlineData: { mimeType: 'image/png', data: 'aW5wdXQ=' } },
+        ] }],
+        tools: [{ googleSearch: {} }],
+        transparentBackground: true,
+        background: 'transparent',
+        layer_decomposition: true,
+        layer_decomposition_options: {},
+        generationConfig: {
+          responseModalities: ['IMAGE'],
+          thinkingConfig: { thinkingLevel: 'high' },
+          imageConfig: { aspectRatio: '16:9', imageSize: '4K' },
+        },
+      })
+      expect(result.images).toEqual([
+        'data:image/png;base64,Zmlyc3Q=', 'data:image/jpeg;base64,c2Vjb25k',
+      ])
+    },
+  )
+
+  it.each([
+    ['LOW', 'minimal'],
+    ['MEDIUM', 'medium'],
+    ['HIGH', 'high'],
+  ] as const)('maps the Nano Banana 3 %s thinking selection to upstream %s', async (selection, upstreamLevel) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+      candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] } }],
+    }))
+
+    await callImageApi({
+      settings: createGeminiSettings('gemini-nano-banana-3'),
+      prompt: 'test thinking level',
+      params: { ...DEFAULT_PARAMS, nanoBanana3ThinkingLevel: selection },
+      inputImageDataUrls: [],
+    })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(JSON.parse(String(init?.body)).generationConfig.thinkingConfig.thinkingLevel).toBe(upstreamLevel)
+  })
+
+  it.each(['gemini-nano-banana-3-offical', 'gemini-nano-banana-3'] as const)(
+    'omits layer decomposition from 8K Nano Banana 3 requests for %s', async model => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] } }],
+      }))
+
+      await callImageApi({
+        settings: createGeminiSettings(model), prompt: 'Render a layered illustration',
+        params: {
+          ...DEFAULT_PARAMS,
+          geminiImageSize: '8K',
+          nanoBanana3LayerDecomposition: true,
+        },
+        inputImageDataUrls: [],
+      })
+
+      const [, init] = fetchMock.mock.calls[0]
+      const body = JSON.parse(String(init?.body))
+      expect(body.generationConfig.imageConfig.imageSize).toBe('8K')
+      expect(body).not.toHaveProperty('layer_decomposition')
+      expect(body).not.toHaveProperty('layer_decomposition_options')
+    },
+  )
+
+  it.each(['gemini-nano-banana-3-offical', 'gemini-nano-banana-3'] as const)(
+    'rejects unsupported mask editing before sending Nano Banana 3 requests for %s', async model => {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network request'))
+      await expect(callImageApi({
+        settings: createGeminiSettings(model), prompt: 'edit', params: DEFAULT_PARAMS,
+        inputImageDataUrls: ['data:image/png;base64,aW5wdXQ='],
+        maskDataUrl: 'data:image/png;base64,bWFzaw==',
+      })).rejects.toThrow('Nano Banana 3 线路不支持遮罩编辑')
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('uses a stable wider desktop parameter grid for Nano Banana 3 controls', () => {
+    expect(getBananaDesktopParamGridColumnsForMode('gallery', 'gemini-nano-banana-3', 'gemini-3-pro-image-preview'))
+      .toBe('grid-cols-[minmax(0,1fr)_6.5rem_10rem_5rem]')
+    expect(getBananaDesktopParamGridColumnsForMode('agent', 'gemini-3-pro-image-preview', 'gemini-nano-banana-3-offical'))
+      .toBe('grid-cols-[minmax(0,1fr)_6.5rem_10rem_5rem]')
+  })
+
   it('sends the selected 1:1 1K Gemini request spec without pixel size params', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'aW1hZ2U=' } }] } }],
@@ -433,7 +568,7 @@ describe('callImageApi', () => {
     expect(result.actualParamsList).toHaveLength(1)
   })
 
-  it('keeps only the final Gemini image part from a single native request', async () => {
+  it('retains every Gemini image part from a single native request', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       candidates: [{
         content: {
@@ -460,8 +595,11 @@ describe('callImageApi', () => {
       inputImageDataUrls: [],
     })
 
-    expect(result.images).toEqual(['data:image/png;base64,ZmluYWwtaW1hZ2U='])
-    expect(result.actualParamsList).toHaveLength(1)
+    expect(result.images).toEqual([
+      'data:image/png;base64,cHJldmlldy1pbWFnZQ==',
+      'data:image/png;base64,ZmluYWwtaW1hZ2U=',
+    ])
+    expect(result.actualParamsList).toHaveLength(2)
   })
 
   it('preserves Gemini inline image URLs instead of wrapping them as base64 data URLs', async () => {
@@ -2018,6 +2156,8 @@ describe('bananaModels', () => {
       'nano-banana-2.1-better',
       'nano-banana-2.1-L',
       'nano-banana-2.1-V',
+      'gemini-nano-banana-3-offical',
+      'gemini-nano-banana-3',
       'gpt-image-2.6-sunburst-official',
       'gpt-image-2.6-sunburst-better',
       'gpt-image-2.6-sunburst-better-4K',

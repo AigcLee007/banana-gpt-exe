@@ -130,6 +130,10 @@ export interface TaskParams {
   geminiAspectRatio?: GeminiAspectRatio
   geminiImageSize?: GeminiImageSize
   geminiOutputPixels?: string
+  nanoBanana3ThinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH'
+  nanoBanana3GoogleSearch?: boolean
+  nanoBanana3TransparentBackground?: boolean
+  nanoBanana3LayerDecomposition?: boolean
   quality: 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   output_format: 'png' | 'jpeg' | 'webp' | 'svg' | 'gif'
   complexity: 'auto' | 'low' | 'medium' | 'high'
@@ -152,6 +156,9 @@ export const DEFAULT_PARAMS: TaskParams = {
   moderation: 'auto',
   n: 1,
   transparent_output: false,
+  nanoBanana3GoogleSearch: false,
+  nanoBanana3TransparentBackground: false,
+  nanoBanana3LayerDecomposition: false,
 }
 
 // ===== 输入图片（UI 层面） =====

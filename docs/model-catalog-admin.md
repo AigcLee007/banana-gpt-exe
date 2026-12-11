@@ -1,6 +1,6 @@
 # 生图模型管理（方案 C）
 
-管理当前 7 个分组、25 条线路的名称、顺序，以及画廊和 Agent 的可见范围。模型 ID、接口、价格和参数能力显示为只读信息；New API 继续负责权限、令牌、渠道和实际扣费。新增线路的旧数据迁移与客户端兼容方式见 [Midjourney 官转特价线路](midjourney-fast-line.md)。
+管理当前 8 个分组、27 条线路的名称、顺序，以及画廊和 Agent 的可见范围。模型 ID、接口、价格和参数能力显示为只读信息；New API 继续负责权限、令牌、渠道和实际扣费。旧管理员状态会保留现有目录设置并补入 Nano Banana 3 family。旧客户端仍收到不包含新 family 的 24 条兼容目录。新增线路的旧数据迁移与客户端兼容方式见 [Midjourney 官转特价线路](midjourney-fast-line.md)。
 
 ## 本地使用
 
@@ -81,7 +81,7 @@ Vite 开发和预览自动嵌入管理服务，无需额外运行 `model-admin:s
 ## 本次主要改动文件
 
 - `shared/imageModelCatalog.mjs` 和类型声明：共享展示目录严格校验。
-- `src/lib/imageModelCatalog.json`、`.ts`、`.test.ts`：7 个分组默认配置、远程读取、缓存和回退。
+- `src/lib/imageModelCatalog.json`、`.ts`、`.test.ts`：8 个分组默认配置、远程读取、缓存和回退。
 - `server/modelCatalogAdmin.mjs`、类型与测试：管理员初始化／认证、草稿、发布／回滚和持久化。
 - `src/admin/`：独立管理页面、接口客户端、样式和交互测试。
 - `src/main.tsx`、`bananaModels.ts`、`imageModelSelection.ts`、`apiProfiles.ts`、`ImageModelPicker.tsx`：启动加载、展示配置、分模式选择、隐藏选项回退及线路记忆。

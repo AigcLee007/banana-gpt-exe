@@ -19,7 +19,7 @@ describe('model browsing while inspecting line details', () => {
       act(() => root.render(<Harness />))
       act(() => node.querySelector<HTMLButtonElement>('[data-line-details="gpt-image-2-official"]')!.click())
       expect(node.querySelector('[data-line-detail-page]')).not.toBeNull()
-      expect(node.querySelectorAll('[data-family-id]')).toHaveLength(7)
+      expect(node.querySelectorAll('[data-family-id]')).toHaveLength(8)
       act(() => node.querySelector<HTMLButtonElement>('[data-family-id="gpt-image-2"]')!.click())
       expect(node.querySelector('[data-line-detail-page]')).toBeNull()
       expect(node.querySelectorAll('[role="radio"]')).toHaveLength(4)

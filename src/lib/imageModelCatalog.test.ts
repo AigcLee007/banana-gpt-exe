@@ -3,16 +3,31 @@ import bundled from './imageModelCatalog.json'
 import { parseImageModelCatalog } from '../../shared/imageModelCatalog.mjs'
 
 describe('presentation catalog validation', () => {
-  it('imports exactly seven families and 25 lines while allowing presentation changes', () => {
+  it('imports exactly eight families and 27 lines while allowing presentation changes', () => {
     const catalog = structuredClone(bundled)
     catalog.families.reverse()
     catalog.families[0].label = '  新名字  '
     expect(parseImageModelCatalog(catalog)?.families[0].label).toBe('新名字')
-    expect(catalog.families).toHaveLength(7)
-    expect(catalog.families.flatMap(f => f.lines)).toHaveLength(25)
+    expect(catalog.families).toHaveLength(8)
+    expect(catalog.families.flatMap(f => f.lines)).toHaveLength(27)
     expect(catalog.families.find(f => f.id === 'midjourney-v82')?.lines).toContainEqual({
       model: 'Midjourney-v8.2-Fast', label: '官转特价线路', shortLabel: '官转特价', visibleIn: { gallery: true, agent: true },
     })
+  })
+
+  it('migrates the previous presentation catalog and preserves its existing visibility choices', () => {
+    const catalog = structuredClone(bundled)
+    const nextFamily = catalog.families.find(family => family.id === 'nano-banana-3')!
+    catalog.families = catalog.families.filter(family => family.id !== 'nano-banana-3')
+    const pro = catalog.families.find(family => family.id === 'nano-banana-pro')!
+    pro.label = 'Custom Pro label'
+    pro.lines[0].visibleIn = { gallery: false, agent: true }
+
+    const migrated = parseImageModelCatalog(catalog)!
+    const migratedPro = migrated.families.find(family => family.id === 'nano-banana-pro')!
+    expect(migratedPro.label).toBe('Custom Pro label')
+    expect(migratedPro.lines[0].visibleIn).toEqual({ gallery: false, agent: true })
+    expect(migrated.families.find(family => family.id === 'nano-banana-3')).toEqual(nextFamily)
   })
 
   it('migrates only the complete legacy 24-line catalog and preserves its presentation', () => {
@@ -28,7 +43,7 @@ describe('presentation catalog validation', () => {
       model: 'Midjourney-v8.2-Fast', label: '官转特价线路', shortLabel: '官转特价', visibleIn: { gallery: false, agent: false },
     }] })
     expect(normalized.families.slice(1)).toEqual(catalog.families.slice(1))
-    expect(catalog.families.flatMap(f => f.lines)).toHaveLength(24)
+    expect(catalog.families.flatMap(f => f.lines)).toHaveLength(26)
     catalog.families.at(-1)!.lines.pop()
     expect(parseImageModelCatalog(catalog)).toBeNull()
   })

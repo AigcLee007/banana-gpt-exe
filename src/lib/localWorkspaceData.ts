@@ -69,13 +69,13 @@ function videoMediaIds(task: VideoTaskRecord) {
 }
 function sanitizeTask(value: unknown): TaskRecord {
   const task = pick<TaskRecord>(value, 'id prompt params actualParams actualParamsByImage revisedPromptByImage transparentOutput transparentPrompt transparentOriginalImages inputImageIds maskTargetImageId maskImageId outputImages streamPartialImageIds status createdAt finishedAt elapsed isFavorite sourceMode agentConversationId agentRoundId agentMessageId agentToolCallId agentBatchCallId agentToolAction apiModel')
-  task.params = pick(task.params, 'size geminiAspectRatio geminiImageSize geminiOutputPixels quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel')
+  task.params = pick(task.params, 'size geminiAspectRatio geminiImageSize geminiOutputPixels quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')
   if (typeof task.prompt !== 'string' || !['done', 'error'].includes(task.status) || typeof task.createdAt !== 'number') throw new Error('备份包含无效或正在运行的图片任务')
   task.error = null // Upstream error strings and raw payloads may contain credentials.
   taskImageIds(task)
   // Arbitrary provider response maps are excluded; only known parameter fields survive.
-  if (task.actualParams) task.actualParams = pick(task.actualParams, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel')
-  if (task.actualParamsByImage) task.actualParamsByImage = Object.fromEntries(Object.entries(object(task.actualParamsByImage)).map(([id, params]) => [id, pick(params, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel')]))
+  if (task.actualParams) task.actualParams = pick(task.actualParams, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')
+  if (task.actualParamsByImage) task.actualParamsByImage = Object.fromEntries(Object.entries(object(task.actualParamsByImage)).map(([id, params]) => [id, pick(params, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')]))
   return task
 }
 function sanitizeStoredImage(value: unknown): StoredImage {

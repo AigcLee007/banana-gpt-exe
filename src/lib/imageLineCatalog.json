@@ -96,6 +96,34 @@
         "2K": { "requestModel": "nano-banana-2.1", "credits": 3.7 },
         "4K": { "requestModel": "nano-banana-2.1", "credits": 3.7 }
       }
+    },
+    {
+      "model": "gemini-nano-banana-3-offical",
+      "familyId": "nano-banana-3",
+      "lineLabel": "官转线路",
+      "lineShortLabel": "官转",
+      "providerRoute": "gemini-native",
+      "geminiPluginPrefix": "nano-banana",
+      "sizes": {
+        "1K": { "requestModel": "gemini-nano-banana-3-offical", "credits": 6.25 },
+        "2K": { "requestModel": "gemini-nano-banana-3-offical", "credits": 6.25 },
+        "4K": { "requestModel": "gemini-nano-banana-3-offical", "credits": 7.5 },
+        "8K": { "requestModel": "gemini-nano-banana-3-offical", "credits": 12.5 }
+      }
+    },
+    {
+      "model": "gemini-nano-banana-3",
+      "familyId": "nano-banana-3",
+      "lineLabel": "稳定线路",
+      "lineShortLabel": "稳定",
+      "providerRoute": "gemini-native",
+      "geminiPluginPrefix": "routek-banana3",
+      "sizes": {
+        "1K": { "requestModel": "gemini-nano-banana-3", "credits": 3.75 },
+        "2K": { "requestModel": "gemini-nano-banana-3", "credits": 4.375 },
+        "4K": { "requestModel": "gemini-nano-banana-3", "credits": 5 },
+        "8K": { "requestModel": "gemini-nano-banana-3", "credits": 6.25 }
+      }
     }
   ]
 }

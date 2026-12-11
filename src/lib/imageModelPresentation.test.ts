@@ -60,6 +60,17 @@ describe('image line presentation', () => {
     expect(getImageModelPresentation('custom-model', '2K').primaryPrice).toBe('价格待配置')
   })
 
+  it('shows all configured Nano Banana 3 tiers when viewing 8K pricing', () => {
+    const info = getImageModelPresentation('gemini-nano-banana-3', '8K' as never)
+    expect(info.specification.value).toBe('1K / 2K / 4K / 8K')
+    expect(info.priceContext).toBe('当前 8K')
+    expect(info.primaryPrice).toBe('6.25 💎/图')
+    expect(info.details.find(row => row.label === '特殊能力')?.value).toContain('网页搜索')
+    expect(info.details.find(row => row.label === '特殊能力')?.value).toContain('透明背景')
+    expect(info.details.find(row => row.label === '特殊能力')?.value).toContain('推理强度')
+    expect(info.details.find(row => row.label === '特殊能力')?.value).toContain('多图层分层')
+  })
+
   it('explains mode and reference restrictions rather than advertising unsupported Agent formats', () => {
     const gallery = getImageModelPresentation('gpt-image-2.6-sunburst-1k', '1K', 'gallery')
     const agent = getImageModelPresentation('gpt-image-2.6-sunburst-1k', '1K', 'agent')

@@ -13,7 +13,7 @@ import CompressReferenceImagesButton from './CompressReferenceImagesButton'
 import { dismissAllTooltips } from '../lib/tooltipDismiss'
 import { getSafeBoundingClientRect } from '../lib/domRect'
 import { collectAgentRoundOutputImageSlots } from '../lib/agentImageReferences'
-import { DEFAULT_GALLERY_MODEL, getActiveBananaModelForMode, getBananaDesktopParamGridColumnsForMode, getBananaModelCreditLabel, getBananaModelRoute, getBananaQualityOptions, getBananaSupportedSizeTiers, normalizeBananaModelId, usesGeminiImageParams } from '../lib/bananaModels'
+import { DEFAULT_GALLERY_MODEL, getActiveBananaModelForMode, getBananaDesktopParamGridColumnsForMode, getBananaModelCreditLabel, getBananaModelRoute, getBananaQualityOptions, getBananaSupportedSizeTiers, isNanoBanana3Model, normalizeBananaModelId, usesGeminiImageParams } from '../lib/bananaModels'
 import { getSeedream55Size, getSeedream55LineSizeSelection, isSeedream55FamilyModel, isSeedream55VisionaryModel, SEEDREAM_55_RATIOS, SEEDREAM_55_SIZES, SEEDREAM_55_VISIONARY_SIZES, type Seedream55Size } from '../lib/seedream55'
 import { useHintTooltip } from '../hooks/useHintTooltip'
 import { downloadImageIds, formatExportFileTime } from '../lib/downloadImages'
@@ -21,6 +21,7 @@ import { getInputBarClearance, INPUT_BAR_LAYOUT_EVENT } from '../lib/inputBarLay
 import { getInputBarExpandFocusTarget, getInputBarPresentation, INPUT_BAR_EXPAND_EVENT } from '../lib/inputBarPresentation'
 import { filterGalleryTasks, toggleVisibleGallerySelection } from '../lib/galleryPresentation'
 import Select from './Select'
+import { Checkbox } from './Checkbox'
 import ImageModelPicker from './ImageModelPicker'
 import AgentInputOptions from './AgentInputOptions'
 import { pickStudioAssets } from '../lib/portalAssets'
@@ -728,6 +729,7 @@ export default function InputBar() {
     : isFalTextToImage && params.size === 'auto' ? DEFAULT_FAL_IMAGE_SIZE : params.size
   const displaySize = normalizeImageSize(sizeForControls) || DEFAULT_PARAMS.size
   const usesGeminiParamControls = usesGeminiImageParams(activeImageModel)
+  const usesNanoBanana3Controls = isNanoBanana3Model(activeImageModel)
   const usesGeminiGalleryParams = appMode === 'gallery' && usesGeminiImageParams(galleryModel)
   const transparentOutputAvailable = appMode === 'gallery' && !usesGeminiGalleryParams && !usesMidjourneyControls && !usesSeedream55Controls
   const showTransparentOutputControl = transparentOutputAvailable && (params.output_format === 'png' || isVectorOrAnimatedFormat(params.output_format))
@@ -737,6 +739,7 @@ export default function InputBar() {
   const transparentOutputEnabled = showTransparentOutputControl && params.transparent_output
   const geminiAspectRatio = normalizeGeminiAspectRatio(params.geminiAspectRatio ?? params.size)
   const geminiImageSize = normalizeGeminiImageSize(params.geminiImageSize ?? '2K')
+  const nanoBanana3LayerDecompositionHint = '如果需要拆分图层，请在提示词中明确写出；只勾选位图分层不会触发拆分。'
   const pickerImageSize = usesSeedream55Controls ? seedream55Size.resolution
     : usesGeminiParamControls ? geminiImageSize : getImageSizeTier(sizeForControls)
   const geminiRatioOptions = GEMINI_ASPECT_RATIOS.map((ratio) => ({
@@ -761,7 +764,7 @@ export default function InputBar() {
     ),
     value: ratio,
   }))
-  const geminiImageSizeOptions = GEMINI_IMAGE_SIZES.map((imageSize) => ({
+  const geminiImageSizeOptions = GEMINI_IMAGE_SIZES.filter(imageSize => imageSize !== '8K' || usesNanoBanana3Controls).map((imageSize) => ({
     label: `${imageSize} / ${getGeminiOutputPixels(geminiAspectRatio, imageSize)}`,
     value: imageSize,
   }))
@@ -2005,6 +2008,9 @@ export default function InputBar() {
                   geminiAspectRatio,
                   geminiImageSize: nextImageSize,
                   geminiOutputPixels: nextOutputPixels,
+                  ...(usesNanoBanana3Controls && (nextImageSize === '8K' || geminiImageSize === '8K')
+                    ? { nanoBanana3LayerDecomposition: false }
+                    : {}),
                 })
               }}
               options={geminiImageSizeOptions}
@@ -2013,6 +2019,65 @@ export default function InputBar() {
               truncateOptionLabel={false}
             />
           </label>
+          {usesNanoBanana3Controls && (
+            <>
+              <div data-param="nano-banana-3-features" aria-label="第二行功能区" className="order-2 col-span-full grid min-w-0 grid-cols-2 items-center justify-items-center gap-2 sm:grid-cols-4">
+                <label data-param="nano-banana-3-thinking" className="flex min-w-0 flex-row items-center justify-center gap-1" title="生成图像前的推理强度。推理更强时通常会多花一些时间。">
+                  <span className="shrink-0 text-gray-400 dark:text-gray-500">Thinking</span>
+                  <div className="w-24 shrink-0">
+                    <Select
+                      value={params.nanoBanana3ThinkingLevel ?? 'OFF'}
+                      onChange={(value) => setParams({ nanoBanana3ThinkingLevel: value === 'OFF' ? undefined : value as 'LOW' | 'MEDIUM' | 'HIGH' })}
+                      options={[
+                        { label: '关闭', value: 'OFF' },
+                        { label: 'LOW', value: 'LOW' },
+                        { label: 'MEDIUM', value: 'MEDIUM' },
+                        { label: 'HIGH', value: 'HIGH' },
+                      ]}
+                      triggerTitle="生成图像前的推理强度。推理更强时通常会多花一些时间。"
+                      className={selectClass}
+                    />
+                  </div>
+                </label>
+                <div className="flex min-w-0 items-center justify-center" title="允许模型使用 Google 搜索实时信息，可能产生额外搜索费用。">
+                  <Checkbox
+                    label="Google Search"
+                    aria-label="Google Search"
+                    title="允许模型使用 Google 搜索实时信息，可能产生额外搜索费用。"
+                    checked={params.nanoBanana3GoogleSearch === true}
+                    onChange={(checked) => setParams({ nanoBanana3GoogleSearch: checked })}
+                    className="min-h-8 min-w-0 px-1"
+                  />
+                </div>
+                <div className="flex min-w-0 items-center justify-center" title="生成带透明 Alpha 通道的图片背景。">
+                  <Checkbox
+                    label="透明背景"
+                    aria-label="透明背景"
+                    title="生成带透明 Alpha 通道的图片背景。"
+                    checked={params.nanoBanana3TransparentBackground === true}
+                    onChange={(checked) => setParams({ nanoBanana3TransparentBackground: checked })}
+                    className="min-h-8 min-w-0 px-1"
+                  />
+                </div>
+                <div className="flex min-w-0 flex-col items-center justify-center" title={`输出可以分别编辑的位图图层。${nanoBanana3LayerDecompositionHint} 8K 分辨率不支持分层。`}>
+                  <Checkbox
+                    label="位图分层"
+                    aria-label="位图分层"
+                    checked={geminiImageSize !== '8K' && params.nanoBanana3LayerDecomposition === true}
+                    disabled={geminiImageSize === '8K'}
+                    title={geminiImageSize === '8K'
+                      ? `8K 不支持位图分层。${nanoBanana3LayerDecompositionHint}`
+                      : nanoBanana3LayerDecompositionHint}
+                    onChange={(checked) => setParams({ nanoBanana3LayerDecomposition: checked })}
+                    className="min-h-8 min-w-0 px-1"
+                  />
+                  {geminiImageSize === '8K' && (
+                    <span className="pl-1 text-[10px] leading-3 text-gray-500 dark:text-gray-400">8K 不支持位图分层</span>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </>
       ) : (
         <>
@@ -2084,7 +2149,7 @@ export default function InputBar() {
         </>
       )}
       <label
-        className="relative flex flex-col gap-0.5"
+        className={`relative flex flex-col gap-0.5 ${usesNanoBanana3Controls ? 'order-1' : ''}`}
         onMouseEnter={showAgentNHint}
         onMouseLeave={hideNLimitHint}
         onTouchStart={startAgentNHintTouch}

@@ -1,10 +1,11 @@
 import { SIZE_TIERS, type SizeTier } from './size'
 import { imageLineCatalog } from './imageLineCatalog'
 import { getCatalogLine, getCatalogModelOrder, isCatalogModelVisible, type CatalogScope } from './imageModelCatalog'
+import type { GeminiImageSize } from './geminiImageSizing'
 import { MIDJOURNEY_MODEL, MIDJOURNEY_FAST_MODEL, migrateMidjourneyModel } from './midjourneyVersions'
 import { SEEDREAM_55_MODEL, SEEDREAM_55_VISIONARY_MODEL, SEEDREAM_55_OUTPUT_CREDITS, SEEDREAM_55_REFERENCE_CREDITS, SEEDREAM_55_VISIONARY_OUTPUT_CREDITS, getSeedream55OutputCredits, type Seedream55Size } from './seedream55'
 
-export type ImageModelPriceSize = SizeTier | Seedream55Size
+export type ImageModelPriceSize = SizeTier | Seedream55Size | '8K'
 
 export type BananaModelRoute = 'gemini-native' | 'banana-t3-images' | 'visionary-images' | 'openai-images' | 'openai-responses' | 'midjourney' | 'seedream-images' | 'seedream-visionary-images'
 export type BananaQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -30,7 +31,7 @@ export interface BananaGalleryModel {
   pricePerImageCredits?: number
   groupPrice?: { credits: number; imageCount: number }
   pricePerTaskCredits?: number
-  sizes?: Partial<Record<SizeTier, { requestModel: string; credits: number }>>
+  sizes?: Partial<Record<SizeTier | '8K', { requestModel: string; credits?: number }>>
 }
 
 export const AGENT_TEXT_MODELS = [
@@ -44,6 +45,7 @@ export const AGENT_FIXED_MODEL: AgentTextModel = AGENT_TEXT_MODELS[0].model
 const CATALOG_FAMILY_LABELS = {
   'nano-banana-pro': 'Nano Banana Pro',
   'nano-banana-2.1': 'Nano Banana 2.1',
+  'nano-banana-3': 'Nano Banana 3',
 }
 
 const CATALOG_LINES = imageLineCatalog.lines.map(line => {
@@ -53,7 +55,9 @@ const CATALOG_LINES = imageLineCatalog.lines.map(line => {
     displayName: `${familyLabel}（${line.lineLabel}）`,
     familyLabel,
     supportsReferenceImages: true,
-    capabilities: ['1K / 2K / 4K'],
+    capabilities: line.familyId === 'nano-banana-3'
+      ? ['1K / 2K / 4K / 8K', '网页搜索', '透明背景', '推理强度调节', '多图层分层']
+      : ['1K / 2K / 4K'],
   }
 })
 
@@ -422,11 +426,20 @@ export function getBananaModelById(model: string): BananaGalleryModel | undefine
   return entry ? withCatalogPresentation(entry) : undefined
 }
 
+export function isNanoBanana3Model(model: string): boolean {
+  return getBananaModelById(model)?.familyId === 'nano-banana-3'
+}
+
+export function getGeminiPluginPrefix(model: string): string | undefined {
+  const normalized = normalizeBananaModelId(model)
+  return imageLineCatalog.lines.find(line => line.model === normalized)?.geminiPluginPrefix
+}
+
 export function getRetiredImageModelReplacement(model: string): string | undefined {
   return RETIRED_IMAGE_MODEL_REPLACEMENTS.get(normalizeBananaModelId(model.trim().replace(/^openai\//, '')))
 }
 
-export function getBananaRequestModel(model: string, imageSize: SizeTier): string {
+export function getBananaRequestModel(model: string, imageSize: SizeTier | GeminiImageSize): string {
   return getBananaModelById(model)?.sizes?.[imageSize]?.requestModel ?? model
 }
 
@@ -521,6 +534,9 @@ export function getBananaDesktopParamGridColumnsForMode(
   const activeRoute = getActiveBananaModelRouteForMode(appMode, galleryModel, agentImageModel)
   if (activeRoute === 'seedream-images' || activeRoute === 'seedream-visionary-images') return 'grid-cols-[minmax(0,1fr)_6.5rem_6rem_4rem]'
   if (activeRoute === 'midjourney') return 'grid-cols-[minmax(0,1fr)_6rem_10rem_7rem]'
+  if (isNanoBanana3Model(getActiveBananaModelForMode(appMode, galleryModel, agentImageModel))) {
+    return 'grid-cols-[minmax(0,1fr)_6.5rem_10rem_5rem]'
+  }
   if (usesGeminiImageParams(getActiveBananaModelForMode(appMode, galleryModel, agentImageModel))) {
     return 'grid-cols-[minmax(0,1fr)_6.5rem_10rem_4rem]'
   }

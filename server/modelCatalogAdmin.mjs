@@ -117,7 +117,7 @@ function validateSavedState(value) {
 }
 
 function legacyPublicCatalog(catalog) {
-  return { ...catalog, families: catalog.families.map(family => ({
+  return { ...catalog, families: catalog.families.filter(family => family.id !== 'nano-banana-3').map(family => ({
     ...family, lines: family.lines.filter(line => line.model !== 'Midjourney-v8.2-Fast'),
   })) };
 }

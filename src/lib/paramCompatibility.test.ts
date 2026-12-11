@@ -122,6 +122,51 @@ describe('parameter compatibility', () => {
     })
   })
 
+  it('hydrates old Nano Banana 3 parameters with disabled feature defaults', () => {
+    const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', model: 'gemini-nano-banana-3-offical' })
+    const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
+    const oldParams = { ...DEFAULT_PARAMS }
+    delete (oldParams as Partial<typeof DEFAULT_PARAMS>).nanoBanana3GoogleSearch
+    delete (oldParams as Partial<typeof DEFAULT_PARAMS>).nanoBanana3TransparentBackground
+    delete (oldParams as Partial<typeof DEFAULT_PARAMS>).nanoBanana3LayerDecomposition
+
+    expect(normalizeParamsForSettings(oldParams, settings)).toMatchObject({
+      nanoBanana3ThinkingLevel: undefined,
+      nanoBanana3GoogleSearch: false,
+      nanoBanana3TransparentBackground: false,
+      nanoBanana3LayerDecomposition: false,
+    })
+  })
+
+  it('preserves Nano Banana 3 feature choices only for its two Gemini-native models', () => {
+    const options = {
+      nanoBanana3ThinkingLevel: 'HIGH',
+      nanoBanana3GoogleSearch: true,
+      nanoBanana3TransparentBackground: true,
+      nanoBanana3LayerDecomposition: true,
+    } as const
+    for (const model of ['gemini-nano-banana-3-offical', 'gemini-nano-banana-3']) {
+      const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', model })
+      const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
+      expect(normalizeParamsForSettings({ ...DEFAULT_PARAMS, ...options }, settings)).toMatchObject(options)
+    }
+
+    const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', model: 'gemini-3-pro-image-preview' })
+    const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
+    expect(normalizeParamsForSettings({ ...DEFAULT_PARAMS, ...options }, settings)).toMatchObject({
+      nanoBanana3ThinkingLevel: undefined,
+      nanoBanana3GoogleSearch: false,
+      nanoBanana3TransparentBackground: false,
+      nanoBanana3LayerDecomposition: false,
+    })
+  })
+
+  it('keeps 8K exclusive to Nano Banana 3 during Gemini parameter normalization', () => {
+    const profile = createDefaultOpenAIProfile({ apiKey: 'test-key', model: 'gemini-3-pro-image-preview' })
+    const settings = normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id })
+    expect(normalizeParamsForSettings({ ...DEFAULT_PARAMS, geminiImageSize: '8K' as never }, settings).geminiImageSize).toBe('4K')
+  })
+
   it('limits Seedream explicit sizes to 2K while preserving other OpenAI model behavior', () => {
     const seedreamProfile = createDefaultOpenAIProfile({
       apiKey: 'test-key',

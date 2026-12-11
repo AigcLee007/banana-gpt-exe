@@ -31,7 +31,7 @@ describe('image model picker', () => {
 
   it('renders each model once and only the browsed family routes with right-aligned prices', () => {
     const html = renderPanel()
-    expect(html.match(/data-family-id=/g)).toHaveLength(7)
+    expect(html.match(/data-family-id=/g)).toHaveLength(8)
     expect(html).not.toContain('data-family-id="seedream-5-pro"')
     expect(html).not.toContain('Flare')
     expect(html).not.toContain('data-family-id="nano-banana-2"')
@@ -110,7 +110,7 @@ describe('image model picker', () => {
   })
 
   it.each(['gallery', 'agent'] as const)('uses uniform cards and a price heading across every family in %s', scope => {
-    for (const familyId of ['nano-banana-pro', 'nano-banana-2.1', 'gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst', 'gpt-image-2', 'seedream-v5.5', 'midjourney-v82']) {
+    for (const familyId of ['nano-banana-pro', 'nano-banana-2.1', 'nano-banana-3', 'gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst', 'gpt-image-2', 'seedream-v5.5', 'midjourney-v82']) {
       const html = renderToStaticMarkup(<ImageModelPickerContent value="gemini-3-pro-image-preview" familyId={familyId}
         imageSize="2K" scope={scope} onFamilyChange={vi.fn()} onChange={vi.fn()} />)
       const cards = html.match(/data-image-line-card=/g) ?? []

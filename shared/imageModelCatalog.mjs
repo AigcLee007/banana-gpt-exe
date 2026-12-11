@@ -8,11 +8,14 @@ const identities = new Map(defaults.families.map(family => [family.id, new Set(f
 const fastFamilyId = 'midjourney-v82'
 const fastModel = 'Midjourney-v8.2-Fast'
 const fastDefault = defaults.families.find(family => family.id === fastFamilyId).lines.find(line => line.model === fastModel)
+const nanoBanana3FamilyId = 'nano-banana-3'
+const nanoBanana3Default = defaults.families.find(family => family.id === nanoBanana3FamilyId)
 
 // Presentation only: identities, protocols, prices and capabilities cannot be changed here.
 export function parseImageModelCatalog(value) {
+  const hasNanoBanana3 = Array.isArray(value?.families) && value.families.some(family => family?.id === nanoBanana3FamilyId)
   if (!keys(value, ['schemaVersion', 'families']) || value.schemaVersion !== 1 || !Array.isArray(value.families)
-    || value.families.length !== identities.size) return null
+    || value.families.length !== identities.size - (hasNanoBanana3 ? 0 : 1)) return null
   const seen = new Set()
   const families = []
   for (const family of value.families) {
@@ -37,8 +40,10 @@ export function parseImageModelCatalog(value) {
     }
     families.push({ id: family.id, label: family.label.trim(), visibleIn: { ...family.visibleIn }, lines })
   }
-  // The legacy public projection must remain usable by installed clients that do not know Fast.
+  if (!hasNanoBanana3) families.push(structuredClone(nanoBanana3Default))
+  // The legacy projection remains usable by clients that do not know Fast or Nano Banana 3.
   if (!['gallery', 'agent'].every(scope => families.some(family => family.visibleIn[scope]
-    && family.lines.some(line => line.model !== fastModel && line.visibleIn[scope])))) return null
+    && family.lines.some(line => line.model !== fastModel && line.model !== 'gemini-nano-banana-3-offical'
+      && line.model !== 'gemini-nano-banana-3' && line.visibleIn[scope])))) return null
   return { schemaVersion: 1, families }
 }
