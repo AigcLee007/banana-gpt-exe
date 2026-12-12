@@ -98,6 +98,26 @@ describe('Docker API proxy config', () => {
     expect(nginxConfig).toContain('proxy_pass $model_catalog_public/image-model-catalog.json$is_args$args;')
   })
 
+  it('forwards only the two exact Nano Banana 3 plugin paths to the Gemini relay', () => {
+    const route = nginxConfig.match(/location ~ (\S*routek-banana3\S*) \{([\s\S]*?)\n    \}/)
+    expect(route).not.toBeNull()
+    const allowedPath = new RegExp(route![1])
+    for (const path of [
+      '/api-proxy/nano-banana/v1beta/models/gemini-nano-banana-3-offical:generateContent',
+      '/api-proxy/routek-banana3/v1beta/models/gemini-nano-banana-3:generateContent',
+    ]) expect(allowedPath.test(path)).toBe(true)
+    for (const path of [
+      '/api-proxy/nano-banana/v1beta/models/gemini-nano-banana-3:generateContent',
+      '/api-proxy/routek-banana3/v1beta/models/gemini-nano-banana-3-offical:generateContent',
+      '/api-proxy/routek-banana3/v1beta/models/gemini-nano-banana-3:streamGenerateContent',
+    ]) expect(allowedPath.test(path)).toBe(false)
+    expect(route![2]).toContain('if ($request_method != POST) { return 405; }')
+    expect(route![2]).toContain('if ($args != "") { return 403; }')
+    expect(route![2]).toContain('rewrite ^/api-proxy/(.*)$ /$1 break;')
+    expect(route![2]).toContain('proxy_pass https://vip.aittco.com;')
+    expect(route![2]).toContain('proxy_set_header Authorization $http_authorization;')
+  })
+
   it('allows proxied billing quota requests as GET-only endpoints', () => {
     expect(nginxConfig).toMatch(/location \/api-proxy\/dashboard\/billing\//)
     expect(nginxConfig).toMatch(/location \/api-proxy\/v1\/dashboard\/billing\//)
