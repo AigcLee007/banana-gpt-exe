@@ -1,7 +1,56 @@
+import { isSiteUrl } from './migrateCredentials'
+import type { WorkbenchBridge } from './contracts'
+
+export type H3Candidate = { id: string; createdAt: number }
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value)
+}
+
+function eligible(task: unknown) {
+  if (
+    !isRecord(task) ||
+    task.adapter !== 'h3' ||
+    task.recoverable === false ||
+    (task.status !== 'queued' && task.status !== 'running')
+  )
+    return
+  const profile = task.apiProfile
+  if (
+    !isRecord(profile) ||
+    !isSiteUrl(profile.baseUrl) ||
+    !validId(profile.profileId) ||
+    profile.profileId === 'portal-managed' ||
+    (task.apiProfileId != null && task.apiProfileId !== profile.profileId) ||
+    !validId(task.id) ||
+    !validId(task.remoteTaskId) ||
+    typeof profile.apiKey !== 'string' ||
+    !/^[!-~]{1,8192}$/.test(profile.apiKey.trim())
+  )
+    return
+  return {
+    localId: task.id,
+    remoteId: task.remoteTaskId,
+    profileId: profile.profileId,
+    apiKey: profile.apiKey.trim(),
+  }
+}
+
+export async function queryH3(id: string, bridge: Pick<WorkbenchBridge, 'pollH3'>) {
+  const { getVideoTask } = await import('../../lib/videoDb')
+  const task = eligible(await getVideoTask(id))
+  if (!task || task.localId !== id) throw Error('TASK_CHANGED')
+  return bridge.pollH3(task)
+}
+
 const DB_NAME = 'gpt-image-playground'
 const STORE = 'videoTasks'
 
-type VideoAudit = { total: number, withKey: number, pendingWithKey: number, unreadable: number }
+type VideoAudit = {
+  total: number
+  withKey: number
+  pendingWithKey: number
+  unreadable: number
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -38,7 +87,7 @@ function openExisting(): Promise<IDBDatabase> {
   })
 }
 
-function scan(db: IDBDatabase, result: VideoAudit): Promise<void> {
+function scan(db: IDBDatabase, result: VideoAudit, offer?: (item: H3Candidate) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly')
     tx.oncomplete = () => resolve()
@@ -48,20 +97,27 @@ function scan(db: IDBDatabase, result: VideoAudit): Promise<void> {
     request.onsuccess = () => {
       const cursor = request.result
       if (!cursor) return
-      countTask(result, cursor.value)
+      const row = cursor.value
+      countTask(result, row)
+      if (offer && eligible(row)) {
+        offer({
+          id: row.id,
+          createdAt: Number.isSafeInteger(row.createdAt) ? row.createdAt : 0,
+        })
+      }
       cursor.continue()
     }
   })
 }
 
-export async function auditVideoCredentials(): Promise<VideoAudit> {
+export async function auditVideoCredentials(offer?: (item: H3Candidate) => void): Promise<VideoAudit> {
   const result = { total: 0, withKey: 0, pendingWithKey: 0, unreadable: 0 }
   let db: IDBDatabase | undefined
   try {
-    if (!(await indexedDB.databases()).some(entry => entry.name === DB_NAME)) return result
+    if (!(await indexedDB.databases()).some((entry) => entry.name === DB_NAME)) return result
     db = await openExisting()
     db.onversionchange = () => db?.close()
-    if (db.objectStoreNames.contains(STORE)) await scan(db, result)
+    if (db.objectStoreNames.contains(STORE)) await scan(db, result, offer)
   } catch {
     result.unreadable++
   } finally {

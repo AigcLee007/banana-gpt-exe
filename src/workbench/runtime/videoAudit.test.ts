@@ -78,3 +78,36 @@ it('counts only nonblank snapshot keys and separates active work using a readonl
   expect(db.transaction).toHaveBeenCalledWith('videoTasks', 'readonly')
   expect(db.close).toHaveBeenCalledOnce()
 })
+
+it('only offers pending first-party H3 records and keeps keys out of the list', async () => {
+  const apiProfile = {
+    apiKey: 'private',
+    baseUrl: 'https://vip.aittco.com/v1',
+    profileId: 'p',
+  }
+  const task = {
+    apiProfile,
+    apiProfileId: 'p',
+    adapter: 'h3',
+    id: 'local',
+    remoteTaskId: 'remote',
+    status: 'queued',
+    createdAt: 123,
+  }
+  installHistory([
+    task,
+    { ...task, adapter: 'sd' },
+    { ...task, status: 'done' },
+    { ...task, apiProfileId: 'other' },
+    { ...task, remoteTaskId: '../test' },
+    { ...task, apiProfile: { ...apiProfile, baseUrl: 'https://example.com' } },
+    {
+      ...task,
+      apiProfile: { ...apiProfile, profileId: 'portal-managed' },
+      apiProfileId: 'portal-managed',
+    },
+  ])
+  const list: unknown[] = []
+  await auditVideoCredentials((item) => list.push(item))
+  expect(list).toEqual([{ id: 'local', createdAt: 123 }])
+})

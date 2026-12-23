@@ -12,20 +12,20 @@ type Audit = { withKey: number; site: number; legacyPrompts: number; unreadable:
 const empty = (): Audit => ({ withKey: 0, site: 0, legacyPrompts: 0, unreadable: false })
 
 // No provider inference, custom paths, userinfo, query strings or untrusted origins.
-function site(url: unknown) {
+export function isSiteUrl(url: unknown) {
   return typeof url === 'string' && /^https:\/\/vip\.aittco\.com(?::443)?(?:\/v1)?\/?$/i.test(url.trim())
 }
 function eligible(profile: Candidate) {
   return (
     profile.provider === 'openai' &&
     !profile.locked &&
-    site(profile.baseUrl) &&
+    isSiteUrl(profile.baseUrl) &&
     typeof profile.apiKey === 'string' &&
     /^[!-~]{1,8192}$/.test(profile.apiKey.trim())
   )
 }
 function selected(settings: Settings) {
-  if (settings.locked || !settings.activeProfileId || !site(settings.baseUrl)) return
+  if (settings.locked || !settings.activeProfileId || !isSiteUrl(settings.baseUrl)) return
   const matches = settings.profiles?.filter((item) => item.id === settings.activeProfileId)
   if (matches?.length !== 1) return
   const profile = matches[0]
@@ -73,7 +73,7 @@ export function auditLegacySettings(storage?: Pick<Storage, 'getItem'>): Audit {
       if (typeof settings.apiKey !== 'string') throw Error()
       if (settings.apiKey.trim()) {
         result.withKey++
-        if (!profiles.length && !settings.locked && site(settings.baseUrl)) result.site++
+        if (!profiles.length && !settings.locked && isSiteUrl(settings.baseUrl)) result.site++
       }
     }
     if (Array.isArray(state.dismissedCodexCliPrompts)) {
