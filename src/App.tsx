@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { initStore } from './store'
 import { useStore } from './store'
 import { buildSettingsFromUrlParams, clearUrlSettingParams, hasUrlSettingParams } from './lib/urlSettings'
@@ -39,6 +39,10 @@ import ColorGradingEditor from './components/ColorGradingEditor'
 import DesktopUpdateDialog from './components/DesktopUpdateDialog'
 import { useDesktopUpdater } from './hooks/useDesktopUpdater'
 
+import { requestedLegacyMode, resolveScreen } from './workbench/navigation'
+
+const DesktopWorkbench = lazy(() => import('./workbench/DesktopWorkbench'))
+
 export default function App() {
   const desktopUpdate = useDesktopUpdater()
   useEffect(() => installStudioAssets(), [])
@@ -59,6 +63,13 @@ export default function App() {
   const [dismissedDesktopVersion, setDismissedDesktopVersion] = useState<string | null>(null)
   const currentVersionRef = useRef(createCurrentVersionSnapshot())
   const isDesktop = isDesktopRuntime()
+  const managed = Boolean(window.__AAP__?.baseUrl)
+  const enabled = isDesktop && window.desktopWorkbenchEnabled === true
+  const [view, setView] = useState<'workbench' | 'legacy'>(() =>
+    requestedLegacyMode(new URLSearchParams(window.location.search)) ? 'legacy' : 'workbench',
+  )
+  const [workbenchDraft, setWorkbenchDraft] = useState('')
+  const screen = resolveScreen(isDesktop, managed, enabled, view, appMode)
   const hasRunningTasks = tasks.some((task) => task.status === 'running')
 
   useEffect(() => {
@@ -72,8 +83,8 @@ export default function App() {
     const nextSettings = buildSettingsFromUrlParams(useStore.getState().settings, searchParams)
 
     setSettings(nextSettings)
-    const requestedMode = searchParams.get('mode')
-    if (requestedMode === 'gallery' || requestedMode === 'video' || requestedMode === 'agent') {
+    const requestedMode = requestedLegacyMode(searchParams)
+    if (requestedMode) {
       useStore.getState().setAppMode(requestedMode)
     }
 
@@ -207,25 +218,41 @@ export default function App() {
 
   return (
     <>
-      {!window.__AAP__?.baseUrl && <Header />}
-      {appMode === 'agent' ? (
-        <AgentWorkspace />
-      ) : appMode === 'video' ? (
-        <VideoWorkspace />
+      {screen === 'workbench' ? (
+        <Suspense fallback={null}>
+          <DesktopWorkbench
+            prompt={workbenchDraft} setPrompt={setWorkbenchDraft}
+            onLegacy={(mode) => {
+              const state = useStore.getState()
+              if (state.appMode !== mode) state.setAppMode(mode)
+              if (useStore.getState().appMode === mode) setView('legacy')
+            }}
+            onSettings={() => useStore.getState().setShowSettings(true)}
+          />
+        </Suspense>
       ) : (
-        <main
-          data-home-main
-          data-drag-select-surface
-          className="pb-[calc(var(--input-bar-clearance,12rem)+1.5rem)] transition-[padding-bottom] duration-300 motion-reduce:transition-none"
-        >
-          <div className="safe-area-x max-w-7xl mx-auto">
-            <SearchBar />
-            <TaskGrid />
-          </div>
-        </main>
+        <>
+          {!managed && <Header onWorkbench={enabled ? () => setView('workbench') : undefined} />}
+          {appMode === 'agent' ? (
+            <AgentWorkspace />
+          ) : appMode === 'video' ? (
+            <VideoWorkspace />
+          ) : (
+            <main
+              data-home-main
+              data-drag-select-surface
+              className="pb-[calc(var(--input-bar-clearance,12rem)+1.5rem)] transition-[padding-bottom] duration-300 motion-reduce:transition-none"
+            >
+              <div className="safe-area-x max-w-7xl mx-auto">
+                <SearchBar />
+                <TaskGrid />
+              </div>
+            </main>
+          )}
+          {appMode !== 'video' && <InputBar />}
+          {appMode !== 'video' && <DetailModal />}
+        </>
       )}
-      {appMode !== 'video' && <InputBar />}
-      {appMode !== 'video' && <DetailModal />}
       <Lightbox />
       <SettingsModal />
       <UpscaleDialog />

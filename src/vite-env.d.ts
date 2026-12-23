@@ -8,6 +8,10 @@ declare const __DEV_PROXY_CONFIG__: unknown
 declare const __UPSTREAM_URL__: string | undefined
 declare const __AITTCO_UPSTREAM_URL__: string | undefined
 
+interface Window {
+  readonly desktopWorkbenchEnabled?: boolean
+}
+
 interface ImportMetaEnv {
   readonly VITE_DEFAULT_API_URL?: string
   readonly VITE_UPSTREAM_URL?: string

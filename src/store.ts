@@ -778,6 +778,7 @@ interface AppState {
   agentEditingConversationId: string | null
   agentGeneratingTitleIds: Record<string, true>
   createAgentConversation: () => string
+  createAgentDraft: (prompt: string) => string
   setActiveAgentConversationId: (id: string | null) => void
   setActiveAgentRoundId: (conversationId: string, roundId: string | null) => void
   renameAgentConversation: (id: string, title: string) => void
@@ -1350,9 +1351,15 @@ export const useStore = create<AppState>()(
           return latestConversation.id
         }
 
-        const conversation = createAgentConversation(now)
+        return get().createAgentDraft('')
+      },
+      createAgentDraft: (prompt) => {
+        const conversation = createAgentConversation()
         set((state) => {
-          const agentInputDrafts = saveActiveAgentInputDrafts(state)
+          const saved = saveActiveAgentInputDrafts(state)
+          const agentInputDrafts = prompt ? setAgentInputDraft(saved, conversation.id, {
+            prompt, inputImages: [], maskDraft: null, maskEditorImageId: null,
+          }) : saved
           return {
             agentConversations: [
               ...state.agentConversations,

@@ -18,7 +18,7 @@ const THEME_OPTIONS: Array<{ label: string; value: ThemeMode }> = [
   { label: '米黄', value: 'sepia' },
 ]
 
-export default function Header() {
+export default function Header({ onWorkbench }: { onWorkbench?: () => void }) {
   const appMode = useStore((s) => s.appMode)
   const setAppMode = useStore((s) => s.setAppMode)
   const setShowSettings = useStore((s) => s.setShowSettings)
@@ -226,6 +226,15 @@ export default function Header() {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {onWorkbench && (
+              <button
+                type="button"
+                onClick={onWorkbench}
+                className="rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-900"
+              >
+                返回工作台
+              </button>
+            )}
             <HomeContactActions placement="desktop" onOpenSupport={() => setSupportOpen(true)} />
             <div ref={themeMenuRef} className="relative" {...themeTooltip.handlers}>
               <button

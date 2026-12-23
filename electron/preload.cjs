@@ -1,5 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+if (typeof process !== 'undefined' && process.isMainFrame &&
+    process.argv.includes(`--aittco-workbench=${location.protocol}//${location.host}`)) {
+  contextBridge.exposeInMainWorld('desktopWorkbenchEnabled', true)
+}
+
 contextBridge.exposeInMainWorld('desktopUpdater', Object.freeze({
   getState: () => ipcRenderer.invoke('desktop-update:state'),
   check: () => ipcRenderer.invoke('desktop-update:check'),

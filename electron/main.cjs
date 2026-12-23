@@ -25,6 +25,9 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 function createWindow() {
+  const entry = isDev ? process.env.VITE_DEV_SERVER_URL : 'app://local/index.html'
+  const { protocol, host } = new URL(entry)
+  const workbenchOrigin = process.env.AITTCO_WORKBENCH === '1' ? `${protocol}//${host}` : ''
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -34,6 +37,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--aittco-workbench=${workbenchOrigin}`],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -53,11 +57,7 @@ function createWindow() {
     return { action: 'deny' }
   })
 
-  if (isDev) {
-    win.loadURL(process.env.VITE_DEV_SERVER_URL)
-  } else {
-    win.loadURL('app://local/index.html')
-  }
+  win.loadURL(entry)
 }
 
 app.whenReady().then(() => {

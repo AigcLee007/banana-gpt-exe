@@ -28,6 +28,11 @@ vi.mock('./ViewportTooltip', () => ({
 
 import Header from './Header'
 
+it('shows the workbench return button only when navigation is available', () => {
+  expect(renderToStaticMarkup(<Header />)).not.toContain('返回工作台')
+  expect(renderToStaticMarkup(<Header onWorkbench={vi.fn()} />)).toContain('返回工作台')
+})
+
 describe('header upscale entry', () => {
   it('places the 8K action beside the gallery entry in desktop and mobile navigation', () => {
     const html = renderToStaticMarkup(<Header />)

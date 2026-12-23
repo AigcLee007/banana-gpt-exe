@@ -40,6 +40,22 @@ async function reloadPersistedState() {
 }
 
 describe('workspace input hydration through actual Zustand persistence', () => {
+  it('hands off a workbench prompt without reusing an empty conversation with a draft', () => {
+    const state = store.useStore.getState()
+    state.setPrompt('unfinished')
+    state.setAppMode('gallery')
+    state.setAppMode('agent')
+    state.createAgentDraft('new prompt')
+    const next = store.useStore.getState()
+    expect(next.activeAgentConversationId).not.toBe('conversation')
+    expect(next.prompt).toBe('new prompt')
+    expect(next.agentConversations).toHaveLength(2)
+    next.setActiveAgentConversationId('conversation')
+    expect(store.useStore.getState().prompt).toBe('unfinished')
+    next.setAppMode('gallery')
+    expect(store.useStore.getState().prompt).toBe('Gallery only')
+  })
+
   it('preserves favorites, pending work and Agent branches across legacy mode changes', () => {
     const { params, agentConversations, setAppMode } = store.useStore.getState()
     const common = { prompt: 'scene', params, inputImageIds: [], error: null, createdAt: 1 }
