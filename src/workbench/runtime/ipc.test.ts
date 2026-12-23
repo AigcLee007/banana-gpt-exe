@@ -115,6 +115,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
   const api = globals.get('workbench')!
   expect(Object.keys(api).sort()).toEqual([
     'cancelH3',
+    'cancelImage',
     'chooseProject',
     'connect',
     'connectionStatus',
@@ -123,7 +124,9 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'downloadH3',
     'h3Account',
     'h3Receipt',
+    'imageAccount',
     'listModels',
+    'nextImage',
     'onEvent',
     'pollH3',
     'protectH3',
@@ -135,6 +138,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'start',
     'stop',
     'submitH3',
+    'submitImage',
   ])
   const first = vi.fn(),
     second = vi.fn()

@@ -663,3 +663,75 @@ it('does not offer a memory-only workbench login for billable H3 tasks', async (
   await c.connect(key)
   await expect(c.h3Account()).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
 })
+
+const imageFields = {model:'gpt-image-2',prompt:'river',size:'1024x1024',output_format:'png',moderation:'auto'}
+it('pins image generation to a separate selection, fixed route and sanitized response', async () => {
+  const { open } = fixture()
+  let calls = 0
+  const c = createConnection({vault:open(),revoke(){},request:async (url:string, init:RequestInit) => {
+    if (url.endsWith('/models')) return Response.json({data:[{id:'gpt-image-2'}]})
+    calls++
+    expect(url).toBe('https://vip.aittco.com/v1/images/generations')
+    expect(init).toMatchObject({method:'POST',redirect:'error',credentials:'omit'})
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer '+key)
+    expect(JSON.parse(String(init.body))).toEqual({...imageFields,response_format:'b64_json'})
+    return Response.json({data:[{b64_json:'YWJj',secret:key}],secret:key})
+  }})
+  await c.connect(key)
+  const account = await c.imageAccount()
+  const job = {localId:'img1',accountId:account.accountId,fields:imageFields}
+  await expect(c.submitImage({...job,accountId:(await c.h3Account()).accountId})).rejects.toThrow('STALE_PROFILE')
+  for(const bad of [{url:'https://other.invalid'}, {apiKey:key}, {fields:{...imageFields,model:'other'}},
+    {fields:{...imageFields,headers:{}}}, {files:[{field:'mask',mime:'image/png',bytes:new Uint8Array([1])}]}]) {
+    await expect(c.submitImage({...job,...bad})).rejects.toThrow('BAD_REQUEST')
+  }
+  expect(await c.submitImage(job)).toEqual({b64:'YWJj',partial:false})
+  await c.connect('changed-account-key')
+  await expect(c.submitImage({...job,localId:'img2'})).rejects.toThrow('STALE_PROFILE')
+  expect(calls).toBe(1)
+})
+
+it('preserves multipart image order and mask and reads split SSE previews', async () => {
+  const { open } = fixture()
+  const c = createConnection({vault:open(),revoke(){},request:async (url:string, init:RequestInit) => {
+    if (url.endsWith('/models')) return Response.json({data:[]})
+    expect(url).toBe('https://vip.aittco.com/v1/images/edits')
+    const form = init.body as FormData
+    expect(form.getAll('image[]').map(x => (x as File).size)).toEqual([1,2])
+    expect((form.get('mask') as File).size).toBe(3)
+    const events = [{type:'image_edit.partial_image',b64_json:'YQ==',partial_image_index:0},{type:'image_edit.completed',b64_json:'Yg=='}]
+    return new Response(new ReadableStream({start(controller) {
+      for (const event of events) {
+        controller.enqueue(Buffer.from('da'))
+        controller.enqueue(Buffer.from('ta: '+JSON.stringify(event)+'\r\n\r\n'))
+      }
+      controller.close()
+    }}),{headers:{'content-type':'text/event-stream'}})
+  }})
+  await c.connect(key)
+  const {accountId} = await c.imageAccount()
+  const files = ['image[]','image[]','mask'].map((field,i)=>({field,mime:'image/png',bytes:new Uint8Array(i+1)}))
+  expect(await c.submitImage({localId:'edit',accountId,fields:imageFields,files})).toEqual({b64:'YQ==',partial:true,index:0})
+  expect(await c.nextImage('edit')).toEqual({b64:'Yg==',partial:false})
+  await expect(c.nextImage('edit')).rejects.toThrow('BAD_REQUEST')
+})
+
+it('cancels only the selected image, never replays an ambiguous POST or forwards remote error bodies',async () => {
+  const {open}=fixture()
+  let calls=0
+  const c=createConnection({vault:open(),revoke(){},request:async(url:string,init:RequestInit)=>{
+    if(url.endsWith('/models')) return Response.json({data:[]})
+    calls++
+    if(calls === 1) return new Promise((_,reject)=>init.signal!.addEventListener('abort',()=>reject(Error(key))))
+    return new Response(key,{status:502})
+  }})
+  await c.connect(key)
+  const {accountId}=await c.imageAccount()
+  const job={localId:'cancel',accountId,fields:imageFields}
+  const pending=c.submitImage(job)
+  await expect(c.submitImage(job)).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  c.cancelImage('cancel')
+  await expect(pending).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  await expect(c.submitImage({...job,localId:'other'})).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  expect(calls).toBe(2)
+})

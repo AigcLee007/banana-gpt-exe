@@ -1,3 +1,4 @@
+const { createImages } = require('./imageSubmit.cjs')
 const { origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
@@ -48,15 +49,27 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
   )
 
   // A renderer selection is valid for this login only. Never expose a vault reference.
-  let selection = null
-  function selectedKey(accountId) {
+  const selections = new Map()
+  function selectedKey(kind, accountId) {
+    const selection = selections.get(kind)
     if (!selection || selection.accountId !== accountId ||
         current()?.credentialRef !== selection.ref) throw Error('STALE_PROFILE')
     return vault.resolve({ ...scope, credentialRef: selection.ref })
   }
+  async function selectAccount(kind) {
+    const active = current()
+    if (!active) throw Error('NO_CREDENTIAL')
+    if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+    const key = vault.resolve({ ...scope, credentialRef: active.credentialRef })
+    if (kind === 'h3') vault.sealTask('h3:account-check', key)
+    if (selections.get(kind)?.ref !== active.credentialRef) {
+      selections.set(kind, { ref: active.credentialRef, accountId: require('node:crypto').randomUUID() })
+    }
+    return { accountId: selections.get(kind).accountId, mask: active.mask }
+  }
 
   function invalidate() {
-    selection = null
+    selections.clear()
     controller.abort()
     controller = new AbortController()
     seed = null
@@ -98,18 +111,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         if (!signal.aborted) seed = null
       }
     },
-    async h3Account() {
-      const active = current()
-      if (!active) throw Error('NO_CREDENTIAL')
-      if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
-      const key = vault.resolve({ ...scope, credentialRef: active.credentialRef })
-      vault.sealTask('h3:account-check', key)
-      if (selection?.ref !== active.credentialRef) {
-        selection = { ref: active.credentialRef, accountId: require('node:crypto').randomUUID() }
-      }
-      return { accountId: selection.accountId, mask: active.mask }
-    },
-    ...createSubmissions(vault, request, recovery.signal, sourceFor, selectedKey),
+    h3Account: () => selectAccount('h3'),
+    imageAccount: () => selectAccount('image'),
+    ...createImages(request, recovery.signal, id => selectedKey('image', id)),
+    ...createSubmissions(vault, request, recovery.signal, sourceFor, id => selectedKey('h3', id)),
     async protectH3(task) {
       if (!validH3Submission(task)) throw Error('BAD_REQUEST')
       // Probe encryption before the billable request. A probe never issues a usable credential.

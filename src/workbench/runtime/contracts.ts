@@ -33,7 +33,18 @@ export type H3Post = Omit<H3Ids,'remoteId'> & (
   payload: {model:string; prompt:string; seconds:number; metadata:Record<string, unknown>}
   files?: {field:string; name:string; mime:string; bytes:Uint8Array}[]
 }
+export type ImagePost = {
+  localId: string
+  accountId: string
+  fields: Record<string, unknown>
+  files?: {field:string; bytes:Uint8Array; mime:string}[]
+}
+export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export interface WorkbenchBridge {
+  imageAccount(): Promise<{accountId:string; mask:string}>
+  submitImage(job: ImagePost): Promise<ImageFrame | {rejected:number}>
+  nextImage(localId:string): Promise<ImageFrame>
+  cancelImage(localId:string): Promise<void>
   h3Account(): Promise<H3Account>
   submitH3(task: H3Post): Promise<{rejected:number} | {remoteTaskId:string; status:'queued'|'running'; sealedH3?:string}>
   cancelH3(localId:string): Promise<void>

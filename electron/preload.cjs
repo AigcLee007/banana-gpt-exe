@@ -7,6 +7,10 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
     contextBridge.exposeInMainWorld('workbench', Object.freeze({
       submitH3: task => ipcRenderer.invoke('workbench:submitH3', task),
       cancelH3: id => ipcRenderer.invoke('workbench:cancelH3', id),
+      imageAccount: () => ipcRenderer.invoke('workbench:imageAccount'),
+      submitImage: job => ipcRenderer.invoke('workbench:submitImage', job),
+      nextImage: id => ipcRenderer.invoke('workbench:nextImage', id),
+      cancelImage: id => ipcRenderer.invoke('workbench:cancelImage', id),
       h3Account: () => ipcRenderer.invoke('workbench:h3Account'),
       h3Receipt: ids => ipcRenderer.invoke('workbench:h3Receipt', ids),
       protectH3: task => ipcRenderer.invoke('workbench:protectH3', task),

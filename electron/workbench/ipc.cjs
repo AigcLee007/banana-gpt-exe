@@ -40,7 +40,7 @@ function register(ipc, getMain, getRuntime) {
     })
   }
 }
-const publicErrors = new Set(['H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
+const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE'])
 
 function registerConnection(ipc, getMain, getConnection) {
@@ -49,6 +49,10 @@ function registerConnection(ipc, getMain, getConnection) {
     // Full payload validation happens in createSubmissions before any I/O.
     submitH3: ['submitH3', args => args.length === 1 && validLocalId(args[0]?.localId)],
     cancelH3: ['cancelH3', args => args.length === 1 && validLocalId(args[0])],
+    imageAccount: ['imageAccount', empty],
+    submitImage: ['submitImage', args => args.length === 1 && validLocalId(args[0]?.localId)],
+    nextImage: ['nextImage', args => args.length === 1 && validLocalId(args[0])],
+    cancelImage: ['cancelImage', args => args.length === 1 && validLocalId(args[0])],
     h3Account: ['h3Account', empty],
     h3Receipt: ['h3Receipt', args => args.length === 1 && validLookup(args[0])],
     protectH3: ['protectH3', args => args.length === 1 && validH3Submission(args[0])],
