@@ -1,4 +1,6 @@
 import { canUseImageAccount } from '../lib/nativeImage'
+import { canUseAgentAccount } from '../lib/nativeAgent'
+import { AGENT_TEXT_MODELS, type AgentTextModel } from '../lib/bananaModels'
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse, addImageFromFile, createInputImageFromFile, deleteImageIfUnreferenced, updateTaskInStore, removeMultipleTasks, getCachedImage, ensureImageCached, getActiveAgentRounds } from '../store'
@@ -674,14 +676,21 @@ export default function InputBar() {
     })
   }, [appMode, effectiveSettings, activeProfile.id, agentImageModel])
   const showImageAccount = appMode === 'gallery' && currentActiveProfile.id !== 'portal-managed' && canUseImageAccount(activeProfile)
-  const [billing, setBilling] = useState<'legacy' | 'loading' | 'missing' | {accountId:string;mask:string;model:string}>('legacy')
-  const usingAccount = showImageAccount && billing !== 'legacy'
-  const chosen = usingAccount && typeof billing === 'object' && billing.model === activeProfile.model ? billing : undefined
+  const showAgentAccount = appMode === 'agent' && canUseAgentAccount(currentActiveProfile)
+  type Billing = 'legacy' | 'loading' | 'missing' | {accountId:string;mask:string;model:string}
+  const [imageBilling, setImageBilling] = useState<Billing>('legacy')
+  const [agentBilling, setAgentBilling] = useState<Billing>('legacy')
+  const billing = showAgentAccount ? agentBilling : imageBilling
+  const setBilling = showAgentAccount ? setAgentBilling : setImageBilling
+  const billingModel = showAgentAccount ? settings.agentTextModel : activeProfile.model
+  const usingAccount = (showImageAccount || showAgentAccount) && billing !== 'legacy'
+  const textOnly = showAgentAccount && usingAccount
+  const chosen = usingAccount && typeof billing === 'object' && billing.model === billingModel ? billing : undefined
   async function selectBilling() {
     setBilling('loading')
     try {
-      const account = await window.workbench!.imageAccount()
-      setBilling({...account,model:activeProfile.model})
+      const account = await (showAgentAccount ? window.workbench!.agentAccount() : window.workbench!.imageAccount())
+      setBilling({...account,model:billingModel})
     } catch { setBilling('missing') }
   }
   const hasSubmitApiConfig = usingAccount ? Boolean(chosen) : Boolean(activeProfile.apiKey)
@@ -692,10 +701,13 @@ export default function InputBar() {
     ? maskDraft ? '遮罩编辑' : '生成图像'
     : '请先配置 API'
   const submitTooltipText = activeAgentIsRunning ? '停止生成' : '尚未完成 API 配置，请在右上角设置中进行'
-  const promptPlaceholder = '描述你想生成的图片，可输入 @ 来指定参考图...'
+  const promptPlaceholder = textOnly
+    ? '输入消息，使用工作台账户进行纯文本对话…'
+    : '描述你想生成的图片，可输入 @ 来指定参考图...'
   const submitCurrentMode = useCallback(() => {
     if (appMode === 'agent') {
-      void submitAgentMessage()
+      if (usingAccount && !chosen) return
+      void submitAgentMessage(chosen)
     } else {
       if (usingAccount && !chosen) return
       void submitTask(chosen ? {imageAccount:chosen} : undefined)
@@ -2368,14 +2380,22 @@ export default function InputBar() {
             {portalManaged && <span>收起输入框</span>}
           </button>
 
-          {showImageAccount && (
-            <div data-image-billing className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 pr-10 text-xs text-gray-600 dark:text-gray-300">
+          {(showImageAccount || showAgentAccount) && (
+            <div data-image-billing={showImageAccount || undefined} data-agent-billing={showAgentAccount || undefined}
+              className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 pr-10 text-xs text-gray-600 dark:text-gray-300">
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input type="checkbox" checked={usingAccount} disabled={billing === 'loading'}
                   onChange={event => { if (event.target.checked) void selectBilling(); else setBilling('legacy') }} />
-                使用工作台密钥
+                使用工作台密钥{showAgentAccount && '（纯文本）'}
               </label>
-              <span aria-live="polite">{chosen ? `本站生图将从账户 ${chosen.mask} 扣费` :
+              {textOnly && (
+                <select aria-label="工作台文本模型" value={settings.agentTextModel}
+                  className="rounded-lg border border-gray-300 bg-transparent px-2 py-1 dark:border-white/20"
+                  onChange={event => useStore.getState().setSettings({ agentTextModel: event.target.value as AgentTextModel })}>
+                  {AGENT_TEXT_MODELS.map(item => <option key={item.model} value={item.model}>{item.label}</option>)}
+                </select>
+              )}
+              <span aria-live="polite">{chosen ? showAgentAccount ? `账户 ${chosen.mask} 扣费 · 发送当前分支文本，不生图、不联网搜索` : `本站生图将从账户 ${chosen.mask} 扣费` :
                 billing === 'legacy' ? '当前使用设置中的 API 配置' : billing === 'loading' ? '正在核对连接…' :
                 billing === 'missing' ? '请先在工作台连接中验证并保存密钥' : '模型已变更，请重新选择'}</span>
               {usingAccount && billing !== 'loading' && <button type="button" className="text-blue-500" onClick={selectBilling}>重新选择</button>}
@@ -2407,7 +2427,7 @@ export default function InputBar() {
           <div className={portalManaged && appMode === 'agent' ? 'aap-agent-composer-scroll' : undefined}>
           {appMode === 'agent' && window.__AAP__?.baseUrl && <div className="flex flex-wrap items-center gap-2"><AgentInputOptions /><button type="button" onClick={() => { void pickStudioAssets().catch(() => showToast('素材暂未添加，请重试', 'error')) }} className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-100 dark:border-white/10 dark:text-gray-300 dark:hover:bg-white/5">从素材库选择</button></div>}
           {inputImages.length > 0 && renderImageThumbs()}
-          {usesMidjourneyControls && (
+          {!textOnly && usesMidjourneyControls && (
             <p className="mb-2 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
               Midjourney 参考图会在生成时上传至 Uguu，链接可公开访问，约 3 小时后过期。本地原图保留，每次新建任务重新上传。
             </p>
@@ -2415,7 +2435,7 @@ export default function InputBar() {
 
           {/* 输入框 */}
           <div className="relative grid">
-            {showAtImageMenu && (
+            {!textOnly && showAtImageMenu && (
               <div style={portalManaged && appMode === 'agent' ? undefined : { left: `${menuLeft}px` }} className={`${portalManaged && appMode === 'agent' ? 'relative col-start-1 row-start-2 mt-2 w-full' : 'absolute bottom-full mb-2 w-64'} z-50 overflow-hidden rounded-2xl border border-gray-200/70 bg-white/95 p-1.5 shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:border-white/[0.08] dark:bg-gray-900/95 dark:ring-white/10`}>
                 <div className="px-2 pb-1 pt-0.5 text-[11px] text-gray-400 dark:text-gray-500">选择图片引用</div>
                 <div className="max-h-56 overflow-y-auto custom-scrollbar">
@@ -2509,7 +2529,18 @@ export default function InputBar() {
           </div>
 
           {/* 参数 + 按钮 */}
-          <div className="mt-3">
+          {textOnly ? (
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {inputImages.length || maskDraft ? '请移除图片和遮罩后发送' : '只发送文字，回复完成后显示'}
+              </span>
+              <button type="button" disabled={!activeAgentIsRunning && (!canSubmit || !!inputImages.length || !!maskDraft)}
+                onClick={activeAgentIsRunning ? stopActiveAgentResponse : submitCurrentMode}
+                className={`shrink-0 rounded-xl px-4 py-2 text-sm text-white disabled:opacity-50 ${activeAgentIsRunning ? 'bg-red-500' : 'bg-blue-600'}`}>
+                {activeAgentIsRunning ? '停止生成' : '发送文本'}
+              </button>
+            </div>
+          ) : <div className="mt-3">
             {/* 桌面端布局 */}
             <div className="hidden sm:flex items-end justify-between gap-3">
               {renderParams(desktopParamGridColumns)}
@@ -2671,7 +2702,7 @@ export default function InputBar() {
                 </div>
               </div>
             </div>
-          </div>
+          </div>}
 
           <input
             ref={fileInputRef}

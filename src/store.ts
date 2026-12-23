@@ -1,4 +1,5 @@
 import { canUseImageAccount, isWorkbenchBananaImages, isWorkbenchGemini } from './lib/nativeImage'
+import { canUseAgentAccount, sendAgentText } from './lib/nativeAgent'
 import type { GalleryFilters } from './lib/galleryPresentation'
 import { create } from 'zustand'
 import { withDesktopWork } from './lib/desktopWorkActivity'
@@ -426,6 +427,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
 
   return {
     id: round.id,
+    ...(round.workbenchText === true ? { workbenchText: true } : {}),
     ...(round.midjourneyParams && typeof round.midjourneyParams === 'object' ? { midjourneyParams: { ...round.midjourneyParams } } : {}),
     ...(typeof round.midjourneyModel === 'string' && isMidjourneyModel(round.midjourneyModel) ? { midjourneyModel: round.midjourneyModel } : {}),
     index: typeof round.index === 'number' ? round.index : fallbackIndex + 1,
@@ -3173,7 +3175,7 @@ async function buildAgentApiInput(conversation: AgentConversation, currentRound:
   return input
 }
 
-export async function submitAgentMessage() {
+export async function submitAgentMessage(account?: { accountId: string }) {
   const state = useStore.getState()
   const { settings, prompt, inputImages, maskDraft, params, showToast } = state
   const normalizedSettings = normalizeSettings(settings)
@@ -3184,7 +3186,15 @@ export async function submitAgentMessage() {
     return
   }
 
-  if (validateApiProfile(activeProfile)) {
+  if (account && (!account.accountId || !canUseAgentAccount(getActiveApiProfile(normalizedSettings)))) {
+    showToast('工作台连接不可用，请重新选择。', 'error')
+    return
+  }
+  if (account && (inputImages.length || maskDraft)) {
+    showToast('工作台纯文本对话不支持图片或遮罩，请先移除附件。', 'error')
+    return
+  }
+  if (!account && validateApiProfile(activeProfile)) {
     showToast(`请先完善请求 API 配置：${validateApiProfile(activeProfile)}`, 'error')
     state.setShowSettings(true)
     return
@@ -3197,6 +3207,10 @@ export async function submitAgentMessage() {
   }
 
   const conversation = getActiveAgentConversation()
+  if (conversation.rounds.some(round => Boolean(round.workbenchText) !== Boolean(account))) {
+    showToast('请使用本对话原有的密钥模式，或新建对话后切换。', 'error')
+    return
+  }
   if (conversation.rounds.some((round) => round.status === 'running')) {
     showToast('请等待生成完成，或先停止生成', 'info')
     return
@@ -3259,6 +3273,7 @@ export async function submitAgentMessage() {
   }
   const round: AgentRound = {
     id: roundId,
+    ...(account ? { workbenchText: true } : {}),
     ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
     index: shouldAppendToEditingRound && editingRound ? editingRound.index : parentPath.length + 1,
     parentRoundId,
@@ -3318,15 +3333,19 @@ export async function submitAgentMessage() {
   state.clearMaskDraft()
   state.setAgentEditingRoundId(null)
 
-  if (fallbackTitle) {
+  if (fallbackTitle && !account) {
     void generateAgentConversationTitle(conversation.id, trimmedPrompt, inputImageIds, requestSettings, activeProfile, fallbackTitle)
   }
 
-  void executeAgentRound(conversation.id, roundId, normalizedParams, requestSettings, activeProfile)
+  void executeAgentRound(conversation.id, roundId, normalizedParams, requestSettings, activeProfile, account?.accountId)
 }
 
 export async function regenerateAgentAssistantMessage(conversationId: string, roundId: string) {
   const state = useStore.getState()
+  if (state.agentConversations.find(item => item.id === conversationId)?.rounds.some(round => round.workbenchText)) {
+    state.showToast('请编辑原消息并确认工作台扣费账户后发送。', 'info')
+    return
+  }
   const { settings, params, showToast } = state
   const normalizedSettings = normalizeSettings(settings)
   const activeProfile = createFixedAgentProfile(getActiveApiProfile(normalizedSettings))
@@ -3446,6 +3465,7 @@ async function executeAgentRound(
   params: TaskParams,
   requestSettings: AppSettings,
   activeProfile: ApiProfile,
+  agentAccountId?: string,
 ) {
   const startedAt = Date.now()
   const controller = new AbortController()
@@ -3461,13 +3481,14 @@ async function executeAgentRound(
     const maskDataUrl = round.maskImageId ? await ensureImageCached(round.maskImageId) : undefined
     if (round.maskImageId && !maskDataUrl) throw new Error('遮罩图片已不存在')
 
-    const apiInput = await buildAgentApiInput(conversation, round, latestState.tasks)
+    if (Boolean(round.workbenchText) !== Boolean(agentAccountId)) throw Error('请重新选择工作台账户。')
+    const apiInput = agentAccountId ? [] : await buildAgentApiInput(conversation, round, latestState.tasks)
     if (controller.signal.aborted) throw createAgentAbortError()
     const existingAssistantMessage = round.assistantMessageId
       ? conversation.messages.find((message) => message.id === round.assistantMessageId) ?? null
       : conversation.messages.find((message) => message.roundId === roundId && message.role === 'assistant') ?? null
     const assistantMessageId = existingAssistantMessage?.id ?? genId()
-    const shouldStreamAssistantMessage = activeProfile.streamImages === true
+    const shouldStreamAssistantMessage = !agentAccountId && activeProfile.streamImages === true
     const imageRequestSettings = createAgentImageSettings(requestSettings)
     const imageProfile = getActiveApiProfile(imageRequestSettings)
     let visionaryTimeoutError: Seedream55VisionaryTimeoutError | null = null
@@ -3853,7 +3874,10 @@ async function executeAgentRound(
       if (controller.signal.aborted) throw createAgentAbortError()
       const textBeforeResponse = accumulatedText
       let currentResponseOutputItems: ResponsesOutputItem[] = []
-      const result = await callAgentResponsesApi({
+      const result = agentAccountId
+        ? await sendAgentText(agentAccountId, requestSettings.agentTextModel, conversation,
+          getAgentRoundPath(conversation, roundId), controller.signal)
+        : await callAgentResponsesApi({
         settings: requestSettings,
         profile: activeProfile,
         params,

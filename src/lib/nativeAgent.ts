@@ -1,0 +1,43 @@
+import type { AgentConversation, AgentRound, ApiProfile } from '../types'
+import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
+import type { AgentApiResult } from './agentApi'
+
+export function canUseAgentAccount(profile: ApiProfile) {
+  return typeof window !== 'undefined' && !!window.workbench?.agentAccount && !window.__AAP__?.baseUrl &&
+    profile.id !== 'portal-managed' && profile.provider === 'openai' && isSiteUrl(profile.baseUrl)
+}
+
+export async function sendAgentText(accountId: string, model: string, conversation: AgentConversation,
+  path: AgentRound[], signal: AbortSignal): Promise<AgentApiResult> {
+  const bridge = window.workbench
+  if (!bridge || signal.aborted) throw Error('工作台连接不可用，未提交。')
+  const input: { role: 'user' | 'assistant'; content: string }[] = []
+  for (const round of path) {
+    if (!round.workbenchText) throw Error('请新建工作台文本对话。')
+    if (round.status === 'error') continue
+    input.push({ role: 'user', content: round.prompt })
+    if (round.status === 'done') {
+      const answer = conversation.messages.find(item => item.id === round.assistantMessageId && item.role === 'assistant')
+      if (!answer?.content.trim()) throw Error('历史回复缺失，请新建对话。')
+      input.push({ role: 'assistant', content: answer.content })
+    }
+  }
+  const localId = crypto.randomUUID()
+  const stop = () => { void bridge.cancelAgentText(localId).catch(() => {}) }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const { text } = await bridge.submitAgentText({ localId, accountId, model, input })
+    return { text, images: [], outputItems: [] }
+  } catch (error) {
+    const code = String(error).split(': ').pop()
+    if (code === 'STALE_PROFILE') throw Error('工作台连接已变更，请核对账户和请求记录后重新选择。')
+    if (code === 'MODEL_UNAVAILABLE') throw Error('当前账户未授权此文本模型，请更换模型。')
+    if (code === 'BAD_REQUEST') throw Error('文本格式或长度超限，请缩短内容或新建对话。')
+    if (code === 'INSUFFICIENT_BALANCE') throw Error('工作台账户余额不足。')
+    if (code === 'UNAUTHORIZED' || code === 'FORBIDDEN') throw Error('请检查工作台密钥与模型权限。')
+    if (code === 'RATE_LIMITED') throw Error('请求过于频繁，请稍后重试。')
+    throw Error('未能确认文本请求结果，请先核对本站记录，避免重复扣费。')
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}

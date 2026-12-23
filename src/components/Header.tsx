@@ -142,7 +142,7 @@ export default function Header({ onWorkbench }: { onWorkbench?: () => void }) {
             )}
           </div>
 
-          {appMode === 'agent' && activeConversation && (
+          {appMode === 'agent' && activeConversation && !activeConversation.rounds.some(round => round.workbenchText) && (
             <div data-agent-header-title className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden sm:flex max-w-[30%]">
               <button
                 type="button"
