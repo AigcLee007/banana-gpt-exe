@@ -178,6 +178,11 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 主进程固定向本站 `/v1/videos` 发送一次 POST，校验模型、帧角色及素材，重建 JSON 或 multipart，请求超时 120 秒。首尾帧 JSON 或参考文件合计上限 128 MiB。按本地 ID 取消本次网络请求，不能撤销服务端已受理的任务。
 - [x] 发送前在本地 SQLite 原子登记任务 ID 摘要，写入失败不发送，同一 ID 即使重启也不再次发送。收到有效远端 ID 后尝试加密保存回执，保存失败仍返回已知 ID。回执按配置和本地 ID 绑定，7 天内可读，过期密文在下一次登记时清除，保留摘要和登记时间。详情页只预填，关联仍由用户确认并执行只读核对。没有回执时继续手工输入。不同本地 ID 和跨设备请求仍需网关幂等支持。
 
+第十一批为原生桌面本站 H3 提供显式的工作台扣费账户选择。用户未选择时保留原 API 配置，不修改旧设置，其他线路和托管入口不显示该选项。
+
+- [x] 勾选「使用工作台密钥」后，主进程核对系统加密能力，只返回掩码和本次连接的临时账户标识。界面无需旧 Key 即可提交。标识不写入视频任务或草稿，不能与明文 Key 混传。只在内存有效的登录不用于此入口。
+- [x] 批次开始前及每个 POST 前分别检查账户。断开、重新连接、切换密钥后旧标识失效，拒绝转用其他账户。请求发出后保留实际提交密钥的任务密文，加密失败则保留远端 ID 并暂停等待授权。已验证模拟换 Key、断开、旧任务续查和任务存储。本站真实计费、Mac 授权与其他线路迁移仍待验证。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
