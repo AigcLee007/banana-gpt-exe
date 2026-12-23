@@ -1811,6 +1811,20 @@ describe('callImageApi', () => {
     })
   })
 
+  it('uses the workbench balance without a profile, renderer request or fallback on failure', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('unexpected'))
+    const queryBalance = vi.fn().mockResolvedValueOnce({ total: 1250, used: 540, remaining: 710 })
+      .mockRejectedValueOnce(Error('private body')).mockRejectedValueOnce(Error('NO_CREDENTIAL'))
+    const options = { workbench: { queryBalance } }
+    await expect(queryApiKeyBalance(options)).resolves.toEqual({
+      success: true, total_points: 1250, used_points: 540, remaining_points: 710,
+    })
+    await expect(queryApiKeyBalance(options)).rejects.toThrow(/^工作台额度查询失败，请检查连接后重试。$/)
+    await expect(queryApiKeyBalance(options)).rejects.toThrow('请先连接工作台账户')
+    expect(queryBalance.mock.calls).toEqual([[], [], []])
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('queries billing endpoints and converts usd to points', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')

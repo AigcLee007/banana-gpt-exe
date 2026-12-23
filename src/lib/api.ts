@@ -5,6 +5,7 @@ import { callOpenAICompatibleImageApi } from './openaiCompatibleImageApi'
 import { buildApiUrl, readClientDevProxyConfig, shouldUseApiProxy } from './devProxy'
 import { readRuntimeEnv } from './runtimeEnv'
 import type { AppSettings } from '../types'
+import type { WorkbenchBridge } from '../workbench/runtime/contracts'
 import type { CallApiOptions, CallApiResult } from './imageApiShared'
 import { toApiInputImageDataUrl } from './canvasImage'
 import { normalizeParamsForSettings } from './paramCompatibility'
@@ -49,10 +50,10 @@ export interface ApiKeyBalanceInfo {
   remaining_points: number
 }
 
-interface QueryApiKeyBalanceOptions {
+type QueryApiKeyBalanceOptions = {
   settings: AppSettings
   apiKey?: string
-}
+} | { workbench: Pick<WorkbenchBridge, 'queryBalance'> }
 
 const POINTS_PER_USD = 12.5
 const BALANCE_USAGE_START_DATE = '2023-01-01'
@@ -163,6 +164,16 @@ async function fetchBillingJson(url: string, apiKey: string, timeoutSeconds: num
 }
 
 export async function queryApiKeyBalance(options: QueryApiKeyBalanceOptions): Promise<ApiKeyBalanceInfo> {
+  if ('workbench' in options) {
+    try {
+      const { total, used, remaining } = await options.workbench.queryBalance()
+      return { success: true, total_points: total, used_points: used, remaining_points: remaining }
+    } catch (error) {
+      if (String(error).endsWith('NO_CREDENTIAL')) throw Error('请先连接工作台账户。')
+      if (String(error).endsWith('STALE_PROFILE')) throw Error('工作台账户已变化，请重新查询。')
+      throw Error('工作台额度查询失败，请检查连接后重试。')
+    }
+  }
   const profile = getActiveApiProfile(options.settings)
   const apiKey = (options.apiKey ?? profile.apiKey).trim()
   if (!apiKey) throw new Error('请先填写 API Key')

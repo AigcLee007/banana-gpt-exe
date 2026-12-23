@@ -350,6 +350,8 @@ export default function SettingsModal() {
   const [copyImportUrlProfile, setCopyImportUrlProfile] = useState<ApiProfile | null>(null)
   const [copyImportUrlOptions, setCopyImportUrlOptions] = useState<CopyImportUrlOptions>(readCopyImportUrlOptions)
   const [isQueryingBalance, setIsQueryingBalance] = useState(false)
+  const balanceRequest = useRef(0)
+  const [balanceSource, setBalanceSource] = useState<'workbench' | 'profile'>('profile')
   const [balanceInfo, setBalanceInfo] = useState<ApiKeyBalanceInfo | null>(null)
   const [balanceError, setBalanceError] = useState<string | null>(null)
   const [balanceUpdatedAt, setBalanceUpdatedAt] = useState<number | null>(null)
@@ -434,10 +436,12 @@ export default function SettingsModal() {
   }, [activeProfile.id, activeProfile.timeout])
 
   useEffect(() => {
+    balanceRequest.current++
+    setIsQueryingBalance(false)
     setBalanceInfo(null)
     setBalanceError(null)
     setBalanceUpdatedAt(null)
-  }, [activeProfile.id])
+  }, [activeProfile.id, activeProfile.apiKey, activeProfile.baseUrl, showSettings])
 
   useEffect(() => {
     if (showSettings) setActiveTab(portalMode ? 'api' : settingsTabRequest ?? activeTab)
@@ -677,9 +681,10 @@ export default function SettingsModal() {
     if (value !== draft.agentMaxToolRounds) commitSettings({ ...draft, agentMaxToolRounds: value })
   }, [agentMaxToolRoundsInput, draft])
 
-  const handleQueryBalance = useCallback(async () => {
-    const apiKeyForQuery = activeProfile.apiKey.trim()
-    if (!apiKeyForQuery) {
+  const handleQueryBalance = useCallback(async (source: 'workbench' | 'profile') => {
+    const request = ++balanceRequest.current
+    setBalanceSource(source)
+    if (source === 'profile' && !activeProfile.apiKey.trim()) {
       setBalanceInfo(null)
       setBalanceUpdatedAt(null)
       setBalanceError('请先填写 API Key。')
@@ -688,15 +693,17 @@ export default function SettingsModal() {
 
     setIsQueryingBalance(true)
     setBalanceError(null)
+    setBalanceInfo(null)
     try {
-      const result = await queryApiKeyBalance({
-        settings: draft,
-        apiKey: apiKeyForQuery,
-      })
+      const result = await queryApiKeyBalance(source === 'workbench'
+        ? { workbench: window.workbench! }
+        : { settings: draft, apiKey: activeProfile.apiKey.trim() })
+      if (balanceRequest.current !== request) return
       setBalanceInfo(result)
       setBalanceUpdatedAt(Date.now())
       showToast('额度查询成功', 'success')
     } catch (error) {
+      if (balanceRequest.current !== request) return
       const rawMessage = error instanceof Error ? error.message : String(error)
       const message = /Failed to fetch|NetworkError|network request failed/i.test(rawMessage)
         ? '查询失败：网络请求失败，请检查 VPN / 代理 / 防火墙，或稍后重试。'
@@ -706,7 +713,7 @@ export default function SettingsModal() {
       setBalanceError(message)
       showToast(message, 'error')
     } finally {
-      setIsQueryingBalance(false)
+      if (balanceRequest.current === request) setIsQueryingBalance(false)
     }
   }, [activeProfile.apiKey, draft, showToast])
 
@@ -726,6 +733,35 @@ export default function SettingsModal() {
   usePreventBackgroundScroll(showSettings, showCustomProviderImport ? customProviderScrollBoundaryRef : settingsScrollBoundaryRef)
 
   if (!showSettings) return null
+
+  const balancePanel = activeProviderIsOpenAICompatible && !portalMode && (
+    <div className="rounded-2xl border border-gray-200/70 bg-white/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.03]">
+      <div className="mb-1 text-sm text-gray-600 dark:text-gray-300">API Key 额度查询</div>
+      <div className="text-xs text-gray-500 dark:text-gray-500">
+        {window.workbench ? '工作台账户与当前配置可能不同，请选择要查询的账户。' : '可查询当前 API Key 的总积分、已用积分和剩余积分。'}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {window.workbench && <button type="button" onClick={() => handleQueryBalance('workbench')} disabled={isQueryingBalance}
+          className="rounded-xl bg-blue-500 px-3 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60">
+          {isQueryingBalance && balanceSource === 'workbench' ? '查询中...' : '查询工作台账户额度'}
+        </button>}
+        <button type="button" onClick={() => handleQueryBalance('profile')} disabled={isQueryingBalance}
+          className="rounded-xl bg-blue-500 px-3 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60">
+          {isQueryingBalance && balanceSource === 'profile' ? '查询中...' : '查询当前 API Key 额度'}
+        </button>
+      </div>
+      {balanceError && <div role="alert" className="mt-2 rounded-lg bg-red-50 px-2.5 py-2 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300">{balanceError}</div>}
+      {balanceInfo && (
+        <div aria-live="polite" className="mt-3 rounded-xl border border-gray-200/70 bg-white/70 p-3 dark:border-white/[0.08] dark:bg-white/[0.04]">
+          <div className="text-xs text-gray-500 dark:text-gray-400">{balanceSource === 'workbench' ? '工作台账户' : '当前 API Key'} · 剩余积分</div>
+          <div className="mt-1 text-lg font-semibold text-gray-800 dark:text-gray-100">{formatBalanceCredits(balanceInfo.remaining_points)}</div>
+          <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">总积分：{formatBalanceCredits(balanceInfo.total_points)}</div>
+          <div className="mt-1 text-xs text-gray-600 dark:text-gray-300">已用积分：{formatBalanceCredits(balanceInfo.used_points)}</div>
+          {balanceUpdatedAt && <div className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">更新时间：{formatBalanceUpdatedAt(balanceUpdatedAt)}</div>}
+        </div>
+      )}
+    </div>
+  )
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -1477,38 +1513,7 @@ export default function SettingsModal() {
                     </div>
                   </label>
                 </div>
-                {activeProviderIsOpenAICompatible && !portalMode && (
-                  <div className="rounded-2xl border border-gray-200/70 bg-white/70 p-4 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                    <div className="mb-1 text-sm text-gray-600 dark:text-gray-300">API Key 额度查询</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-500">可查询当前 API Key 的总积分、已用积分和剩余积分。</div>
-                    <div className="mt-2">
-                      <button
-                        type="button"
-                        onClick={handleQueryBalance}
-                        disabled={isQueryingBalance}
-                        className="rounded-xl bg-blue-500 px-3 py-2 text-sm font-medium text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {isQueryingBalance ? '查询中...' : '查询当前 API Key 额度'}
-                      </button>
-                    </div>
-                    {balanceError && (
-                      <div className="mt-2 rounded-lg bg-red-50 px-2.5 py-2 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300">
-                        {balanceError}
-                      </div>
-                    )}
-                    {balanceInfo && (
-                      <div className="mt-3 rounded-xl border border-gray-200/70 bg-white/70 p-3 dark:border-white/[0.08] dark:bg-white/[0.04]">
-                        <div className="text-xs text-gray-500 dark:text-gray-400">剩余积分</div>
-                        <div className="mt-1 text-lg font-semibold text-gray-800 dark:text-gray-100">{formatBalanceCredits(balanceInfo.remaining_points)}</div>
-                        <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">总积分：{formatBalanceCredits(balanceInfo.total_points)}</div>
-                        <div className="mt-1 text-xs text-gray-600 dark:text-gray-300">已用积分：{formatBalanceCredits(balanceInfo.used_points)}</div>
-                        {balanceUpdatedAt && (
-                          <div className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">更新时间：{formatBalanceUpdatedAt(balanceUpdatedAt)}</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
+                {!window.__AAP__ && balancePanel}
                 <div className={window.__AAP__ ? 'space-y-4' : 'hidden'}>
                 <div>
                   <div className="mb-1.5 flex items-center gap-1.5">
@@ -1825,38 +1830,7 @@ export default function SettingsModal() {
                 </div>
               </div>
 
-              {activeProviderIsOpenAICompatible && !portalMode && (
-                <div className="block rounded-xl border border-gray-200/70 bg-white/50 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
-                  <div className="mb-1 text-sm text-gray-600 dark:text-gray-300">API Key 额度查询</div>
-                  <div className="text-xs text-gray-500 dark:text-gray-500">可查询当前 API Key 的总积分、已用积分和剩余积分。</div>
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      onClick={handleQueryBalance}
-                      disabled={isQueryingBalance}
-                      className="rounded-xl bg-blue-500 px-3 py-2 text-sm font-medium text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {isQueryingBalance ? '查询中...' : '查询当前 API Key 额度'}
-                    </button>
-                  </div>
-                  {balanceError && (
-                    <div className="mt-2 rounded-lg bg-red-50 px-2.5 py-2 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300">
-                      {balanceError}
-                    </div>
-                  )}
-                  {balanceInfo && (
-                    <div className="mt-3 rounded-xl border border-gray-200/70 bg-white/70 p-3 dark:border-white/[0.08] dark:bg-white/[0.04]">
-                      <div className="text-xs text-gray-500 dark:text-gray-400">剩余积分</div>
-                      <div className="mt-1 text-lg font-semibold text-gray-800 dark:text-gray-100">{formatBalanceCredits(balanceInfo.remaining_points)}</div>
-                      <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">总积分：{formatBalanceCredits(balanceInfo.total_points)}</div>
-                      <div className="mt-1 text-xs text-gray-600 dark:text-gray-300">已用积分：{formatBalanceCredits(balanceInfo.used_points)}</div>
-                      {balanceUpdatedAt && (
-                        <div className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">更新时间：{formatBalanceUpdatedAt(balanceUpdatedAt)}</div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+              {!!window.__AAP__ && balancePanel}
 
               {/* 6. API 接口（Images/Responses） */}
               {activeProfile.provider === 'openai' && (

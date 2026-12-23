@@ -87,6 +87,15 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
     await expect(points).toHaveCount(0)
     await balance.click()
     await expect(points).toContainText('剩余积分1,960')
+    await page.getByRole('button', { name: '关闭', exact: true }).click()
+    const settings = page.getByRole('button', { name: '设置', exact: true })
+    const savedBalance = page.getByRole('button', { name: '查询工作台账户额度' })
+    await settings.click()
+    await savedBalance.click()
+    await expect(page.getByText('工作台账户 · 剩余积分')).toBeVisible()
+    await expect(page.getByText('1960.0 💎')).toBeVisible()
+    await page.getByRole('button', { name: '关闭', exact: true }).click()
+    await open.click()
     const id = await page.evaluate(
       async () =>
         (
@@ -110,6 +119,10 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
     await page.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(draft).toHaveValue('')
     expect(await page.evaluate((run) => window.workbench!.replay(run, 0), id)).toEqual([])
+    await settings.click()
+    await expect(page.getByText('1960.0 💎')).toHaveCount(0)
+    await savedBalance.click()
+    await expect(page.getByRole('alert')).toContainText('请先连接工作台账户')
   } finally {
     await app.close()
   }
