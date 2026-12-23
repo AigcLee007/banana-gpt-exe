@@ -37,6 +37,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       importProfile: key => ipcRenderer.invoke('workbench:importProfile', key),
       openWorkspace: () => ipcRenderer.invoke('workbench:openWorkspace'),
       saveWorkspace: (session, data) => ipcRenderer.invoke('workbench:saveWorkspace', session, data),
+      saveDraft: (session, id, draft) => ipcRenderer.invoke('workbench:saveDraft', session, id, draft),
       textOptions: session => ipcRenderer.invoke('workbench:textOptions', session),
       disconnect: () => ipcRenderer.invoke('workbench:disconnect'),
       refreshModels: () => ipcRenderer.invoke('workbench:refreshModels'),

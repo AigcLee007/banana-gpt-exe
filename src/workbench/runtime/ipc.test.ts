@@ -170,6 +170,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'refreshModels',
     'replay',
     'resumeH3',
+    'saveDraft',
     'saveWorkspace',
     'sealH3',
     'start',
@@ -255,6 +256,10 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   const balance = handlers.get('workbench:queryBalance')
   await expect(handlers.get('workbench:openWorkspace')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:saveWorkspace')(event, '../other', {})).rejects.toThrow('WORKBENCH_DENIED')
+  const saveDraft = handlers.get('workbench:saveDraft')
+  for (const args of [['session', '../other', ''], ['session', 'task', {}], ['session', 'task', '', 'other'], ['session', 'task', 'x'.repeat(2097153)]]) {
+    await expect(saveDraft(event, ...args)).rejects.toThrow('WORKBENCH_DENIED')
+  }
   await expect(handlers.get('workbench:textOptions')(event)).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:agentAccount')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:submitAgentText')({ ...event, senderFrame: {} }, { localId: 'turn' })).rejects.toThrow('WORKBENCH_DENIED')

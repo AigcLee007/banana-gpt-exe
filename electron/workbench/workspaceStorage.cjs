@@ -4,7 +4,9 @@ const exact = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(ob
   Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k))
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value)
 const text = value => typeof value === 'string' && value.length <= 2097152
-function validWorkspace(data) {
+const maxBytes = 16 * 1024 * 1024
+const size = value => Buffer.byteLength(JSON.stringify(value))
+function workspaceSize(data) {
   if (!exact(data, ['active', 'projects', 'tasks']) || !Array.isArray(data.projects) || !Array.isArray(data.tasks) ||
       data.projects.length > 500 || data.tasks.length > 5000) return false
   const projects = new Set(), tasks = new Set(), archived = new Set()
@@ -30,7 +32,8 @@ function validWorkspace(data) {
           ((task.archived || archived.has(task.project)) && turn.status === 'running')) return false
     }
   }
-  return tasks.has(data.active) && Buffer.byteLength(JSON.stringify(data)) <= 16 * 1024 * 1024
+  const bytes = size(data)
+  return tasks.has(data.active) && bytes <= maxBytes && bytes
 }
 
 // Only the main process can derive the partition. No credential reference, mask
@@ -54,12 +57,15 @@ function workspaceStorage(db, storage, scope, key) {
   // Only reuse rows verified for this session. A fresh reference binds each
   // revision to the encrypted index, including when a task is edited twice.
   let histories = new Map()
+  let index = null
+  let total = 0
   function read() {
     const row = db.prepare('SELECT sealed FROM workspace_snapshots WHERE owner=?').get(owner)
     if (!row) return null
     const record = JSON.parse(unseal(row.sealed))
     if (record.owner !== owner || ![1, 2].includes(record.version)) throw Error('CREDENTIAL_UNAVAILABLE')
     const loaded = new Map()
+    const metadata = { ...record.data }
     if (record.version === 2) {
       const lookup = db.prepare('SELECT sealed FROM workspace_histories WHERE ref=?')
       record.data.tasks = record.data.tasks.map(({ ref, ...task }) => {
@@ -72,16 +78,23 @@ function workspaceStorage(db, storage, scope, key) {
         return { ...task, turns: history.turns }
       })
     }
-    if (!validWorkspace(record.data)) throw Error('CREDENTIAL_UNAVAILABLE')
+    const length = workspaceSize(record.data)
+    if (!length) throw Error('CREDENTIAL_UNAVAILABLE')
     histories = loaded
+    index = record.version === 2 ? metadata : null
+    total = length
     return record.data
   }
   function write(data) {
-    if (!validWorkspace(data)) throw Error('BAD_REQUEST')
+    let length = workspaceSize(data)
+    if (!length) throw Error('BAD_REQUEST')
     const next = new Map()
     const inserts = []
     const tasks = data.tasks.map(({ turns, ...task }) => {
-      if (task.draft.includes(key)) task.draft = ''
+      if (task.draft.includes(key)) {
+        length += size('') - size(task.draft)
+        task.draft = ''
+      }
       if (!turns.length) return { ...task, ref: null }
       const serialized = JSON.stringify(turns)
       const previous = histories.get(task.id)
@@ -90,7 +103,8 @@ function workspaceStorage(db, storage, scope, key) {
       next.set(task.id, { ref, serialized })
       return { ...task, ref }
     })
-    const bytes = seal(JSON.stringify({ version: 2, owner, data: { ...data, tasks } }))
+    const metadata = { ...data, tasks }
+    const bytes = seal(JSON.stringify({ version: 2, owner, data: metadata }))
     db.exec('BEGIN IMMEDIATE')
     try {
       const insert = db.prepare('INSERT INTO workspace_histories VALUES(?, ?)')
@@ -100,11 +114,34 @@ function workspaceStorage(db, storage, scope, key) {
       for (const [id, { ref }] of histories) if (next.get(id)?.ref !== ref) remove.run(ref)
       db.exec('COMMIT')
       histories = next
+      index = metadata
+      total = length
     } catch (error) {
       db.exec('ROLLBACK')
       throw error
     }
   }
-  return { read, write }
+  // Only the active draft may change. The validated index and its byte budget
+  // advance together after SQLite succeeds, even when the draft contains escapes.
+  function writeDraft(taskId, value) {
+    if (!text(value)) throw Error('BAD_REQUEST')
+    const draft = value.includes(key) ? '' : value
+    if (!index) {
+      const legacy = read()
+      if (!legacy || legacy.active !== taskId) throw Error('BAD_REQUEST')
+      return write({ ...legacy, tasks: legacy.tasks.map(t => t.id === taskId ? { ...t, draft } : t) })
+    }
+    if (taskId !== index.active) throw Error('BAD_REQUEST')
+    const task = index.tasks.find(t => t.id === taskId)
+    const length = total + size(draft) - size(task.draft)
+    if (length > maxBytes) throw Error('BAD_REQUEST')
+    const data = { ...index, tasks: index.tasks.map(t => t === task ? { ...t, draft } : t) }
+    const bytes = seal(JSON.stringify({ version: 2, owner, data }))
+    const result = db.prepare('UPDATE workspace_snapshots SET sealed=? WHERE owner=?').run(bytes, owner)
+    if (result.changes !== 1) throw Error('CREDENTIAL_UNAVAILABLE')
+    index = data
+    total = length
+  }
+  return { read, write, writeDraft }
 }
 module.exports = { workspaceStorage }

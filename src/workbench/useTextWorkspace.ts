@@ -44,7 +44,7 @@ export function textInput(task: TextTask, prompt: string) {
   return input
 }
 
-type Session = { session: string; data: WorkspaceData; runs: Map<string, AbortController> }
+type Session = { session: string; data: WorkspaceData; runs: Map<string, AbortController>; clean: boolean }
 
 export function useTextWorkspace(generation: number, guestDraft: string, clearGuest: (value: string) => void) {
   const [login, setLogin] = useState<StoredConnection | null>(null)
@@ -56,20 +56,33 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
 
   // Keep the latest version synchronously so a late delta never replaces another
   // task's edits. IPC writes are synchronous in the main process, in send order.
-  async function commit(owner: Session, data: WorkspaceData, save = true) {
+  async function commit(owner: Session, data: WorkspaceData, save = true, draft?: string) {
     if (owner !== current.current) return false
+    // A pending or failed full save must never be acknowledged by a draft-only write.
+    const draftOnly = owner.clean && draft !== undefined
+    if (!draftOnly) owner.clean = false
     owner.data = data
     setSnapshot(data)
     if (!save) return true
     const settings = useStore.getState().settings
-    const tasks = data.tasks.map(task => canPersistDraft(settings, task.draft) ? task : { ...task, draft: '' })
     const finish = beginDesktopWork()
     try {
-      await window.workbench!.saveWorkspace(owner.session, { ...data, tasks })
-      if (current.current === owner && owner.data === data) setWarning('')
+      if (draftOnly) {
+        await window.workbench!.saveDraft(owner.session, data.active, canPersistDraft(settings, draft) ? draft : '')
+      } else {
+        const tasks = data.tasks.map(task => canPersistDraft(settings, task.draft) ? task : { ...task, draft: '' })
+        await window.workbench!.saveWorkspace(owner.session, { ...data, tasks })
+      }
+      if (current.current === owner && owner.data === data) {
+        owner.clean = true
+        setWarning('')
+      }
       return current.current === owner
     } catch {
-      if (current.current === owner) setWarning('工作区未保存，请检查系统存储和账户连接。')
+      if (current.current === owner && owner.data === data) {
+        owner.clean = false
+        setWarning('工作区未保存，请检查系统存储和账户连接。')
+      }
       return false
     } finally { finish() }
   }
@@ -94,12 +107,13 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
         initial.tasks.unshift(task)
         initial.active = task.id
       }
-      const owner = { session, data: initial, runs: new Map<string, AbortController>() }
+      const owner = { session, data: initial, runs: new Map<string, AbortController>(), clean: true }
       current.current = owner
       if (guest.current.guestDraft) guest.current.clearGuest('')
       const needsSave = !data || Boolean(guest.current.guestDraft) ||
         data.tasks.some(task => task.turns.some(turn => turn.status === 'running'))
-      await commit(owner, initial, needsSave)
+      if (needsSave) await commit(owner, initial)
+      else setSnapshot(initial)
     }
     void load().catch(() => { if (live) setWarning('工作区读取失败，原记录已保留。请检查账户和系统授权。') })
     return () => {
@@ -214,6 +228,11 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   }
   return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
     stop: () => active && current.current?.runs.get(active.id)?.abort(),
-    draft: (draft: string) => { if (active) void edit(active.id, task => ({ ...task, draft })) },
+    draft: (draft: string) => {
+      const owner = current.current
+      if (!owner || active?.id !== owner.data.active) return
+      const tasks = owner.data.tasks.map(t => t.id === active.id ? { ...t, draft } : t)
+      void commit(owner, { ...owner.data, tasks }, true, draft)
+    },
   }
 }

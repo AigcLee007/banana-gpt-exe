@@ -80,6 +80,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
   }
 
   let workspace = null
+  function activeStorage(session) {
+    if (!workspace || workspace.session !== session || workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
+    return workspace.storage
+  }
   function endAccountLifetime() {
     workspace = null
     account.abort()
@@ -113,8 +117,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       return { session, data }
     },
     saveWorkspace(session, data) {
-      if (!workspace || workspace.session !== session || workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
-      workspace.storage.write(data)
+      activeStorage(session).write(data)
+    },
+    saveDraft(session, id, draft) {
+      activeStorage(session).writeDraft(id, draft)
     },
     async queryBalance() {
       const active = current()

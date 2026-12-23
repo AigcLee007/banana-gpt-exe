@@ -68,6 +68,8 @@ function registerConnection(ipc, getMain, getConnection) {
     connectionStatus: ['status', empty],
     openWorkspace: ['openWorkspace', empty],
     saveWorkspace: ['saveWorkspace', args => args.length === 2 && validLocalId(args[0])],
+    saveDraft: ['saveDraft', args => args.length === 3 && validLocalId(args[0]) && validLocalId(args[1]) &&
+      typeof args[2] === 'string' && args[2].length <= 2097152],
     textOptions: ['textOptions', args => args.length === 1 && validLocalId(args[0])],
     connect: ['connect', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     importProfile: ['importProfile', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],

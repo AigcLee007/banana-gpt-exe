@@ -130,6 +130,30 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(button('发送消息')).toBeDisabled()
         expect(await calls()).toEqual([])
         expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/云岫茶社|第二个账户的草稿|松绿色|offline-first/)
+        // The isolated profile is discarded after this test. Measure the bridge and
+        // encrypted SQLite write, excluding rendering, with identical history.
+        const metrics = await page.evaluate(async () => {
+          const api = window.workbench!
+          const { session, data } = await api.openWorkspace()
+          const task = data!.tasks.find(t => t.id === data!.active)!
+          task.turns.push({ prompt: 'long', answer: 'x'.repeat(1024 * 1024), status: 'done', error: '' })
+          await api.saveWorkspace(session, data!)
+          const full: number[] = [], draft: number[] = []
+          for (let i = 0; i < 11; i++) {
+            task.draft = `完整${i}`
+            const start = performance.now()
+            await api.saveWorkspace(session, data!)
+            const mid = performance.now()
+            await api.saveDraft(session, task.id, `草稿${i}`)
+            full.push(mid - start)
+            draft.push(performance.now() - mid)
+          }
+          const saved = (await api.openWorkspace()).data!.tasks.find(t => t.id === task.id)!
+          return { fullMs: full.sort((a,b) => a-b)[5], draftMs: draft.sort((a,b) => a-b)[5],
+            length: saved.turns.at(-1)!.answer.length, value: saved.draft }
+        })
+        expect(metrics).toMatchObject({ length: 1048576, value: '草稿10' })
+        console.log('1 MiB workspace median round trip', metrics.fullMs, metrics.draftMs)
       }
     } finally { await app.close() }
   }

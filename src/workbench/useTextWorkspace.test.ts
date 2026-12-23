@@ -29,14 +29,31 @@ const choice = { accountId: 'session', model: 'gpt-6-astra' as const, label: 'As
 async function mount() {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const saveWorkspace = vi.fn().mockResolvedValue(undefined)
+  const saveDraft = vi.fn().mockResolvedValue(undefined)
   const submitAgentText = vi.fn()
   window.workbench = { connectionStatus: async () => ({ persistent: true, mask: '****' }),
-    openWorkspace: async () => ({ session: 'local', data: null }), saveWorkspace, submitAgentText } as unknown as WorkbenchBridge
+    openWorkspace: async () => ({ session: 'local', data: null }), saveWorkspace, saveDraft, submitAgentText } as unknown as WorkbenchBridge
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(createElement(Probe)))
-  return { root, saveWorkspace, submitAgentText }
+  return { root, saveWorkspace, saveDraft, submitAgentText }
 }
 afterEach(() => { delete window.workbench })
+
+it('sends only the sanitized draft and retries unsaved metadata with a full save', async () => {
+  const { root, saveWorkspace, saveDraft } = await mount()
+  const id = state.active!.id
+  await act(async () => state.draft('hello'))
+  await act(async () => state.draft('api_key=test'))
+  expect(saveDraft.mock.calls).toEqual([['local', id, 'hello'], ['local', id, '']])
+  expect(saveWorkspace).toHaveBeenCalledTimes(1)
+  saveWorkspace.mockRejectedValueOnce(Error('full'))
+  await act(async () => state.rename('task', id, '标题'))
+  expect(state.warning).toContain('未保存')
+  await act(async () => state.draft('retry'))
+  expect(saveWorkspace.mock.calls.at(-1)![1].tasks[0]).toMatchObject({ title: '标题', draft: 'retry' })
+  expect(state.warning).toBe('')
+  act(() => root.unmount())
+})
 
 it('does not send if the pre-submit snapshot cannot be saved', async () => {
   const { root, saveWorkspace, submitAgentText } = await mount()
