@@ -253,6 +253,15 @@ function VideoRecovery({ task }: { task: VideoTaskRecord }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const bridge = window.workbench
+  const edited = useRef(false)
+  useEffect(() => {
+    if (!bridge || !task.submissionUncertain || !task.apiProfile || window.__AAP__?.baseUrl) return
+    let live = true
+    bridge.h3Receipt({ localId: task.id, profileId: task.apiProfile.profileId }).then(id => {
+      if (live && !edited.current && id) setRemoteId(id)
+    }).catch(() => {}) // Manual lookup stays available if system storage is locked.
+    return () => { live = false }
+  }, [bridge, task.id, task.apiProfile?.profileId, task.submissionUncertain])
   async function recover() {
     if (busy) return
     setError('')
@@ -283,7 +292,7 @@ function VideoRecovery({ task }: { task: VideoTaskRecord }) {
               <label className="block">本站视频任务 ID
                 <input className="mt-1 block w-full rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 py-2"
                   autoComplete="off" maxLength={256} value={remoteId} disabled={busy}
-                  onChange={event => { setRemoteId(event.target.value); setError('') }} />
+                  onChange={event => { edited.current = true; setRemoteId(event.target.value); setError('') }} />
               </label>
               <p className="text-[color:var(--app-text-muted)]">使用已保存的工作台密钥核对 ID，关联后仅续查和下载，不会重新提交。</p>
             </>

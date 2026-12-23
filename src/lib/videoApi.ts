@@ -2,6 +2,7 @@
 
 import type { VideoTaskRecord, VideoApiProfileSnapshot } from './videoTypes'
 import type { VideoAdapterId } from './videoModels'
+import type { H3Post, WorkbenchBridge } from '../workbench/runtime/contracts'
 import { eligibleH3 } from '../workbench/runtime/videoAudit'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import { h3Adapter } from './videoAdapters/h3'
@@ -136,22 +137,54 @@ export async function submitVideoTask(
   signal?.throwIfAborted()
   const nativeH3 = typeof window !== 'undefined' && window.workbench && !window.__AAP__?.baseUrl &&
     task.adapter === 'h3' && profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
-  // Once dispatched, a lost response is not proof that a billable job failed.
-  let rejected = false
-  try {
-    const response = await desktopApiFetch(url, { ...init, ...(signal ? { signal } : {}) }, profile.baseUrl)
-    if (!response.ok) {
-      rejected = response.status >= 400 && response.status < 500 && response.status !== 408
-      const text = await response.text()
-      throw new Error(formatVideoApiError(response.status, adapter.redactServiceErrors ? '' : text, '提交', task.model))
-    }
+  if (nativeH3) return submitNativeH3(window.workbench!, task.id, profile, init.body, signal)
+  const response = await desktopApiFetch(url, { ...init, ...(signal ? { signal } : {}) }, profile.baseUrl)
+  if (!response.ok) {
+    const text = await response.text()
+    throw new Error(formatVideoApiError(response.status, adapter.redactServiceErrors ? '' : text, '提交', task.model))
+  }
+  const { taskId, status } = adapter.parseSubmit(await response.json())
+  return { remoteTaskId: taskId, status: status || 'queued', recoverable: true }
+}
 
-    const { taskId, status } = adapter.parseSubmit(await response.json())
-    if (nativeH3 && !/^[A-Za-z0-9_-]{1,256}$/.test(taskId)) throw Error('BAD_VIDEO')
-    return { remoteTaskId: taskId, status: status || 'queued', recoverable: true }
-  } catch (error) {
-    if (nativeH3 && !rejected && !signal?.aborted) throw Error('H3_RESULT_UNKNOWN')
-    throw error
+async function submitNativeH3(
+  bridge: WorkbenchBridge, localId: string, profile: VideoApiProfileSnapshot,
+  body: RequestInit['body'], signal?: AbortSignal,
+) {
+  const ids = { localId, profileId: profile.profileId, apiKey: profile.apiKey.trim() }
+  let post: H3Post
+  if (typeof body === 'string') {
+    if (body.length > 128 * 1024 * 1024) throw Error('视频首尾帧编码后超过 128 MiB，请压缩后提交')
+    post = { ...ids, payload: JSON.parse(body) }
+  } else if (body instanceof FormData) {
+    const files: NonNullable<H3Post['files']> = []
+    let total = 0
+    for (const [field, file] of body.entries()) {
+      if (typeof file === 'string') continue
+      signal?.throwIfAborted()
+      if ((total += file.size) > 128 * 1024 * 1024) throw Error('视频参考素材总计超过 128 MiB，请压缩后提交')
+      files.push({field, name:file.name, mime:file.type, bytes:new Uint8Array(await file.arrayBuffer())})
+    }
+    post = { ...ids, files, payload: {
+      model:String(body.get('model')), prompt:String(body.get('prompt')), seconds:Number(body.get('seconds')),
+      metadata:JSON.parse(String(body.get('metadata'))),
+    } }
+  } else throw Error('视频提交参数无效')
+  signal?.throwIfAborted()
+  const cancel = () => { void bridge.cancelH3(localId).catch(() => {}) }
+  signal?.addEventListener('abort', cancel, {once:true})
+  try {
+    const result = await bridge.submitH3(post).catch(error => {
+      const code = String(error).match(/[A-Z_]+$/)?.[0]
+      if (code === 'H3_STORAGE_FAILED') throw Error('本机无法保存提交记录，未提交。请检查磁盘空间。')
+      if (code === 'CREDENTIAL_UNAVAILABLE') throw Error('无法加密视频任务密钥，未提交。')
+      if (code === 'BAD_REQUEST') throw Error('视频参数或参考素材无效，未提交。')
+      throw Error('H3_RESULT_UNKNOWN')
+    })
+    if ('rejected' in result) throw Error(formatVideoApiError(result.rejected, '', '提交', post.payload.model))
+    return { ...result, recoverable:true }
+  } finally {
+    signal?.removeEventListener('abort', cancel)
   }
 }
 

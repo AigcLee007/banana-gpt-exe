@@ -1,10 +1,11 @@
 import { _electron, expect, test } from '@playwright/test'
 
-for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted'])
+for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receipt'])
   test(`video workspace recovers a queued H3 job without resubmitting (${mode})`, async ({}, info) => {
     const encrypted = mode !== 'legacy'
     const paused = mode === 'reauthorize'
-    const interrupted = mode === 'interrupted'
+    const receipt = mode === 'receipt'
+    const interrupted = mode === 'interrupted' || receipt
     test.setTimeout(90000)
     const executablePath = process.env.WORKBENCH_PACKED_EXE
     const profile = info.outputPath('h3-video-profile')
@@ -78,6 +79,12 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted'])
         Object.assign(globalThis, { videoFixtureCalls: calls })
         globalThis.fetch = async (url, init) => {
           calls.push(String(init?.method) + ' ' + url)
+          if (init?.method === 'POST' && url === 'https://vip.aittco.com/v1/videos' &&
+              new Headers(init.headers).get('Authorization') === 'Bearer test-video-only' &&
+              init.body instanceof FormData && init.body.get('reference_image') instanceof Blob &&
+              (init.body.get('reference_image') as Blob).size === 3) {
+            return Response.json({id:'job-1',status:'queued'})
+          }
           if (
             init?.method !== 'GET' ||
             new Headers(init.headers).get('Authorization') !== 'Bearer test-video-only'
@@ -97,6 +104,21 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted'])
       }, bytes)
       if (interrupted) {
         await page.evaluate(() => window.workbench!.connect('test-video-only'))
+        if (receipt) {
+          expect(await app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls'))).toEqual(['GET https://vip.aittco.com/v1/models'])
+          const result = await page.evaluate(async () => {
+            const task = {
+              localId:'historical', profileId:'original', apiKey:'test-video-only',
+              payload:{model:'MiniMax-H3',prompt:'Local video fixture',seconds:6,metadata:{resolution:'720P',ratio:'16:9'}},
+              files:[{field:'reference_image',name:'test.png',mime:'image/png',bytes:new Uint8Array([1,2,3])}],
+            }
+            const accepted = await window.workbench!.submitH3(task)
+            const duplicate = await window.workbench!.submitH3(task).catch(error => String(error))
+            return {accepted,duplicate}
+          })
+          expect(result.accepted).toEqual({remoteTaskId:'job-1',status:'queued'})
+          expect(result.duplicate).toContain('H3_RESULT_UNKNOWN')
+        }
         await page.reload()
         await expect(open).toBeVisible()
       } else if (encrypted) {
@@ -169,6 +191,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted'])
         const input = page.getByLabel('本站视频任务 ID')
         const link = page.getByRole('button', { name: '核对并继续跟踪' })
         await expect(input).toBeVisible()
+        await expect(input).toHaveValue(receipt ? 'job-1' : '')
         const dialog = page.getByRole('dialog', { name: '视频详情' })
         await expect(dialog).toHaveCSS('background-color', /^rgb\(/)
         await page.screenshot({ path: info.outputPath('interrupted.png') })
@@ -221,6 +244,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted'])
       const calls = await app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls'))
       expect(calls).toEqual([
         ...(encrypted ? ['GET https://vip.aittco.com/v1/models'] : []),
+        ...(receipt ? ['POST https://vip.aittco.com/v1/videos'] : []),
         ...(interrupted
           ? ['GET https://vip.aittco.com/v1/videos/wrong', 'GET https://vip.aittco.com/v1/videos/taken']
           : []),

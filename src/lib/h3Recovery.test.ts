@@ -66,27 +66,58 @@ it('preserves third-party H3 requests', async () => {
   expect(vi.mocked(desktopApiFetch).mock.calls[0][0]).toBe('https://other.invalid/v1/videos/remote')
 })
 
-it.each(['lost', 'invalid', 'gateway', 'unsafe-id', 'timeout'])(
-  'treats %s after H3 dispatch as unconfirmed without retrying',
-  async (kind) => {
-    vi.stubGlobal('window', { workbench: {}, location: { protocol: 'app:' } })
-    const submit = {
-      ...task,
-      model: 'MiniMax-H3',
-      mode: 't2v',
-      prompt: 'test',
-      params: { duration: 6, resolution: '720p', aspectRatio: '16:9', n: 1, audio: false },
-      inputs: { refAudioIds: [], refImageIds: [], refVideoIds: [] },
-    } as VideoTaskRecord
-    if (kind === 'lost') vi.mocked(desktopApiFetch).mockRejectedValueOnce(Error('private'))
-    else
-      vi.mocked(desktopApiFetch).mockResolvedValueOnce(
-        Response.json(
-          { id: kind === 'unsafe-id' ? '../bad' : undefined },
-          { status: kind === 'gateway' ? 502 : kind === 'timeout' ? 408 : 200 },
-        ),
-      )
-    await expect(submitVideoTask(submit)).rejects.toThrow('H3_RESULT_UNKNOWN')
-    expect(desktopApiFetch).toHaveBeenCalledOnce()
-  },
-)
+
+const submit = {
+  ...task, model:'MiniMax-H3',mode:'t2v',prompt:'test',
+  params:{duration:6,resolution:'720p',aspectRatio:'16:9',n:1,audio:false},
+  inputs:{refAudioIds:[],refImageIds:[],refVideoIds:[]},
+} as VideoTaskRecord
+function native(submitH3: ReturnType<typeof vi.fn>) {
+  const cancelH3 = vi.fn(async () => {})
+  vi.stubGlobal('window',{workbench:{submitH3,cancelH3},location:{protocol:'app:'}})
+  return cancelH3
+}
+
+it('uses only native H3 with structured fields and no renderer URL or headers',async () => {
+  const submitH3 = vi.fn(async () => ({remoteTaskId:'remote',status:'running'}))
+  native(submitH3)
+  expect(await submitVideoTask(submit)).toEqual({remoteTaskId:'remote',status:'running',recoverable:true})
+  expect(submitH3).toHaveBeenCalledWith({localId:'local',profileId:'old',apiKey:'test-only',
+    payload:{model:'MiniMax-H3',prompt:'test',seconds:6,metadata:{resolution:'720P',ratio:'16:9'}}})
+  expect(desktopApiFetch).not.toHaveBeenCalled()
+})
+
+it('cancels an active native request without falling back to renderer fetch',async () => {
+  const controller = new AbortController()
+  const cancel = native(vi.fn(async () => {controller.abort(); throw Error('lost IPC')}))
+  await expect(submitVideoTask(submit,controller.signal)).rejects.toThrow('H3_RESULT_UNKNOWN')
+  expect(cancel).toHaveBeenCalledWith('local')
+  expect(desktopApiFetch).not.toHaveBeenCalled()
+})
+
+it('keeps explicit rejection separate from unknown dispatch and never retries a broken bridge',async () => {
+  const submitH3 = vi.fn().mockResolvedValueOnce({rejected:403}).mockRejectedValueOnce(Error('private'))
+  native(submitH3)
+  await expect(submitVideoTask(submit)).rejects.toThrow(/403/)
+  await expect(submitVideoTask(submit)).rejects.toThrow('H3_RESULT_UNKNOWN')
+  expect(desktopApiFetch).not.toHaveBeenCalled()
+})
+
+it('converts multipart files into transferable H3 fields',async () => {
+  const submitH3 = vi.fn(async () => ({remoteTaskId:'job',status:'queued'}))
+  native(submitH3)
+  const { h3Adapter } = await import('./videoAdapters/h3')
+  const form = new FormData()
+  form.set('model','MiniMax-H3')
+  form.set('prompt','test')
+  form.set('seconds','6')
+  form.set('metadata','{}')
+  form.append('reference_audio',new File(['ab'],'clip.mp3',{type:'audio/mpeg'}))
+  const build = vi.spyOn(h3Adapter,'buildSubmit').mockResolvedValueOnce({url:'ignored',init:{body:form}})
+  try {
+    await submitVideoTask(submit)
+    expect(submitH3).toHaveBeenCalledWith(expect.objectContaining({
+      files:[{field:'reference_audio',name:'clip.mp3',mime:'audio/mpeg',bytes:new Uint8Array([97,98])}],
+    }))
+  } finally { build.mockRestore() }
+})
