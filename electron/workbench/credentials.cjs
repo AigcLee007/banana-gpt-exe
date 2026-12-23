@@ -1,0 +1,179 @@
+const { randomUUID } = require('node:crypto')
+const { existsSync, mkdirSync } = require('node:fs')
+const { dirname } = require('node:path')
+const { DatabaseSync } = require('node:sqlite')
+
+function valid(value, max) {
+  return typeof value === 'string' && value.length > 0 && value.length <= max &&
+    value.trim() === value && !/[\x00-\x1f\x7f]/.test(value)
+}
+
+function snapshot({ profileId }, credentialRef) {
+  if (!valid(profileId, 256) || !valid(credentialRef, 128)) throw new Error('CREDENTIAL_REQUIRED')
+  return { profileId, credentialRef }
+}
+
+function canPersist(storage, platform) {
+  try {
+    if (!storage?.isEncryptionAvailable()) return false
+    if (platform !== 'linux') return platform === 'win32' || platform === 'darwin'
+    return ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(storage.getSelectedStorageBackend())
+  } catch {
+    return false
+  }
+}
+
+function describe({ profileId, credentialRef, apiKey }, persistent) {
+  const mask = apiKey.length >= 12 ? '••••' + apiKey.slice(-4) : '••••'
+  return { ...snapshot({ profileId }, credentialRef), mask, persistent }
+}
+
+function openVault({ filename, safeStorage, platform = process.platform }) {
+  const memory = new Map()
+  let db
+  let closed = false
+
+  function database() {
+    if (db) return db
+    mkdirSync(dirname(filename), { recursive: true, mode: 0o700 })
+    const connection = new DatabaseSync(filename)
+    try {
+      connection.exec('PRAGMA secure_delete = ON')
+      const { user_version: version } = connection.prepare('PRAGMA user_version').get()
+      if (version === 0 && !connection.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
+        connection.exec(`
+          BEGIN IMMEDIATE;
+          CREATE TABLE credentials(
+            id INTEGER PRIMARY KEY, profile_id TEXT NOT NULL, origin TEXT NOT NULL,
+            ref TEXT NOT NULL UNIQUE, ciphertext BLOB NOT NULL
+          );
+          CREATE INDEX credential_scope ON credentials(profile_id, origin, id);
+          PRAGMA user_version = 1;
+          COMMIT;
+        `)
+      } else if (version !== 1) {
+        throw new Error('Unsupported credential database')
+      }
+      connection.exec(`CREATE TABLE IF NOT EXISTS superseded(
+        ref TEXT PRIMARY KEY REFERENCES credentials(ref) ON DELETE CASCADE
+      )`)
+      db = connection
+      return db
+    } catch (error) {
+      connection.close()
+      throw error
+    }
+  }
+
+  function checkScope({ profileId, origin }) {
+    if (closed) throw new Error('CREDENTIAL_UNAVAILABLE')
+    if (!valid(profileId, 256) || !valid(origin, 2048) || !/^https?:\/\//.test(origin) ||
+        !URL.canParse(origin) || new URL(origin).origin !== origin) {
+      throw new Error('CREDENTIAL_REQUIRED')
+    }
+  }
+
+  // Verify the encrypted scope and version, even when SQLite already matched the index.
+  function read({ profileId, origin }, ref) {
+    const row = ref
+      ? database().prepare('SELECT ref, ciphertext FROM credentials WHERE profile_id=? AND origin=? AND ref=?')
+        .get(profileId, origin, ref)
+      : database().prepare(`SELECT ref, ciphertext FROM credentials WHERE profile_id=? AND origin=?
+          AND ref NOT IN (SELECT ref FROM superseded) ORDER BY id DESC LIMIT 1`)
+        .get(profileId, origin)
+    if (!row) return null
+    const record = JSON.parse(safeStorage.decryptString(Buffer.from(row.ciphertext)))
+    if (record.profileId !== profileId || record.origin !== origin || record.credentialRef !== row.ref ||
+        !valid(record.apiKey, 8192)) throw new Error('CREDENTIAL_UNAVAILABLE')
+    return record
+  }
+
+  function save({ profileId, origin, apiKey }) {
+    checkScope({ profileId, origin })
+    if (!valid(apiKey, 8192)) throw new Error('CREDENTIAL_REQUIRED')
+    const credentialRef = randomUUID()
+    const record = { profileId, origin, credentialRef, apiKey }
+    if (!canPersist(safeStorage, platform)) {
+      // Keep historical references valid for existing jobs, never reactivate the old account on restart.
+      if (db || existsSync(filename)) {
+        database().prepare(`INSERT OR IGNORE INTO superseded(ref)
+          SELECT ref FROM credentials WHERE profile_id=? AND origin=?`).run(profileId, origin)
+      }
+      memory.set(credentialRef, record)
+      return describe(record, false)
+    }
+    try {
+      const plaintext = JSON.stringify(record)
+      const encrypted = safeStorage.encryptString(plaintext)
+      if (!Buffer.isBuffer(encrypted) || !encrypted.length || encrypted.includes(plaintext)) {
+        throw new Error('Invalid encryption result')
+      }
+      database().exec('BEGIN IMMEDIATE')
+      db.prepare('INSERT INTO credentials(profile_id, origin, ref, ciphertext) VALUES (?, ?, ?, ?)')
+        .run(profileId, origin, credentialRef, encrypted)
+      if (read(record, credentialRef)?.apiKey !== apiKey) throw new Error('Readback failed')
+      db.exec('COMMIT')
+    } catch {
+      if (db?.isTransaction) db.exec('ROLLBACK')
+      throw new Error('CREDENTIAL_UNAVAILABLE')
+    }
+    // Older in-memory versions remain resolvable by exact reference only.
+    for (const item of memory.values()) {
+      if (item.profileId === profileId && item.origin === origin) item.superseded = true
+    }
+    return describe(record, true)
+  }
+
+  function latest(scope) {
+    checkScope(scope)
+    let current
+    for (const item of memory.values()) {
+      if (item.profileId === scope.profileId && item.origin === scope.origin && !item.superseded) current = item
+    }
+    if (current) return describe(current, false)
+    if (!canPersist(safeStorage, platform) || (!db && !existsSync(filename))) return null
+    try {
+      const record = read(scope)
+      return record && describe(record, true)
+    } catch {
+      throw new Error('CREDENTIAL_UNAVAILABLE')
+    }
+  }
+
+  // Main process only. Never expose this method through preload.
+  function resolve({ profileId, origin, credentialRef }) {
+    checkScope({ profileId, origin })
+    if (!valid(credentialRef, 128)) throw new Error('CREDENTIAL_UNAVAILABLE')
+    const item = memory.get(credentialRef)
+    if (item?.profileId === profileId && item.origin === origin) return item.apiKey
+    try {
+      if (canPersist(safeStorage, platform)) {
+        const record = read({ profileId, origin }, credentialRef)
+        if (record) return record.apiKey
+      }
+    } catch {
+      // Provider errors may contain confidential input.
+    }
+    throw new Error('CREDENTIAL_UNAVAILABLE')
+  }
+
+  function forget({ profileId, origin }) {
+    checkScope({ profileId, origin })
+    if (db || existsSync(filename)) {
+      database().prepare('DELETE FROM credentials WHERE profile_id=? AND origin=?').run(profileId, origin)
+    }
+    for (const [ref, item] of memory) {
+      if (item.profileId === profileId && item.origin === origin) memory.delete(ref)
+    }
+  }
+
+  function close() {
+    closed = true
+    memory.clear()
+    if (db?.isOpen) db.close()
+  }
+
+  return { save, latest, resolve, forget, close }
+}
+
+module.exports = { snapshot, openVault }
