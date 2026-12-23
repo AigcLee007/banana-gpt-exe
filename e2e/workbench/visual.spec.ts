@@ -15,13 +15,15 @@ type Scene = {
 const scenes: Scene[] = JSON.parse(readFileSync(dir + 'baseline.json', 'utf8')).scenes
 for (const s of scenes)
   test(s.file, async ({ page }, info) => {
+    // The first scene also starts Vite's transforms and decodes the preview assets.
+    test.setTimeout(60000)
     const [width, height] = s.viewport
     await page.setViewportSize({ width, height })
     await page.goto('/e2e/workbench/?theme=' + s.theme)
     await expect(page.locator('[data-wb="frame"]')).toBeVisible()
     if (s.panel === 'changes') await page.getByRole('tab', { name: /变更/ }).click()
     if (s.openModels) await page.locator('[data-wb="model"]').click()
-    await expect(page.locator('[data-wb="frame"]')).toHaveAttribute('data-ready', 'true')
+    await expect(page.locator('[data-wb="frame"]')).toHaveAttribute('data-ready', 'true', { timeout: 20000 })
     await page.evaluate(async () => {
       await document.fonts.ready
     })
