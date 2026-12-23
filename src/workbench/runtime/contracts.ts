@@ -24,10 +24,13 @@ export interface RunRequest {
   permission: 'default' | 'readOnly' | 'ask'
 }
 export type Decision = { runId: string; approvalId: string; decision: 'accept' | 'decline' }
-type H3Request = { localId: string; remoteId: string; profileId: string } & (
-  { apiKey: string } | { sealedH3: string }
-)
+type H3Ids = { localId: string; remoteId: string; profileId: string }
+type H3Request = H3Ids & ({ apiKey: string } | { sealedH3: string })
 export interface WorkbenchBridge {
+  protectH3(
+    task: Omit<H3Ids, 'remoteId'> & { remoteId: string | null; apiKey: string },
+  ): Promise<string | null>
+  reauthorizeH3(ids: H3Ids): Promise<string>
   sealH3(task: H3Request & { apiKey: string }): Promise<string>
   resumeH3(task: H3Request): ReturnType<WorkbenchBridge['pollH3']>
   downloadH3(task: H3Request): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: 'video/mp4' | 'video/webm' }>

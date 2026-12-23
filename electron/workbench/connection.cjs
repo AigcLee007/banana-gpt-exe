@@ -1,4 +1,4 @@
-const { origin, fetchModels, fetchH3, fetchH3Content, validH3 } = require('./transport.cjs')
+const { origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 
 const scope = { origin, profileId: 'workbench' }
@@ -87,6 +87,23 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       } finally {
         if (!signal.aborted) seed = null
       }
+    },
+    async protectH3(task) {
+      if (!validH3Submission(task)) throw Error('BAD_REQUEST')
+      // Probe encryption before the billable request. A probe never issues a usable credential.
+      const sealed = vault.sealTask(sourceFor(task), task.apiKey)
+      return task.remoteId === null ? null : sealed
+    },
+    async reauthorizeH3(ids) {
+      if (!validH3Ids(ids)) throw Error('BAD_REQUEST')
+      const active = current()
+      if (!active) throw Error('NO_CREDENTIAL')
+      if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+      const signal = controller.signal
+      const key = vault.resolve({ ...scope, credentialRef: active.credentialRef })
+      await fetchH3(ids.remoteId, key, request, signal, true)
+      if (signal.aborted || current()?.credentialRef !== active.credentialRef) throw Error('STALE_PROFILE')
+      return vault.sealTask(sourceFor(ids), key)
     },
     async sealH3(task) {
       if (!task?.apiKey) throw Error('BAD_REQUEST')

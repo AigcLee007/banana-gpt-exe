@@ -463,3 +463,60 @@ it('refuses to return a sealed task if the system cannot read it back', async ()
   }
   await expect(c.sealH3(h3Task)).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
 })
+
+it('protects new H3 submissions offline before and after the remote ID is known', async () => {
+  const { open, safeStorage } = fixture()
+  const vault = open()
+  const c = createConnection({
+    vault,
+    request: async () => {
+      throw Error('unexpected')
+    },
+    revoke() {},
+  })
+  await expect(c.protectH3({ ...h3Task, remoteId: null })).resolves.toBeNull()
+  const sealed = await c.protectH3(h3Task)
+  expect(sealed).toMatch(/^v1:/)
+  expect(sealed).not.toContain(key)
+  expect(c.status()).toBeNull()
+  safeStorage.isEncryptionAvailable = () => false
+  await expect(c.protectH3({ ...h3Task, remoteId: null })).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
+})
+
+it('only reauthorizes the exact task after an authenticated GET and rejects stale responses', async () => {
+  const vault = fixture().open()
+  const scope = { profileId: 'workbench', origin: 'https://vip.aittco.com' }
+  const { apiKey, ...ids } = h3Task
+  let reply: Response
+  const c = createConnection({
+    vault,
+    revoke() {},
+    request: async (url: string, init: RequestInit) => {
+      expect(url).toBe(scope.origin + '/v1/videos/' + ids.remoteId)
+      expect(init).toMatchObject({
+        method: 'GET',
+        redirect: 'error',
+        headers: { Authorization: 'Bearer ' + key },
+      })
+      return reply
+    },
+  })
+  await expect(c.reauthorizeH3(ids)).rejects.toThrow('NO_CREDENTIAL')
+  vault.save({ ...scope, apiKey })
+  await expect(c.reauthorizeH3({ ...ids, url: 'https://example.test' })).rejects.toThrow('BAD_REQUEST')
+  for (const id of [undefined, 'wrong']) {
+    reply = Response.json({ id, status: 'in_progress' })
+    await expect(c.reauthorizeH3(ids)).rejects.toThrow('BAD_VIDEO')
+  }
+  reply = new Response('private', { status: 403 })
+  await expect(c.reauthorizeH3(ids)).rejects.toThrow('FORBIDDEN')
+  reply = Response.json({ id: ids.remoteId, status: 'completed' })
+  const sealedH3 = await c.reauthorizeH3(ids)
+  expect(sealedH3).toMatch(/^v1:/)
+  reply = Response.json({ id: ids.remoteId, status: 'completed' })
+  const pending = c.reauthorizeH3(ids)
+  c.disconnect()
+  await expect(pending).rejects.toThrow('STALE_PROFILE')
+  reply = Response.json({ id: ids.remoteId, status: 'completed' })
+  await expect(c.resumeH3({ ...ids, sealedH3 })).resolves.toMatchObject({ status: 'succeeded' })
+})

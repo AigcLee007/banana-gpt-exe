@@ -1,4 +1,4 @@
-const { validH3 } = require('./transport.cjs')
+const { validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
     event.senderFrame && event.senderFrame === main.mainFrame &&
@@ -45,6 +45,8 @@ const publicErrors = new Set(['BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND',
 function registerConnection(ipc, getMain, getConnection) {
   const empty = args => args.length === 0
   const actions = {
+    protectH3: ['protectH3', args => args.length === 1 && validH3Submission(args[0])],
+    reauthorizeH3: ['reauthorizeH3', args => args.length === 1 && validH3Ids(args[0])],
     sealH3: ['sealH3', args => args.length === 1 && validH3(args[0]) && Object.hasOwn(args[0], 'apiKey')],
     resumeH3: ['resumeH3', args => args.length === 1 && validH3(args[0])],
     downloadH3: ['downloadH3', args => args.length === 1 && validH3(args[0])],

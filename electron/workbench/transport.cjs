@@ -69,12 +69,22 @@ function validH3(task) {
       task.sealedH3.length <= 32768 && /^v1:[A-Za-z0-9+/]+=*$/.test(task.sealedH3)))
 }
 
-async function fetchH3(remoteId, key, request, signal) {
+function validH3Ids(ids) {
+  return ids && typeof ids === 'object' && !Array.isArray(ids) && Object.keys(ids).length === 3 &&
+    validH3({ ...ids, apiKey: 'validation-only' })
+}
+
+function validH3Submission(task) {
+  return task && typeof task === 'object' && !Array.isArray(task) && Object.hasOwn(task, 'apiKey') &&
+    validH3(task.remoteId === null ? { ...task, remoteId: 'pending' } : task)
+}
+
+async function fetchH3(remoteId, key, request, signal, requireId = false) {
   if (typeof remoteId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(remoteId)) throw Error('BAD_REQUEST')
   const data = await readSite('/v1/videos/' + remoteId, key, request, signal, 'BAD_VIDEO')
   const statuses = {queued:'queued', in_progress:'running', completed:'succeeded', failed:'failed'}
   if (typeof data?.status !== 'string' || !Object.hasOwn(statuses, data.status) ||
-      (data.id !== undefined && data.id !== remoteId)) throw Error('BAD_VIDEO')
+      ((requireId || data.id !== undefined) && data.id !== remoteId)) throw Error('BAD_VIDEO')
   const progress = Number.isFinite(data.progress) ? Math.max(0, Math.min(100, data.progress)) : 0
   return {status: statuses[data.status], progress}
 }
@@ -109,4 +119,4 @@ async function fetchH3Content(remoteId, key, request, signal) {
   throw Error('BAD_CONTENT')
 }
 
-module.exports = { origin, fetchModels, fetchH3, fetchH3Content, validH3 }
+module.exports = { origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission }
