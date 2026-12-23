@@ -8,9 +8,10 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第十五批，R2 离线预检。工具权限 `policy.cjs` 及测试 `320b684`，单次审批 `approval.cjs` 及测试 `38565e2`，项目范围 `projects.cjs` 及测试 `101a0df`。上批 R1 六条生图线路见 `43f1702`、`cd1a3d4` |
-| R2 进度 | 本机临时目录配合模拟选择框，验证越界、链接、项目移走后放回、目标替换和审批后修改。只检查已有文件元数据，不能防止检查后被换路径。尚无平台沙箱、内容指纹、执行层、审批界面或运行时集成。`ipc.cjs` 继续拒绝 chooseProject 和 decide |
-| 本批验证 | Windows x64，新加 30 项离线测试，`npm test -- src/workbench` 170/170 通过，`npm test` 136 文件、2,122 项通过、3 项跳过。另枚举七项权限开关、模式、权限等级与工具组合 19,968 种，结果符合预期。`npm run build` 成功，仍有浏览器数据过旧和包体积警告。Playwright 31/31 通过，截图保留在 `output/workbench/r2-suite/`，已清理 24 个临时测试配置。本批未重做调试包。未用真实 Key 或调用收费网关，未测 Mac |
+| 已完成 | S0 第十六批，R2 离线授权上下文 `authorization.cjs` 和测试 `7cc7361`、`fcd7717`、`ec35010`，运行时撤权 `runtime.cjs` 和测试 `fbae823`，账户生命周期 `connection.cjs` 和测试 `24d0e79`，项目选择 `projects.cjs` 和测试 `fb44555` |
+| R2 进度 | 离线组合项目预检、审批与主进程授权信号。停止、终态落库失败、切项目或账户、主框架导航、渲染进程退出、窗口销毁会作废授权。取消选择保留原项目，过期对话框结果丢弃。仅模拟已有文件的 read、patch，未通过真实沙箱、内容指纹与目录竞态验证。`ipc.cjs` 继续拒绝 chooseProject 和 decide，暂无面向用户的审批界面或实际文件操作 |
+| 本批验证 | Windows x64，新增 29 项测试，`npm test -- src/workbench` 199/199 通过，`npm test` 137 个文件、2,151 项通过、3 项跳过。修正测试模拟文件版本的类型后复跑授权模块 20/20 通过，`npm run build` 成功，仍有浏览器数据与包体积警告。两个独立 Node 进程模拟相同任务、窗口和参数，旧审批被拒绝，新审批只能使用一次。项目测试使用真实临时目录与模拟对话框，窗口事件为模拟。Playwright 31/31 通过，截图保存在 `output/workbench/r2-context-suite/`，已清理 24 个临时测试配置。本批未重新打包，未调用真实网关，未测 Mac |
+| 第十五批验证 | Windows x64，新加 30 项离线测试，`npm test -- src/workbench` 170/170 通过，`npm test` 136 文件、2,122 项通过、3 项跳过。另枚举七项权限开关、模式、权限等级与工具组合 19,968 种，结果符合预期。`npm run build` 成功，仍有浏览器数据过旧和包体积警告。Playwright 31/31 通过，截图保留在 `output/workbench/r2-suite/`，已清理 24 个临时测试配置。本批未重做调试包。未用真实 Key 或调用收费网关，未测 Mac |
 | 停在这里 | **S0 进行中**。原生工作台可选择本站密钥的范围为图库 GPT-Image-2 四条 Images 线路、Nano Banana 目录十条线路和视频 H3。Nano Banana 支持文生图、上传参考图，不接受遮罩。T3 及稳定线路支持内嵌图片和指定 Visionary 地址下载，其他域名仍未开放。换账户须重新选择，不能撤销站点已受理的任务。旧配置仍可能持有明文 Key。输入仍转交经典 Agent，未开放未核验模型、文件、命令或电脑操作 |
 | 第十四批测试 | Windows x64，`npm test` 133 文件、2,092 项通过、3 项跳过。生产构建成功，工作台 Playwright 31/31 通过。另对照线路和尺寸表检查 360 种模型、尺寸、比例及输入组合。覆盖空旧密钥下生成及上传参考图编辑、换账户拦截、流式回传和图片入库、H3 账户切换后拒绝旧选择、重新选择后仅提交一次、跨进程参考图传输、同 ID 重复提交拦截、刷新预填回执、提交中断、响应 ID 不一致、重复 ID 拒绝和只读关联。模拟 IndexedDB 事务中止、重载后重试、断开后续查、重新授权后下载和密文清理。未模拟物理断电。使用模拟站点响应和测试密钥，无真实额度消耗。三家真实协议报告均缺。构建仍提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
 | 第十四批界面 | `cd1a3d4`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。截图及差异见本地 `output/workbench/banana-suite/`。离线场景通过不代表 U6 或真实任务通过 |
@@ -22,7 +23,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求、余额查询与旧配置。若无隔离网关，下一步在同一子计划 R2 下先写 `src/workbench/runtime/authorization.test.ts`，运行 `npx vitest run src/workbench/runtime/authorization.test.ts`。用离线运行上下文统一项目、策略、审批，测试账户或项目切换、窗口导航或关闭、停止与重启后旧授权全部失效。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求、余额查询与旧配置。若无隔离网关，下一步在 R2 下先写 `src/workbench/runtime/sandbox.test.ts`，运行 `npx vitest run src/workbench/runtime/sandbox.test.ts`，验证离线沙箱能力不足时拒绝执行，平台未实测时不能默认允许。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
