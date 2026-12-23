@@ -183,6 +183,12 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 勾选「使用工作台密钥」后，主进程核对系统加密能力，只返回掩码和本次连接的临时账户标识。界面无需旧 Key 即可提交。标识不写入视频任务或草稿，不能与明文 Key 混传。只在内存有效的登录不用于此入口。
 - [x] 批次开始前及每个 POST 前分别检查账户。断开、重新连接、切换密钥后旧标识失效，拒绝转用其他账户。请求发出后保留实际提交密钥的任务密文，加密失败则保留远端 ID 并暂停等待授权。已验证模拟换 Key、断开、旧任务续查和任务存储。本站真实计费、Mac 授权与其他线路迁移仍待验证。
 
+第十二批接入原生桌面图库 GPT-Image-2 官转、稳定优质、4K 专线和特价四条本站 Images 线路。仅用户选中「使用工作台密钥」时启用。其他图像协议、Agent、网页和托管配置继续走原路径。
+
+- [x] 主进程向本站固定的 `/v1/images/generations` 和 `/v1/images/edits` 发送 JSON 或表单，校验模型、参数、参考图顺序和遮罩，拒绝重定向。生图临时账户与 H3 分开绑定，连接失效或重选模型后需重新确认。任务只保存工作台标记，不保存临时账户标识或密钥。
+- [x] 保留四条线路原有的非流式请求，要求 PNG 的 b64_json，兼容服务端主动返回的 SSE 预览和完成事件。不跟随远端图片 URL。素材合计和响应分别限制 128 MiB，最多 16 张输入图和 1 张遮罩。删除或超时时中止本地请求，主进程最多等待 10 分钟。单进程按本地 ID 防重，禁止工作台任务直接通过旧配置重试。服务端受理后不能保证撤回或退款。
+- [x] 模拟 Windows 账户切换、无旧密钥生成、上传参考图编辑、流式回传和入库。遮罩顺序和取消用单元测试验证。未验证真实线路、Mac、跨进程重启查单或服务端幂等。后续仍需迁移其他生图适配器。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
