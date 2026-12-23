@@ -1,0 +1,303 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { AppMode } from '../types'
+import { Icon } from './Icon'
+import brand from './brand.svg'
+import './workbench.css'
+
+const tabs = [
+  ['browser', 'monitor', '预览'],
+  ['changes', 'diff', '变更'],
+  ['terminal', 'term', '终端'],
+  ['library', 'gallery', '素材'],
+] as const
+export type Panel = (typeof tabs)[number][0]
+type Props = {
+  prompt: string
+  setPrompt: (value: string) => void
+  theme: 'light' | 'dark'
+  project: string
+  title: string
+  profile: ReactNode
+  projects: ReactNode
+  timeline: ReactNode
+  panels: Record<Panel, ReactNode>
+  status: Record<Panel, string>
+  branch?: string
+  changes?: number
+  models?: string[]
+  decorations?: ReactNode
+  ready?: boolean
+  onSettings: () => void
+  onLegacy: (mode: AppMode) => void
+  onContinue: (prompt: string) => void
+}
+
+export function Workbench(props: Props) {
+  const [panel, setPanel] = useState<Panel>('browser')
+  const [view, setView] = useState<'both' | 'focus' | 'chat'>('both')
+  const [collapsed, setCollapsed] = useState(false)
+  const [menu, setMenu] = useState<'models' | 'modes' | null>(null)
+  const [model, setModel] = useState(props.models?.[0])
+  const { prompt, setPrompt } = props
+  const input = useRef<HTMLTextAreaElement>(null)
+  const compose = useRef<HTMLDivElement>(null)
+  function start() {
+    setMenu(null)
+    setView('both')
+    setPrompt('')
+    input.current?.focus()
+  }
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      if (!compose.current?.contains(e.target as Node)) setMenu(null)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        start()
+      }
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', key)
+    }
+  }, [setPrompt])
+  function open(next: Panel) {
+    setPanel(next)
+    if (view === 'chat') setView('both')
+  }
+  function proceed() {
+    if (prompt.trim()) props.onContinue(prompt)
+  }
+  return (
+    <div id="atstudio" style={{ colorScheme: props.theme }} data-view={view} data-no-nav={collapsed || undefined}>
+      <div className="ats-frame" data-wb="frame" data-ready={props.ready ?? true}>
+        <aside className="ats-nav" data-wb="nav">
+          <div className="ats-brand" data-wb="brand">
+            <img className="ats-mark" src={brand} alt="" />
+            艾特智绘
+            <button className="ats-icon" onClick={() => setCollapsed(true)} aria-label="收起侧栏">
+              <Icon name="panel" />
+            </button>
+          </div>
+          <button className="ats-new" data-wb="new" onClick={start}>
+            <Icon name="plus" />
+            新建任务<span>Ctrl N</span>
+          </button>
+          <div className="ats-section">
+            <button
+              className="ats-n"
+              onClick={() => {
+                setView('both')
+                setPanel('browser')
+              }}
+              aria-current="page"
+            >
+              <Icon name="desk" />
+              工作台
+            </button>
+            <button className="ats-n" onClick={() => props.onLegacy('gallery')}>
+              <Icon name="image" />
+              图片创作
+            </button>
+            <button className="ats-n" onClick={() => props.onLegacy('video')}>
+              <Icon name="video" />
+              视频创作
+            </button>
+            <button className="ats-n" onClick={() => open('library')}>
+              <Icon name="gallery" />
+              素材库
+            </button>
+            <button className="ats-n" disabled title="尚未开放">
+              <Icon name="blocks" />
+              技能中心
+            </button>
+          </div>
+          {props.projects}
+          <div className="ats-profile" data-wb="profile">
+            {props.profile}
+            <button className="ats-icon" aria-label="设置" onClick={props.onSettings}>
+              <Icon name="settings" />
+            </button>
+          </div>
+        </aside>
+        <div className="ats-main">
+          <header className="ats-top" data-wb="top">
+            <button className="ats-icon ats-show" onClick={() => setCollapsed(false)} aria-label="打开侧栏">
+              <Icon name="panel" />
+            </button>
+            <Icon name="folder" />
+            <span>{props.project}</span>
+            <em>/</em>
+            <strong>{props.title}</strong>
+            {props.branch && (
+              <button className="ats-icon ats-more" onClick={() => open('changes')} aria-label="任务信息">
+                <Icon name="more" />
+              </button>
+            )}
+            <div className="ats-gap" />
+            {props.branch ? (
+              <button className="ats-branch" onClick={() => open('changes')}>
+                <Icon name="branch" />
+                {props.branch}
+                <Icon name="down" />
+              </button>
+            ) : (
+              <button className="ats-branch" onClick={() => props.onLegacy('agent')}>
+                打开经典 Agent
+              </button>
+            )}
+            <span className="ats-vline" />
+            <button
+              className="ats-icon"
+              onClick={() => setView(view === 'both' ? 'chat' : 'both')}
+              aria-label="切换预览区"
+            >
+              <Icon name="split" />
+            </button>
+            {props.decorations}
+          </header>
+          <div className="ats-work" data-wb="work">
+            <main className="ats-chat" data-wb="chat">
+              <div className="ats-timeline" data-wb="timeline">
+                {props.timeline}
+              </div>
+              <div className="ats-compose" data-wb="compose" ref={compose}>
+                <textarea
+                  ref={input}
+                  rows={2}
+                  aria-label="任务输入"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      proceed()
+                    }
+                  }}
+                  placeholder={
+                    props.models ? '继续输入需求，或用 @ 引用文件…' : '输入需求，在经典 Agent 中确认发送…'
+                  }
+                />
+                <div className="ats-options">
+                  <button className="ats-icon" disabled aria-label="添加内容" title="请在经典 Agent 中添加附件">
+                    <Icon name="plus" />
+                  </button>
+                  <button
+                    className="ats-mode"
+                    data-wb="mode"
+                    aria-expanded={menu === 'modes'}
+                    onClick={() => setMenu(menu === 'modes' ? null : 'modes')}
+                  >
+                    <Icon name="agent" />
+                    <span>Agent</span>
+                    <Icon name="down" />
+                  </button>
+                  <span className="ats-gap" />
+                  <button
+                    className="ats-model"
+                    data-wb="model"
+                    aria-expanded={menu === 'models'}
+                    onClick={() =>
+                      props.models ? setMenu(menu === 'models' ? null : 'models') : props.onSettings()
+                    }
+                  >
+                    <span>{model ?? '模型设置'}</span>
+                    <Icon name="down" />
+                  </button>
+                  <button
+                    className="ats-send"
+                    data-wb="send"
+                    disabled={!prompt.trim()}
+                    onClick={proceed}
+                    aria-label="转至经典 Agent 确认"
+                  >
+                    <Icon name="send" />
+                  </button>
+                </div>
+                {menu && (
+                  <div className={menu === 'models' ? 'ats-menu' : 'ats-menu left'} data-wb="menu">
+                    {menu === 'models' ? (
+                      props.models?.map((m) => (
+                        <button
+                          key={m}
+                          aria-pressed={m === model}
+                          onClick={() => {
+                            setModel(m)
+                            setMenu(null)
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))
+                    ) : (
+                      <button onClick={() => props.onLegacy('agent')}>打开经典 Agent</button>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="ats-context" data-wb="context">
+                <button disabled>
+                  <Icon name="shield" />
+                  <span>{props.branch ? '默认权限' : '仅转交草稿'}</span>
+                  <Icon name="down" />
+                </button>
+                <span className="ats-gap" />
+                <Icon name="laptop" />
+                本地工作区
+              </div>
+            </main>
+            <section className="ats-right" data-wb="right" aria-label="工作区">
+              <div className="ats-tabs" data-wb="tabs" role="tablist">
+                {tabs.map(([id, icon, name]) => (
+                  <button key={id} role="tab" data-v={id} aria-selected={panel === id} onClick={() => open(id)}>
+                    <Icon name={icon} />
+                    {name}
+                    {id === 'changes' && !!props.changes && <span>{props.changes}</span>}
+                  </button>
+                ))}
+                <div className="ats-gap" />
+                <button
+                  className="ats-icon"
+                  onClick={() => setView(view === 'focus' ? 'both' : 'focus')}
+                  aria-label="展开或收起工作区"
+                >
+                  <Icon name="expand" />
+                </button>
+              </div>
+              <div className="ats-body" data-wb="body">
+                {tabs.map(([id, , name]) => (
+                  <div
+                    key={id}
+                    role="tabpanel"
+                    aria-label={name}
+                    hidden={panel !== id}
+                    data-p={id}
+                    className={id === 'browser' ? 'ats-live' : 'ats-extra'}
+                  >
+                    {props.panels[id]}
+                  </div>
+                ))}
+              </div>
+              <div className="ats-status" data-wb="status">
+                {props.branch && <b />}
+                <span>{props.status[panel]}</span>
+                <div className="ats-gap" />
+                {!!props.changes && (
+                  <button onClick={() => open('changes')}>
+                    <Icon name="branch" />
+                    {props.changes} 个文件已更改
+                    <Icon name="right" />
+                  </button>
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
