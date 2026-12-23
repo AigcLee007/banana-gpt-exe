@@ -1,4 +1,6 @@
 .wb-connection {
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
   width: min(440px, 90vw);
   margin: auto;
   padding: 24px;
@@ -71,6 +73,35 @@
 .wb-connection [role='alert'],
 .wb-connection .wb-forget {
   color: light-dark(#b33737, #ff9898);
+}
+.wb-connection .wb-reuse {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 14px;
+}
+.wb-connection .wb-reuse button {
+  background: #805cfa18;
+  color: light-dark(#5536c5, #bfacff);
+}
+.wb-connection small {
+  color: light-dark(#616577, #b8bbc9);
+  font-size: 12px;
+}
+.wb-connection .wb-audit {
+  border-top: 1px solid #8883;
+  margin-top: 12px;
+  padding-top: 10px;
+}
+.wb-connection .wb-audit button {
+  background: transparent;
+  padding: 0;
+  font-weight: 500;
+}
+.wb-connection .wb-audit p {
+  margin: 6px 0;
+  font-size: 13px;
 }
 .wb-connection .wb-forget {
   background: transparent;

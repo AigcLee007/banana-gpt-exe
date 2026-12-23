@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { useStore } from '../store'
+import { LegacyAudit } from './LegacyAudit'
+import { canReuseProfile, reuseProfile } from './runtime/migrateCredentials'
 import type { ConnectionResult, StoredConnection, WorkbenchBridge } from './runtime/contracts'
 import './connection.css'
 
 const errors = {
+  PROFILE_UNAVAILABLE: '当前配置已变化，请检查站点设置。',
   UNAUTHORIZED: '密钥无效或已撤销，请检查后重试。',
   FORBIDDEN: '此密钥没有查询模型的权限。',
   INSUFFICIENT_BALANCE: '余额不足，请检查站点账户。',
@@ -23,6 +27,7 @@ function message(error: unknown) {
 type Props = { bridge: WorkbenchBridge; onClose: () => void; onChange: (clearDraft: boolean) => void }
 
 export function Connection({ bridge, onChange, onClose }: Props) {
+  const reusable = useStore((state) => canReuseProfile(state.settings))
   const modal = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState<StoredConnection | null>(null)
@@ -58,7 +63,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
     }
   }, [bridge])
 
-  async function run(action: 'save' | 'refresh' | 'remove') {
+  async function run(action: 'save' | 'reuse' | 'refresh' | 'remove') {
     if (busy) return
     const field = input.current!
     const key = action === 'save' ? field.value.trim() : ''
@@ -76,11 +81,16 @@ export function Connection({ bridge, onChange, onClose }: Props) {
         onChange(true)
         return
       }
-      const result = action === 'save' ? await bridge.connect(key) : await bridge.refreshModels()
+      const result =
+        action === 'reuse'
+          ? await reuseProfile(useStore.getState().settings, bridge)
+          : action === 'save'
+            ? await bridge.connect(key)
+            : await bridge.refreshModels()
       setSaved(result)
       setReport(result)
-      if (action === 'save') {
-        onChange(Boolean(saved) || locked)
+      if (action === 'save' || action === 'reuse') {
+        if (!result.unchanged) onChange(Boolean(saved) || locked)
         setLocked(false)
       }
     } catch (reason) {
@@ -107,11 +117,19 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           关闭
         </button>
       </header>
-      <p>只向 vip.aittco.com 查询模型权限，不发起生成请求。经典 Agent 和图视频仍使用原有配置。</p>
+      <p>仅向 vip.aittco.com 查询模型权限。经典 Agent 和图视频仍使用原有配置。</p>
       {saved && (
         <p>
           已保存 {saved.mask} · {saved.persistent ? '系统加密存储' : '仅本次运行有效'}
         </p>
+      )}
+      {reusable && (
+        <div className="wb-reuse">
+          <button type="button" disabled={busy} onClick={() => run('reuse')}>
+            使用当前本站配置
+          </button>
+          <small>验证并保存到工作台，无需再次输入。</small>
+        </div>
       )}
       <form
         onSubmit={(event) => {
@@ -134,7 +152,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
         <small>
           {saved || locked
             ? '更换或移除密钥会停止本地自检并清空工作台草稿。'
-            : '验证成功后会停止正在运行的本地自检。'}
+            : '首次连接成功后会停止正在运行的本地自检。'}
         </small>
         <footer>
           <button type="submit" disabled={busy}>
@@ -153,6 +171,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
       {report && (
         <section role="status">
           <strong>网关返回 {report.authorized} 个模型</strong>
+          {report.unchanged && <p>已重新验证，保留当前任务和草稿。</p>}
           {report.models.length ? (
             <ul>
               {report.models.map((m) => (
@@ -169,6 +188,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           断开并移除密钥
         </button>
       )}
+      <LegacyAudit />
     </dialog>
   )
 }
