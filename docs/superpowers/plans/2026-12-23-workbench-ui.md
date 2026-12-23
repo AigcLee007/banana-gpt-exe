@@ -18,7 +18,7 @@
 
 | 区域 | 新建文件 | 对接现有位置 |
 | --- | --- | --- |
-| 覆盖原图的测试 | `e2e/workbench/visual.spec.ts`、`e2e/workbench/scene.ts`、`e2e/workbench/preview.html`、`e2e/workbench/playwright.config.ts` | `package.json`、`package-lock.json`，基准只读 |
+| 覆盖原图的测试 | `e2e/workbench/visual.spec.ts`、`e2e/workbench/scene.tsx`、`e2e/workbench/preview.html`、`e2e/workbench/playwright.config.ts` | `package.json`、`package-lock.json`，基准只读 |
 | 桌面外壳 | `src/workbench/Workbench.tsx`、`src/workbench/workbench.css`、`src/workbench/navigation.ts`、`src/workbench/Sidebar.tsx`、`src/workbench/TitleBar.tsx`、`src/workbench/brand.svg` | `src/App.tsx:46–80,208–239`、`src/components/Header.tsx`、`electron/main.cjs:27–44`、`electron/preload.cjs` |
 | 任务和项目 | `src/workbench/ProjectTree.tsx`、`src/workbench/workspaceStore.ts`、`electron/workbench/projects.cjs` | 复用运行时 R0 和 R9 的项目授权、事件库和重启恢复，禁止并存第二套日志 |
 | 中栏 | `src/workbench/Timeline.tsx`、`src/workbench/timeline.ts`、`src/workbench/Composer.tsx`、`src/workbench/ApprovalPanel.tsx` | `src/workbench/models/selection.ts`、`src/workbench/runtime/contracts.ts`，保留 `src/components/InputBar.tsx` 给已有页面 |
@@ -27,8 +27,10 @@
 
 ## U0 · 建立对照环境（3–4 人日）
 
-- [ ] 先按[基准第 5 节](../specs/2026-12-23-workbench/README.md)校验七个文件。安装测试依赖，执行 `npm install -D --save-exact @playwright/test pixelmatch pngjs @types/pngjs` 和 `npx playwright install chromium`。锁文件记录真实版本。不要把 Playwright 测试放到 `src` 中，以免混入 Vitest。
-- [ ] 在 `e2e/workbench/playwright.config.ts` 使用下列配置。通过独立测试服务提供 `/e2e/workbench/` 的页面，仅在测试环境挂载与产品共用的 Workbench。禁止生产 URL 参数开启测试模式。
+2026-12-23 已在 Windows 本地建立对照环境。先运行 `npm run build`，再运行 `npx playwright test -c e2e/workbench/playwright.config.ts`。其中 desktop.spec.ts 使用隔离用户目录打开本地构建，场景测试单独使用 Vite。CI 工作目录、后续阶段重测和完整 U6 验收仍待核对。
+
+- [x] 先按[基准第 5 节](../specs/2026-12-23-workbench/README.md)校验七个文件。安装测试依赖，执行 `npm install -D --save-exact @playwright/test pixelmatch pngjs @types/pngjs` 和 `npx playwright install chromium`。锁文件记录真实版本。不要把 Playwright 测试放到 `src` 中，以免混入 Vitest。
+- [x] 在 `e2e/workbench/playwright.config.ts` 使用下列配置。通过独立测试服务提供 `/e2e/workbench/` 的页面，仅在测试环境挂载与产品共用的 Workbench。禁止生产 URL 参数开启测试模式。
 
 ```ts
 import { defineConfig } from '@playwright/test'
@@ -43,7 +45,7 @@ export default defineConfig({
 })
 ```
 
-- [ ] 在 `e2e/workbench/visual.spec.ts` 放入对照测试。给[实测清单](../specs/2026-12-23-workbench/baseline.json)中各块添加 `data-wb` 属性，名称与 boxes 的键一致。测试直接读取用户确认稿，禁止首次运行生成期望图。
+- [x] 在 `e2e/workbench/visual.spec.ts` 放入对照测试。给[实测清单](../specs/2026-12-23-workbench/baseline.json)中各块添加 `data-wb` 属性，名称与 boxes 的键一致。测试直接读取用户确认稿，禁止首次运行生成期望图。
 
 ```ts
 import { expect, test } from '@playwright/test'
@@ -89,13 +91,13 @@ for (const s of scenes) test(s.file, async ({ page }, info) => {
 })
 ```
 
-- [ ] 用 `npx playwright test -c e2e/workbench/playwright.config.ts visual.spec.ts` 观察缺少 frame 的失败。配置文件内 cwd 要解析为仓库根目录，在 Windows 和 CI 上核对实际工作目录。若有无关进程占用 5198，改测试端口并保持两处一致，不停止用户的进程。
-- [ ] 新建 `e2e/workbench/index.html` 和 `e2e/workbench/scene.ts`。按基准第 3 节向测试专用数据源注入项目、模型、时间和事件。离线场景通过 `iframe[data-wb-preview]` 嵌入 `preview.html`，用两幅 SVG 和真实 DOM 排出云岫首页，第三幅 SVG 作视频封面。测试服务监听 5198，样例地址文本为 localhost:5173。真实客户端使用 R6 独立预览，另采集整窗截图。等必要素材加载、字体就绪、面板渲染、布局稳定再置 `data-ready`。正式构建扫描 `dist`，不得包含测试账号、测试任务、模拟服务。
+- [x] 用 `npx playwright test -c e2e/workbench/playwright.config.ts visual.spec.ts` 观察缺少 frame 的失败。配置文件内 cwd 要解析为仓库根目录，在 Windows 和 CI 上核对实际工作目录。若有无关进程占用 5198，改测试端口并保持两处一致，不停止用户的进程。
+- [x] 新建 `e2e/workbench/index.html` 和 `e2e/workbench/scene.tsx`。按基准第 3 节向测试专用数据源注入项目、模型、时间和事件。离线场景通过 `iframe[data-wb-preview]` 嵌入 `preview.html`，用两幅 SVG 和真实 DOM 排出云岫首页，第三幅 SVG 作视频封面。测试服务监听 5198，样例地址文本为 localhost:5173。真实客户端使用 R6 独立预览，另采集整窗截图。等必要素材加载、字体就绪、面板渲染、布局稳定再置 `data-ready`。正式构建扫描 `dist`，不得包含测试账号、测试任务、模拟服务。
 - [ ] U1–U5 每次重跑，逐块修正差异，U6 必须三态全部通过并逐图复核。差异报告留在 `output/workbench/visual`。建议提交 `test: compare workbench against approved desktop scenes`，只提交依赖和 `e2e/workbench/` 下的源文件。
 
 ## U1 · 外壳、路由和窗口框架（4–5 人日）
 
-- [ ] 新建 `src/workbench/navigation.test.ts`，执行 `npm test -- src/workbench/navigation.test.ts`，预期找不到导航模块。
+- [x] 新建 `src/workbench/navigation.test.ts`，执行 `npm test -- src/workbench/navigation.test.ts`，预期找不到导航模块。
 
 ```ts
 import { expect, it } from 'vitest'
@@ -109,7 +111,7 @@ it('门户和 Web 不能通过桌面选择取得执行入口', () => {
 })
 ```
 
-- [ ] 新建 `src/workbench/navigation.ts`。视图只负责展示，主进程另行鉴权。
+- [x] 新建 `src/workbench/navigation.ts`。视图只负责展示，主进程另行鉴权。
 
 ```ts
 import type { AppMode } from '../types'
@@ -119,8 +121,8 @@ export function resolveScreen(desktop: boolean, managed: boolean, enabled: boole
 }
 ```
 
-- [ ] 保持 `src/types.ts:6` 的三种 AppMode 和 `src/store.ts:680` 的旧持久化逻辑。`src/App.tsx` 在旧 Header、Workspace 和 InputBar 的共同父级分支选择整个工作台。设置、更新、图片查看、确认框和通知始终只有一个实例。桌面显示开关由本地构建配置和可信主进程决定，初始关闭，可一键回旧版。`?mode=agent|gallery|video` 仍先进入对应旧页面。工作台 Agent 模式菜单保留「打开经典 Agent」入口。
-- [ ] 在 `Workbench.tsx` 将顶层分成 aside 和 main，main 再分顶栏及左右工作区。使用独立 CSS 作用域，外层高度占满可用客户端、滚动留在内区。对照 `baseline.json` 逐块加注 `data-wb`。外壳布局起点如下。
+- [x] 保持 `src/types.ts:6` 的三种 AppMode 和 `src/store.ts:680` 的旧持久化逻辑。`src/App.tsx` 在旧 Header、Workspace 和 InputBar 的共同父级分支选择整个工作台。设置、更新、图片查看、确认框和通知始终只有一个实例。桌面显示开关由本地构建配置和可信主进程决定，初始关闭，可一键回旧版。`?mode=agent|gallery|video` 仍先进入对应旧页面。工作台 Agent 模式菜单保留「打开经典 Agent」入口。
+- [x] 在 `Workbench.tsx` 将顶层分成 aside 和 main，main 再分顶栏及左右工作区。使用独立 CSS 作用域，外层高度占满可用客户端、滚动留在内区。对照 `baseline.json` 逐块加注 `data-wb`。外壳布局起点如下。
 
 ```css
 [data-wb="frame"] { display:grid; grid-template-columns:clamp(170px,16.2vw,254px) minmax(0,1fr);
