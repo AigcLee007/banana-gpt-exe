@@ -161,6 +161,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'onEvent',
     'pollH3',
     'protectH3',
+    'queryBalance',
     'reauthorizeH3',
     'refreshModels',
     'replay',
@@ -218,6 +219,9 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
     () => ({ connect }),
   )
   const list = handlers.get('workbench:listModels')
+  const balance = handlers.get('workbench:queryBalance')
+  await expect(balance(event, { apiKey: 'other' })).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(balance({ ...event, senderFrame: {} })).rejects.toThrow('WORKBENCH_DENIED')
   for (const req of [
     { profileId: 'foreign' },
     { profileId: 'workbench', revision: 'other' },

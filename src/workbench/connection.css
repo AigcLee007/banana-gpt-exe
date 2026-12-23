@@ -67,6 +67,37 @@
 .wb-connection section p {
   margin: 4px 0 0;
 }
+.wb-connection .wb-balance {
+  margin: 0 0 14px;
+}
+.wb-balance > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wb-balance button {
+  color: light-dark(#5536c5, #bfacff);
+  background: #805cfa18;
+}
+.wb-balance dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.wb-balance dt {
+  font-size: 12px;
+  color: light-dark(#616577, #b8bbc9);
+}
+.wb-balance dd {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.wb-balance dl > div:first-child dd {
+  color: light-dark(#5536c5, #bfacff);
+}
 .wb-connection footer {
   margin-top: 16px;
 }

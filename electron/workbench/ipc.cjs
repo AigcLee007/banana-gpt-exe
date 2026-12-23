@@ -41,7 +41,7 @@ function register(ipc, getMain, getRuntime) {
   }
 }
 const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
-  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE'])
+  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE'])
 
 function registerConnection(ipc, getMain, getConnection) {
   const empty = args => args.length === 0
@@ -65,6 +65,7 @@ function registerConnection(ipc, getMain, getConnection) {
     connect: ['connect', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     disconnect: ['disconnect', empty],
     refreshModels: ['refresh', empty],
+    queryBalance: ['queryBalance', empty],
     listModels: ['listModels', args => {
       const req = args[0]
       return args.length === 1 && req?.profileId === 'workbench' && !Array.isArray(req) &&

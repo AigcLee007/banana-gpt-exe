@@ -23,6 +23,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       connect: key => ipcRenderer.invoke('workbench:connect', key),
       disconnect: () => ipcRenderer.invoke('workbench:disconnect'),
       refreshModels: () => ipcRenderer.invoke('workbench:refreshModels'),
+      queryBalance: () => ipcRenderer.invoke('workbench:queryBalance'),
       listModels: request => ipcRenderer.invoke('workbench:listModels', request),
       start: request => ipcRenderer.invoke('workbench:start', request),
       stop: id => ipcRenderer.invoke('workbench:stop', id),

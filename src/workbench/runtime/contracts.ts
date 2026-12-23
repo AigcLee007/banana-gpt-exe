@@ -1,6 +1,7 @@
 import type { ModelDescriptor } from '../models/selection'
 
 export type StoredConnection = { mask: string; persistent: boolean }
+export type AccountBalance = { total: number; used: number; remaining: number }
 export type ConnectionResult = StoredConnection & {
   authorized: number
   models: ModelDescriptor[]
@@ -65,6 +66,7 @@ export interface WorkbenchBridge {
   connect(key: string): Promise<ConnectionResult>
   disconnect(): Promise<void>
   refreshModels(): Promise<ConnectionResult>
+  queryBalance(): Promise<AccountBalance>
   listModels(request: { profileId: string; refresh?: boolean }): Promise<ModelDescriptor[]>
   start(request: RunRequest): Promise<{ runId: string }>
   stop(runId: string): Promise<void>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import { LegacyAudit } from './LegacyAudit'
 import { canReuseProfile, reuseProfile } from './runtime/migrateCredentials'
-import type { ConnectionResult, StoredConnection, WorkbenchBridge } from './runtime/contracts'
+import type { AccountBalance, ConnectionResult, StoredConnection, WorkbenchBridge } from './runtime/contracts'
 import './connection.css'
 
 const errors = {
@@ -15,6 +15,8 @@ const errors = {
   TIMEOUT: '连接超时，请稍后重试。',
   BAD_REQUEST: '请检查密钥格式。',
   BAD_CATALOG: '站点返回的模型列表格式异常。',
+  BAD_BALANCE: '站点返回的账单格式异常，请稍后重试。',
+  STALE_PROFILE: '工作台连接已变化，请重新打开连接面板。',
   NO_CREDENTIAL: '请重新输入本站密钥。',
   CREDENTIAL_UNAVAILABLE: '系统安全存储不可用，请检查系统授权。',
 }
@@ -26,11 +28,51 @@ function message(error: unknown) {
 
 type Props = { bridge: WorkbenchBridge; onClose: () => void; onChange: (clearDraft: boolean) => void }
 
+function Balance({ bridge }: Pick<Props, 'bridge'>) {
+  const [points, setPoints] = useState<AccountBalance | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function query() {
+    if (loading) return
+    setLoading(true)
+    setError('')
+    setPoints(null)
+    try {
+      setPoints(await bridge.queryBalance())
+    } catch (reason) {
+      setError(String(reason).endsWith('FORBIDDEN') ? '此密钥没有查询账单的权限。' : message(reason))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <section className="wb-balance">
+      <div>
+        <strong>已保存账户</strong>
+        <button type="button" disabled={loading} onClick={query}>
+          {loading ? '查询中…' : points ? '刷新余额' : '查询余额'}
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {points && (
+        <dl aria-label="账户积分" aria-live="polite">
+          <div><dt>剩余积分</dt><dd>{points.remaining.toLocaleString('zh-CN')}</dd></div>
+          <div><dt>总积分</dt><dd>{points.total.toLocaleString('zh-CN')}</dd></div>
+          <div><dt>已用积分</dt><dd>{points.used.toLocaleString('zh-CN')}</dd></div>
+        </dl>
+      )}
+    </section>
+  )
+}
+
 export function Connection({ bridge, onChange, onClose }: Props) {
   const reusable = useStore((state) => canReuseProfile(state.settings))
   const modal = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [saved, setSaved] = useState<StoredConnection | null>(null)
+  const [balanceRevision, setBalanceRevision] = useState(0)
   const [report, setReport] = useState<ConnectionResult | null>(null)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
@@ -71,6 +113,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
     setError('')
     setRemoved(false)
     setReport(null)
+    setBalanceRevision(value => value + 1)
     setBusy(true)
     try {
       if (action === 'remove') {
@@ -117,12 +160,14 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           关闭
         </button>
       </header>
-      <p>可向 vip.aittco.com 查询模型权限和 H3 视频进度。经典 Agent 和图视频仍使用原有配置。</p>
+      <p>可向 vip.aittco.com 查询模型权限、账户积分和 H3 视频进度。</p>
       {saved && (
         <p>
           已保存 {saved.mask} · {saved.persistent ? '系统加密存储' : '仅本次运行有效'}
         </p>
       )}
+      {/* Remount on every connection operation so even same-mask replacements discard old replies. */}
+      {saved && !busy && <Balance key={balanceRevision} bridge={bridge} />}
       {reusable && (
         <div className="wb-reuse">
           <button type="button" disabled={busy} onClick={() => run('reuse')}>

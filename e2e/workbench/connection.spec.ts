@@ -15,11 +15,19 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
   try {
     // Install the offline gateway before the first credential operation.
     await app.evaluate(() => {
+      let queries = 0
       globalThis.fetch = async (url, init) => {
-        if (url !== 'https://vip.aittco.com/v1/models' || init?.redirect !== 'error') throw Error('unexpected')
-        if (new Headers(init.headers).get('Authorization') !== 'Bearer offline-credential-1234') {
+        if (init?.redirect !== 'error') throw Error('unexpected')
+        const auth = new Headers(init.headers).get('Authorization')
+        const replacement = auth === 'Bearer offline-replacement-1234'
+        if (!replacement && auth !== 'Bearer offline-credential-1234') {
           return new Response('private rejected body', { status: 401 })
         }
+        if (url === 'https://vip.aittco.com/v1/dashboard/billing/subscription')
+          return Response.json({ hard_limit_usd: replacement ? 200 : 100 })
+        if (String(url).startsWith('https://vip.aittco.com/v1/dashboard/billing/usage?'))
+          return Response.json(++queries === 2 ? { error: 'private rejected body' } : { total_usage: 4321 })
+        if (url !== 'https://vip.aittco.com/v1/models') throw Error('unexpected')
         return Response.json({ data: [{ id: 'mock-a' }, { id: 'mock-b' }] })
       }
     })
@@ -30,6 +38,8 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
     await open.click()
     const key = page.getByLabel('本站 API Key', { exact: true })
     const save = page.getByRole('button', { name: '验证并保存' })
+    const balance = page.getByRole('button', { name: /查询余额|刷新余额/ })
+    await expect(balance).toHaveCount(0)
     await key.fill('offline-invalid')
     await save.click()
     await expect(page.getByRole('alert')).toContainText('密钥无效')
@@ -41,6 +51,17 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
     await expect(key).toHaveValue('')
     const status = await page.evaluate(() => window.workbench!.connectionStatus())
     expect(status?.mask).toBe('••••1234')
+    await key.fill('unsaved-draft')
+    await balance.click()
+    const points = page.getByLabel('账户积分')
+    await expect(points).toContainText('剩余积分710')
+    await expect(points).toContainText('总积分1,250')
+    await expect(points).toContainText('已用积分540')
+    await expect(key).toHaveValue('unsaved-draft')
+    await balance.click()
+    await expect(page.getByRole('alert')).toContainText('账单格式异常')
+    await expect(points).toHaveCount(0)
+    await expect(page.getByRole('dialog')).not.toContainText('private rejected body')
     await page.getByRole('button', { name: '关闭', exact: true }).click()
     await expect(draft).toHaveValue('首次连接时保留草稿')
     await open.click()
@@ -55,6 +76,17 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
       await page.screenshot({ path: info.outputPath('connection.png') })
     }
     expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(secret)
+    await balance.click()
+    await expect(points).toContainText('剩余积分710')
+    await page.getByRole('dialog').screenshot({ path: info.outputPath('balance.png') })
+    // Matching masks must not carry the previous account's figures across a replacement.
+    await key.fill('offline-replacement-1234')
+    await save.click()
+    await expect(key).toBeEnabled()
+    await expect(key).toHaveValue('')
+    await expect(points).toHaveCount(0)
+    await balance.click()
+    await expect(points).toContainText('剩余积分1,960')
     const id = await page.evaluate(
       async () =>
         (
@@ -71,6 +103,8 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
         ).runId,
     )
     await page.getByRole('button', { name: '断开并移除密钥' }).click()
+    await expect(points).toHaveCount(0)
+    await expect(balance).toHaveCount(0)
     await expect(page.getByText('已移除工作台密钥')).toBeVisible()
     expect(await page.evaluate(() => window.workbench!.connectionStatus())).toBeNull()
     await page.getByRole('button', { name: '关闭', exact: true }).click()
