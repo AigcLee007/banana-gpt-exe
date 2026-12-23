@@ -7,6 +7,26 @@ const scope = { runId: 'run', projectId: 'project', accountId: 'account' }
 const windows = ['restrictedToken', 'jobObject', 'filesystemBoundary', 'networkDenied']
 const mac = ['seatbelt', 'processTree', 'filesystemBoundary', 'networkDenied']
 
+it('rounds read time down against both clocks and rechecks capabilities', () => {
+  let wall = 1000
+  let ticks = 10
+  const report = { ...scope, platform: 'win32', expiresAt: 3000, networkDenied: true,
+    ...Object.fromEntries(windows.map(key => [key, true])) }
+  const lease = createSandbox({ platform: 'win32', now: () => wall, monotonic: () => ticks,
+    probe: () => report }).acquire(scope)
+  expect(lease.readBudgetMs({ ...scope, accountId: 'other' })).toBe(0)
+  wall += 500
+  expect(lease.readBudgetMs(scope)).toBe(1500)
+  ticks += 600.25
+  expect(lease.readBudgetMs(scope)).toBe(1399)
+  ticks = 2009.5
+  expect(lease.readBudgetMs(scope)).toBe(0)
+  report.networkDenied = false
+  expect(lease.readBudgetMs(scope)).toBe(0)
+  report.networkDenied = true
+  expect(lease.authorize(scope, 'read')).toBe(false)
+})
+
 it.each(['rollback', 'ticks rollback', 'elapsed', 'invalid', 'exception', 'renewed', 'closed'])(
   'permanently invalidates the original lease on %s', reason => {
     let wall = 1_000
@@ -27,6 +47,7 @@ it.each(['rollback', 'ticks rollback', 'elapsed', 'invalid', 'exception', 'renew
     if (reason === 'renewed') report.expiresAt++
     if (reason === 'closed') probe.mockImplementationOnce(() => { lease.close(); return report })
     expect(lease.authorize(scope, 'write')).toBe(false)
+    expect(lease.readBudgetMs(scope)).toBe(0)
     wall = 1_200
     ticks = 200
     report.expiresAt = 3_000

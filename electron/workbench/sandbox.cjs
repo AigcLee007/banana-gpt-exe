@@ -66,6 +66,12 @@ function createSandbox({ platform = process.platform, now = Date.now, monotonic 
         last = fresh
         return true
       },
+      readBudgetMs(current) {
+        if (!lease.authorize(current, 'read')) return 0
+        const wallRemaining = initial.expiresAt - last.time
+        const elapsed = last.ticks - initial.ticks
+        return Math.floor(Math.min(wallRemaining, initial.expiresAt - initial.time - elapsed))
+      },
       close() {
         active = false
       },
