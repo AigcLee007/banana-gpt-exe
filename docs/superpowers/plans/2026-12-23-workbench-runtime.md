@@ -202,6 +202,9 @@ CREATE TABLE IF NOT EXISTS effects(
 
 - [x] 第二十九批 R1 在原生桌面「工作台连接」增加主动余额查询。`queryBalance()` 不接收参数，主进程从当前凭据读取密钥，固定访问本站 `/v1/dashboard/billing/subscription` 和 `/v1/dashboard/billing/usage`，沿用每美元 12.5 积分、分别向下取整和美分兼容。只返回总计、已用、剩余积分。模拟账单异常、密钥同尾号替换、迟到响应与移除通过。未接真实账单，经典设置页和网页仍沿用旧配置。
 
+- [x] 第三十批 R1 在原生桌面经典 Agent 显式选择工作台账户。仅接受既有 `gpt-6-astra` 和 `gpt-6.1-sol`，提交前查询本站模型权限，固定 `/v1/responses` 非流式文字请求，最多 101 条消息、512 KiB 文字。只返回答复正文。模拟测试覆盖多轮、模型变更、账户失效、停止、迟到回复和工具拒绝。工作台与旧配置对话分开，标题本地生成。未验证真实线路和费用。
+- [ ] 补工作台文本流式回复，验证增量、中断、切换账户和迟到片段。其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
