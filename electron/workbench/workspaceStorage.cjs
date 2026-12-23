@@ -5,7 +5,25 @@ const exact = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(ob
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value)
 const text = value => typeof value === 'string' && value.length <= 2097152
 const maxBytes = 16 * 1024 * 1024
+const maxFragments = 32
 const size = value => Buffer.byteLength(JSON.stringify(value))
+function applyReply(last, count, patch) {
+  if (!exact(patch, ['count', 'offset', 'delta', 'status', 'error']) ||
+      !text(patch.delta) || !text(patch.error) || !['running', 'done', 'error'].includes(patch.status) ||
+      last?.status !== 'running' || patch.count !== count || patch.offset !== last.answer.length ||
+      last.answer.length + patch.delta.length > 2097152) throw Error('BAD_REQUEST')
+  return { ...last, answer: last.answer + patch.delta, status: patch.status, error: patch.error }
+}
+
+function cached(ref, turns, fragments = []) {
+  return { ref, serialized: JSON.stringify(turns), count: turns.length, last: { ...turns.at(-1) }, fragments }
+}
+
+function materialize(history) {
+  const turns = JSON.parse(history.serialized)
+  turns[turns.length - 1] = history.last
+  return turns
+}
 function workspaceSize(data) {
   if (!exact(data, ['active', 'projects', 'tasks']) || !Array.isArray(data.projects) || !Array.isArray(data.tasks) ||
       data.projects.length > 500 || data.tasks.length > 5000) return false
@@ -63,25 +81,38 @@ function workspaceStorage(db, storage, scope, key) {
     const row = db.prepare('SELECT sealed FROM workspace_snapshots WHERE owner=?').get(owner)
     if (!row) return null
     const record = JSON.parse(unseal(row.sealed))
-    if (record.owner !== owner || ![1, 2].includes(record.version)) throw Error('CREDENTIAL_UNAVAILABLE')
+    if (record.owner !== owner || ![1, 2, 3].includes(record.version)) throw Error('CREDENTIAL_UNAVAILABLE')
     const loaded = new Map()
     const metadata = { ...record.data }
-    if (record.version === 2) {
+    if (record.version >= 2) {
       const lookup = db.prepare('SELECT sealed FROM workspace_histories WHERE ref=?')
-      record.data.tasks = record.data.tasks.map(({ ref, ...task }) => {
-        if (ref === null) return { ...task, turns: [] }
+      function load(ref, taskId) {
         const row = lookup.get(ref)
         if (!row) throw Error('CREDENTIAL_UNAVAILABLE')
         const history = JSON.parse(unseal(row.sealed))
-        if (history.owner !== owner || history.id !== task.id || history.ref !== ref) throw Error('CREDENTIAL_UNAVAILABLE')
-        loaded.set(task.id, { ref, serialized: JSON.stringify(history.turns) })
-        return { ...task, turns: history.turns }
+        if (history.owner !== owner || history.id !== taskId || history.ref !== ref) throw Error('CREDENTIAL_UNAVAILABLE')
+        return history
+      }
+      record.data.tasks = record.data.tasks.map(({ ref, fragments = [], ...task }) => {
+        if (!Array.isArray(fragments) || fragments.length > maxFragments ||
+            (fragments.length && (record.version !== 3 || !ref))) throw Error('CREDENTIAL_UNAVAILABLE')
+        if (ref === null) return { ...task, turns: [] }
+        const { turns } = load(ref, task.id)
+        let parent = ref
+        for (const fragment of fragments) {
+          const row = load(fragment, task.id)
+          if (row.parent !== parent || row.patch?.status !== 'running') throw Error('CREDENTIAL_UNAVAILABLE')
+          turns[turns.length - 1] = applyReply(turns.at(-1), turns.length, row.patch)
+          parent = fragment
+        }
+        loaded.set(task.id, cached(ref, turns, fragments))
+        return { ...task, turns }
       })
     }
     const length = workspaceSize(record.data)
     if (!length) throw Error('CREDENTIAL_UNAVAILABLE')
     histories = loaded
-    index = record.version === 2 ? metadata : null
+    index = record.version >= 2 ? metadata : null
     total = length
     return record.data
   }
@@ -98,22 +129,34 @@ function workspaceStorage(db, storage, scope, key) {
       if (!turns.length) return { ...task, ref: null }
       const serialized = JSON.stringify(turns)
       const previous = histories.get(task.id)
-      const ref = previous?.serialized === serialized ? previous.ref : randomUUID()
-      if (ref !== previous?.ref) inserts.push([ref, seal(JSON.stringify({ owner, id: task.id, ref, turns }))])
-      next.set(task.id, { ref, serialized })
+      if (previous && serialized === (previous.fragments.length ? JSON.stringify(materialize(previous)) : previous.serialized)) {
+        next.set(task.id, previous)
+        return { ...task, ref: previous.ref, ...(previous.fragments.length ? { fragments: previous.fragments } : {}) }
+      }
+      const ref = randomUUID()
+      inserts.push([ref, seal(JSON.stringify({ owner, id: task.id, ref, turns }))])
+      next.set(task.id, cached(ref, turns))
       return { ...task, ref }
     })
     persist({ ...data, tasks }, next, inserts, length)
   }
+  function sealIndex(data) {
+    const version = data.tasks.some(t => t.fragments?.length) ? 3 : 2
+    return seal(JSON.stringify({ version, owner, data }))
+  }
   function persist(metadata, next, inserts, length) {
-    const bytes = seal(JSON.stringify({ version: 2, owner, data: metadata }))
+    const bytes = sealIndex(metadata)
     db.exec('BEGIN IMMEDIATE')
     try {
       const insert = db.prepare('INSERT INTO workspace_histories VALUES(?, ?)')
       for (const args of inserts) insert.run(...args)
       db.prepare('INSERT INTO workspace_snapshots VALUES(?, ?) ON CONFLICT(owner) DO UPDATE SET sealed=excluded.sealed').run(owner, bytes)
       const remove = db.prepare('DELETE FROM workspace_histories WHERE ref=?')
-      for (const [id, { ref }] of histories) if (next.get(id)?.ref !== ref) remove.run(ref)
+      for (const [id, { ref, fragments }] of histories) {
+        if (next.get(id)?.ref === ref) continue
+        remove.run(ref)
+        for (const fragment of fragments) remove.run(fragment)
+      }
       db.exec('COMMIT')
       histories = next
       index = metadata
@@ -138,7 +181,7 @@ function workspaceStorage(db, storage, scope, key) {
     const length = total + size(draft) - size(task.draft)
     if (length > maxBytes) throw Error('BAD_REQUEST')
     const data = { ...index, tasks: index.tasks.map(t => t === task ? { ...t, draft } : t) }
-    const bytes = seal(JSON.stringify({ version: 2, owner, data }))
+    const bytes = sealIndex(data)
     const result = db.prepare('UPDATE workspace_snapshots SET sealed=? WHERE owner=?').run(bytes, owner)
     if (result.changes !== 1) throw Error('CREDENTIAL_UNAVAILABLE')
     index = data
@@ -146,21 +189,25 @@ function workspaceStorage(db, storage, scope, key) {
   }
   function writeReply(taskId, patch) {
     const history = histories.get(taskId)
-    if (!history || !index || !exact(patch, ['count', 'offset', 'delta', 'status', 'error']) ||
-        !text(patch.delta) || !text(patch.error) || !['running', 'done', 'error'].includes(patch.status)) throw Error('BAD_REQUEST')
-    const turns = JSON.parse(history.serialized)
-    const last = turns.at(-1)
-    if (last?.status !== 'running' || patch.count !== turns.length || patch.offset !== last.answer.length ||
-        last.answer.length + patch.delta.length > 2097152) throw Error('BAD_REQUEST')
-    last.answer += patch.delta
-    last.status = patch.status
-    last.error = patch.error
-    const serialized = JSON.stringify(turns)
-    const length = total + Buffer.byteLength(serialized) - Buffer.byteLength(history.serialized)
+    if (!history || !index) throw Error('BAD_REQUEST')
+    const last = applyReply(history.last, history.count, patch)
+    const length = total + size(last) - size(history.last)
     if (length > maxBytes) throw Error('BAD_REQUEST')
     const ref = randomUUID()
-    const next = new Map(histories).set(taskId, { ref, serialized })
-    const tasks = index.tasks.map(t => t.id === taskId ? { ...t, ref } : t)
+    const next = new Map(histories)
+    // Keep the base immutable while streaming. Bound replay cost and fold the
+    // journal back into a v2-compatible history at completion or checkpoint.
+    if (last.status === 'running' && history.fragments.length < maxFragments) {
+      const parent = history.fragments.at(-1) ?? history.ref
+      const bytes = seal(JSON.stringify({ owner, id: taskId, ref, parent, patch }))
+      const fragments = [...history.fragments, ref]
+      next.set(taskId, { ...history, last, fragments })
+      const tasks = index.tasks.map(t => t.id === taskId ? { ...t, fragments } : t)
+      return persist({ ...index, tasks }, next, [[ref, bytes]], length)
+    }
+    const turns = materialize({ ...history, last })
+    next.set(taskId, cached(ref, turns))
+    const tasks = index.tasks.map(({ fragments, ...t }) => t.id === taskId ? { ...t, ref } : { ...t, fragments })
     const bytes = seal(JSON.stringify({ owner, id: taskId, ref, turns }))
     persist({ ...index, tasks }, next, [[ref, bytes]], length)
   }
