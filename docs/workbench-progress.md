@@ -6,11 +6,14 @@
 
 | 项目 | 最近一次核对结果 |
 | --- | --- |
-| 核对日期 | 2026-12-23 |
+| 核对日期 | 2026-12-24 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | 第三十六批，S0 未整体验收。U2–U4 `052c9d9` 项目固定、取消固定、归档恢复。R1 `b7bf920` 设置页显式选择工作台账户查询额度，`53352b7` 当前任务草稿单独传输。R2 `e1cf8c0` 主进程绑定工作区会话与目录预检，真实工具仍关闭 |
-| 本批验证 | `npm test` 140 文件、2,234 项通过、3 跳过。`npm run build` 成功，浏览器数据和包体积仍有警告。Windows Electron 模拟测试 8 项及固定视觉场景 3 项通过。截图 `output/workbench/r36-verified/projects-project-tasks-dra-8c0ee-iginal-login-across-restart/project.png`。未打包、未发布、未部署，下载站 `0.4.6-banana.28` |
-| 联测边界 | 已测项目固定顺序、归档跨重载恢复、保留独立归档任务、同尾号账户和断开后的额度查询。1 MiB 正文首轮 11 组保存往返中位数为全量 24.8 ms、草稿 8.7 ms，复跑分别为 15.9 ms 和 6.1 ms，不含渲染。工作区仍限 16 MiB，正文和元数据变化仍传全量。旧配置查询、经典 Agent、视频及分享仍保留旧 Key 路径。临时目录模拟预检撤权通过，未开放选目录、文件读写及执行，真实网关、计费、Mac 和断电未验 |
+| 已完成 | 第三十七批，S0 未整体验收。U2–U4/R2 `d142283`、`d979f83` 当前任务临时目录选择、更换与解除。R1 `4e69d58` 经典 Agent 工作台纯文本独立无密钥配置，`7fa8b33` 流式回复增量传输，`035accd` 修复重载时偶发误记账户失效并保留部分回复 |
+| 本批验证 | `npm test -- --maxWorkers=3` 140 文件、2,243 项通过、3 跳过。`npm run build` 成功，浏览器数据和包体积警告仍在。Windows Electron 9 项、固定视觉 3 项通过。首次发现经典 Agent 重启后中断提示偶发缺失，修复后额外连续复跑 3 次均通过。新版截图 `output/workbench/r37-verified/projects-project-tasks-dra-8c0ee-iginal-login-across-restart/folder.png` |
+| 联测边界 | 模拟网关、模拟系统选框和真实临时目录。仅检查目录位置，不读取文件内容、不上传、不执行命令。1 MiB 历史下草稿和两次回复交替保存后回读一致。工作区仍限 16 MiB，变更任务的历史仍整段重新加密。旧凭据尚未全部迁移，真实网关、计费、Mac 和断电未验。未部署、未打安装包、未发布、未切换下载站，正式版本 `0.4.6-banana.28` |
+| 第三十六批完成 | 第三十六批，S0 未整体验收。U2–U4 `052c9d9` 项目固定、取消固定、归档恢复。R1 `b7bf920` 设置页显式选择工作台账户查询额度，`53352b7` 当前任务草稿单独传输。R2 `e1cf8c0` 主进程绑定工作区会话与目录预检，真实工具仍关闭 |
+| 第三十六批验证 | `npm test` 140 文件、2,234 项通过、3 跳过。`npm run build` 成功，浏览器数据和包体积仍有警告。Windows Electron 模拟测试 8 项及固定视觉场景 3 项通过。截图 `output/workbench/r36-verified/projects-project-tasks-dra-8c0ee-iginal-login-across-restart/project.png`。未打包、未发布、未部署，下载站 `0.4.6-banana.28` |
+| 第三十六批联测 | 已测项目固定顺序、归档跨重载恢复、保留独立归档任务、同尾号账户和断开后的额度查询。1 MiB 正文首轮 11 组保存往返中位数为全量 24.8 ms、草稿 8.7 ms，复跑分别为 15.9 ms 和 6.1 ms，不含渲染。工作区仍限 16 MiB，正文和元数据变化仍传全量。旧配置查询、经典 Agent、视频及分享仍保留旧 Key 路径。临时目录模拟预检撤权通过，未开放选目录、文件读写及执行，真实网关、计费、Mac 和断电未验 |
 | 第三十五批完成 | 第三十五批，S0 未整体验收。R1 `7f09cfa` 将加密快照拆成索引和独立正文，U2–U4 `81d7775` 新版三栏侧栏接入项目和任务改名、任务归档恢复和最近任务。项目仍为逻辑分组 |
 | 第三十五批验证 | `npm test` 140 文件、2,226 项通过、3 跳过。`npm run build` 成功，浏览器数据和包体积仍有警告。Windows Electron 模拟测试 8 项、固定视觉场景 3 项通过。任务菜单样式与执行记录冲突已修复。截图 `output/workbench/r35-verified/projects-project-tasks-dra-8c0ee-iginal-login-across-restart/project.png`。未打包、未发布、未部署，下载站 `0.4.6-banana.28` |
 | 第三十五批联测 | 旧 v1 首次成功保存后升级，旧开发版不能读 v2。已测事务失败回滚、同名任务隔离、归档草稿跨账户和重启恢复、不重提。工作区总量上限仍为 16 MiB，IPC 仍传全量。旧余额查询、经典 Agent、视频和带 Key 分享仍有旧凭据依赖。真实网关、计费、Mac、断电和目录授权未验，真实本机工具仍关闭 |
@@ -83,7 +86,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步并行推进[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md) 与 R1。下一批优先补系统目录选择与撤销的界面和主进程联测，验证退出工作台、运行取消及窗口变化时的撤权，保持真实工具关闭。推进经典 Agent 凭据引用和正文增量传输。旧设置、图像、经典 Agent 和视频仍需按适配器迁移。验收使用新版工作台截图，经典 Agent 仅作兼容回归。复跑 `npm run build` 和 `npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts text-chat.spec.ts connection.spec.ts legacy.spec.ts visual.spec.ts`。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步并行推进[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md) 与 R1。下一批优先验证项目目录只读元数据预览、目录身份变化和撤权后的隔离，保持文件正文、写入、上传和命令执行关闭。继续推进经典 Agent 工具等旧配置凭据迁移和流式正文增量写盘。验收使用新版工作台截图，经典 Agent 仅作兼容回归。复跑 `npm run build` 和 `npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts text-chat.spec.ts connection.spec.ts legacy.spec.ts visual.spec.ts`。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
