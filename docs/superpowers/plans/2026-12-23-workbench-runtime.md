@@ -150,6 +150,10 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 主进程凭据库支持按来源冻结历史版本，覆盖重启、冲突和清除。尚未对存量任务执行冻结。
 - [x] 工作区备份按字段筛选元数据，过滤嵌套认证对象，拒绝畸形媒体引用，保留正常文本及文件。
 
+第五批接入手动只读续查。历史记录仍保留旧 Key，首次查询时核对本站任务和当前已加密保存的 Key 后冻结版本，断开工作台时随工作台凭据删除。此流程不覆盖自动轮询和下载。
+
+- [x] 注册固定本站 H3 进度查询，只允许 GET，禁止重定向，丢弃原始响应和错误正文。连接窗口支持选择待处理任务，密钥不匹配时不联网，授权失败提示重新验证。模拟重启仅复用同一快照，不提交生成任务。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
