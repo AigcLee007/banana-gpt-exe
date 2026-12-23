@@ -1,0 +1,102 @@
+const fs = require('node:fs')
+const path = require('node:path')
+const os = require('node:os')
+const { randomUUID, createHash } = require('node:crypto')
+
+const protectedNames = /^(?:\.env(?:\..*)?|\.ssh|\.aws|\.config|\.azure|\.kube|\.gnupg|\.git|\.npmrc|\.netrc|\.git-credentials|\.codex|\.claude|\.docker|appdata|id_rsa|id_ed25519|credentials(?:\.json)?|.*\.(?:key|pem|pfx|p12))$/i
+const device = /^(?:con|nul|aux|prn|com[1-9]|lpt[1-9])(?:\.|$)/i
+
+function validPart(name) {
+  return name && !/[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name) &&
+    !device.test(name) && !protectedNames.test(name)
+}
+
+function contains(parent, child) {
+  const rel = path.relative(parent.toLowerCase(), child.toLowerCase())
+  return !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep)
+}
+
+function protectedRoot(root, userData) {
+  const home = os.homedir()
+  const system = process.platform === 'win32'
+    ? [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData]
+    : ['/System', '/Library', '/Applications', '/usr', '/bin', '/etc', '/private/etc', '/var', '/private/var', '/dev', '/proc', '/sys']
+  const privateDirs = [userData, path.join(home, 'Library'), ...system].filter(Boolean)
+  return contains(root, home) || privateDirs.some(dir => contains(dir, root) || contains(root, dir))
+}
+
+// Metadata preflight only. Do not turn a successful check into a path-based open.
+function identity(file, directory) {
+  const info = fs.lstatSync(file, { bigint: true })
+  if (info.isSymbolicLink() || !info.ino || fs.realpathSync.native(file) !== file) return null
+  if (directory) return info.isDirectory() ? [info.dev, info.ino, info.birthtimeNs].join(':') : null
+  if (!info.isFile() || info.nlink !== 1n) return null
+  return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':')
+}
+
+function directoryChain(root) {
+  const disk = path.parse(root).root
+  if (!disk || root === disk || root.startsWith('\\\\') || path.resolve(root) !== root) return null
+  let current = disk
+  const ids = []
+  for (const part of root.slice(disk.length).split(path.sep)) {
+    if (!validPart(part)) return null
+    current = path.join(current, part)
+    const id = identity(current, true)
+    if (!id) return null
+    ids.push(id)
+  }
+  return ids.join('/')
+}
+
+async function chooseProject(dialog, userData) {
+  if (!userData || !path.isAbsolute(userData)) return null
+  const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+  if (canceled !== false || !Array.isArray(filePaths) || filePaths.length !== 1) return null
+  const root = filePaths[0]
+  try {
+    if (protectedRoot(root, fs.realpathSync.native(userData))) return null
+    const original = directoryChain(root)
+    if (!original) return null
+    const projectId = randomUUID()
+    let revoked = false
+
+    function inspect(relative) {
+      if (revoked || typeof relative !== 'string') return null
+      const parts = relative.split(/[\\/]/)
+      if (!parts.every(validPart)) return null
+      try {
+        if (directoryChain(root) !== original) {
+          revoked = true
+          return null
+        }
+      } catch {
+        revoked = true
+        return null
+      }
+      try {
+        let current = root
+        const hash = createHash('sha256').update(projectId).update(relative)
+        for (const [index, part] of parts.entries()) {
+          current = path.join(current, part)
+          const id = identity(current, index < parts.length - 1)
+          if (!id) return null
+          hash.update('\0' + id)
+        }
+        return hash.digest('hex')
+      } catch {
+        return null
+      }
+    }
+
+    return {
+      projectId, inspect,
+      matches: (relative, version) => typeof version === 'string' && inspect(relative) === version,
+      revoke: () => { revoked = true },
+    }
+  } catch {
+    return null
+  }
+}
+
+module.exports = { chooseProject }
