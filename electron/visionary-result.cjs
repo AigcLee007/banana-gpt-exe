@@ -72,4 +72,13 @@ function createVisionaryElectronFetch(net) {
   })
 }
 
-module.exports = { createVisionaryElectronFetch, handleVisionaryResult }
+// Only turn recognized provider result URLs into requests for the existing relay.
+function readVisionaryResult(value, signal, fetchImpl) {
+  const url = new URL(value)
+  if (url.username || url.password || !resultPaths.get(url.origin)?.test(url.pathname)) throw Error('BAD_RESULT')
+  const source = url.origin === 'https://visionary.beer' ? 1 : 2
+  const path = '/image-result/' + source + url.pathname + url.search
+  return handleVisionaryResult(new Request('app://local' + path, {signal}), fetchImpl)
+}
+
+module.exports = { createVisionaryElectronFetch, handleVisionaryResult, readVisionaryResult }

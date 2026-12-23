@@ -1,4 +1,5 @@
 const { geminiPath, validGemini, geminiResult } = require('./geminiImage.cjs')
+const { bananaRequest, bananaResult } = require('./bananaImage.cjs')
 const { origin } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const limit = 128 * 1024 * 1024
@@ -6,9 +7,10 @@ const models = ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-i
 const only = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
   Object.keys(obj).every(key => keys.includes(key))
 
-function valid(job) {
+function valid(job, banana) {
   if (!only(job,['localId','accountId','fields','files']) || !validLocalId(job.localId) || !validLocalId(job.accountId)) return false
   const f = job.fields
+  if (banana) return !Object.hasOwn(job,'files')
   if (geminiPath(f?.model)) return !Object.hasOwn(job,'files') && validGemini(f,limit)
   if (!only(f,['model','prompt','size','quality','output_format','moderation','response_format']) ||
       !models.includes(f.model) || typeof f.prompt !== 'string' || !f.prompt.trim() || f.prompt.length > 65536 ||
@@ -36,9 +38,9 @@ function image(item, partial = false) {
 }
 
 // Consume one preview at a time. Never expose service errors, headers or remote URLs.
-async function* results(response, gemini) {
+async function* results(response, gemini, banana, request, signal) {
   const stream = response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')
-  if (stream && gemini) throw Error()
+  if (stream && (gemini || banana)) throw Error()
   let text = '', total = 0
   const decoder = new TextDecoder()
   for await (const chunk of response.body) {
@@ -61,7 +63,8 @@ async function* results(response, gemini) {
   }
   if (stream) throw Error()
   const payload = JSON.parse(text + decoder.decode())
-  yield gemini ? geminiResult(payload) : image(payload.data?.[0])
+  if (banana) yield await bananaResult(payload,request,signal,limit)
+  else yield gemini ? geminiResult(payload) : image(payload.data?.[0])
 }
 
 function createImages(request, lifetime, selectedKey) {
@@ -93,12 +96,13 @@ function createImages(request, lifetime, selectedKey) {
   }
 
   async function submitImage(job) {
-    if (!valid(job) || lifetime.aborted) throw Error('BAD_REQUEST')
+    const banana = bananaRequest(job?.fields, limit)
+    if (!valid(job, banana) || lifetime.aborted) throw Error('BAD_REQUEST')
     const {localId:id,files} = job
     if (seen.has(id)) throw Error('IMAGE_RESULT_UNKNOWN')
     const headers = {Authorization:'Bearer ' + selectedKey(job.accountId)}
     const path = geminiPath(job.fields.model)
-    const fields = path ? job.fields.payload : {...job.fields,response_format:'b64_json'}
+    const fields = banana?.body ?? (path ? job.fields.payload : {...job.fields,response_format:'b64_json'})
     let body
     if (files) {
       body = new FormData()
@@ -116,7 +120,7 @@ function createImages(request, lifetime, selectedKey) {
     active.set(id,state)
     seen.add(id)
     try {
-      const response = await request(origin + (path ?? (files ? '/v1/images/edits' : '/v1/images/generations')), {
+      const response = await request(origin + (banana?.path ?? path ?? (files ? '/v1/images/edits' : '/v1/images/generations')), {
         method:'POST', redirect:'error', credentials:'omit', headers, body, signal:controller.signal,
       })
       if (controller.signal.aborted || response.redirected) throw Error()
@@ -125,7 +129,7 @@ function createImages(request, lifetime, selectedKey) {
         if (response.status >= 400 && response.status < 500 && response.status !== 408) return {rejected:response.status}
         throw Error()
       }
-      state.reader = results(response, Boolean(path))
+      state.reader = results(response, Boolean(path), Boolean(banana), request, controller.signal)
       return await nextImage(id)
     } catch {
       cancelImage(id)

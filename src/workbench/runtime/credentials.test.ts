@@ -806,3 +806,73 @@ it('rejects unsupported Gemini fields, remote references, stale accounts and unt
   await expect(c.submitImage({...job,localId:'new'})).rejects.toThrow('STALE_PROFILE')
   expect(count).toBe(1)
 })
+
+const bananaRef = 'data:image/png;base64,YWJj'
+const bananaFields = {model:'nano-banana-pro',prompt:'river',ratio:'16:9',tier:'4K',images:[bananaRef]}
+async function bananaFixture(reply: (url:string, init:RequestInit)=>Response) {
+  const {open}=fixture()
+  const sent:{url:string;init:RequestInit}[]=[]
+  const c=createConnection({vault:open(),revoke(){},request:async(url:string,init:RequestInit)=>{
+    if(url.endsWith('/models')) return Response.json({data:[]})
+    sent.push({url,init})
+    return reply(url,init)
+  }})
+  await c.connect(key)
+  const {accountId}=await c.imageAccount()
+  return {c,sent,job:{localId:'banana',accountId,fields:bananaFields}}
+}
+
+it.each([
+  ['nano-banana-pro-official-t3','nano-banana-pro-T3'],
+  ['nano-banana-pro-better','nano-banana-pro-better'],
+  ['nano-banana-2.1-T3','nano-banana-2.1-T3'],
+  ['nano-banana-2.1-better','nano-banana-2.1-better'],
+])('maps all T3 sizes for %s, keeping reference order on generations',async(model,base)=>{
+  const {c,sent,job}=await bananaFixture(()=>Response.json({data:[{b64_json:'YWJj'}]}))
+  for (const [tier,size] of [['1K','1376x768'],['2K','2752x1536'],['4K','5504x3072']]) {
+    const images=tier==='1K'?[]:[bananaRef,'data:image/jpeg;base64,ZGVm']
+    const result=await c.submitImage({...job,localId:tier,fields:{...bananaFields,model,tier,images}})
+    expect(result.images).toEqual([{mime:'image/png',b64:'YWJj'}])
+    const {url,init}=sent.at(-1)!
+    expect(url).toBe('https://vip.aittco.com/v1/images/generations')
+    expect(JSON.parse(String(init.body))).toEqual({model:base+(tier==='4K'?'-4K':''),size,imageSize:tier,
+      aspectRatio:'16:9',aspect_ratio:'16:9',prompt:'river',n:1,
+      ...(images.length?{image:images[0],reference_image:images[0],images,reference_images:images}:{})})
+  }
+})
+
+it.each([['nano-banana-pro','nano-banana-pro',13],['nano-banana-2.1-V','nano-banana-2.1',9]] as const)(
+  'uses the exact stable %s JSON route with no credentials on signed downloads',async(model,upstream,max)=>{
+    const {c,sent,job}=await bananaFixture((url,init)=>{
+      if(init.method==='POST') return Response.json({data:[{url:'https://visionary.beer/api/generations/job?sig=test'}]})
+      if(url.includes('/api/generations/')) return Response.redirect('https://media.visionary.beer/media/output.webp?sig=next')
+      return new Response(new Uint8Array([97,98,99]),{headers:{'content-type':'image/webp'}})
+    })
+    await expect(c.submitImage({...job,fields:{...bananaFields,model,images:Array(max+1).fill(bananaRef)}})).rejects.toThrow('BAD_REQUEST')
+    for(const images of [[],Array(max).fill(bananaRef)]) {
+      const result=await c.submitImage({...job,localId:'s'+images.length,fields:{...bananaFields,model,images}})
+      expect(result).toEqual({partial:false,images:[{mime:'image/webp',b64:'YWJj'}]})
+      const [post,first,second]=sent.splice(0)
+      expect(post.url).toBe('https://vip.aittco.com/v1/images/'+(images.length?'edits':'generations'))
+      expect(JSON.parse(String(post.init.body))).toEqual({model:upstream,prompt:'river',size:'16:9',resolution:'4K',...(images.length?{images}:{})})
+      expect(first.url).toBe('https://visionary.beer/api/generations/job?sig=test')
+      expect(second.url).toBe('https://media.visionary.beer/media/output.webp?sig=next')
+      for (const read of [first,second]) {
+        expect(read.init).toMatchObject({credentials:'omit',redirect:'manual'})
+        expect(new Headers(read.init.headers).has('authorization')).toBe(false)
+      }
+    }
+  })
+
+it('rejects injected Banana fields and untrusted result redirects without replaying a billable request',async()=>{
+  const {c,sent,job}=await bananaFixture((_,init)=>init.method==='POST' ?
+    Response.json({data:[{url:'https://visionary.beer/api/generations/file'}]}) : Response.redirect('https://other.invalid/output'))
+  for (const bad of [{tier:'8K'},{ratio:'custom'},{images:['https://other.invalid']},{url:'https://other.invalid'}, {apiKey:key},
+    {images:['data:text/plain;base64,YQ==']},{model:'nano-banana-pro-T3-4K'}]) {
+    await expect(c.submitImage({...job,fields:{...bananaFields,...bad}})).rejects.toThrow('BAD_REQUEST')
+  }
+  expect(sent).toHaveLength(0)
+  await expect(c.submitImage(job)).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  await expect(c.submitImage(job)).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  expect(sent).toHaveLength(2)
+})
