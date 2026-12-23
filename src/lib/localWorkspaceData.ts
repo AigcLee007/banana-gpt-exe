@@ -36,9 +36,16 @@ function scopesOf(scopes: WorkspaceDataScope[]) {
   if (!Array.isArray(scopes) || !scopes.length || scopes.some((scope) => !SCOPES.includes(scope))) throw new Error('请选择有效的数据范围')
   return new Set(scopes)
 }
-function pick<T>(value: unknown, keys: string): T {
+// Metadata is scalar unless explicitly revalidated by the caller.
+function pick<T>(value: unknown, keys: string, structured = ''): T {
   const record = object(value)
-  return Object.fromEntries(keys.split(' ').filter((key) => record[key] !== undefined).map((key) => [key, record[key]])) as T
+  const fields = keys.split(' ').filter((key) => {
+    const field = record[key]
+    if (key.endsWith('Id') && field !== null && typeof field === 'object') throw new Error('备份引用格式无效')
+    return field === null || ['string', 'number', 'boolean'].includes(typeof field)
+  })
+  if (structured) fields.push(...structured.split(' ').filter((key) => record[key] !== undefined))
+  return Object.fromEntries(fields.map((key) => [key, record[key]])) as T
 }
 function object(value: unknown): JsonObject {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('备份记录格式无效')
@@ -68,14 +75,21 @@ function videoMediaIds(task: VideoTaskRecord) {
   return [...ids(input.refImageIds), ...ids(input.refVideoIds), ...ids(input.refAudioIds), ...optionalId(input.firstFrameId), ...optionalId(input.lastFrameId), ...optionalId(input.sourceVideoId), ...optionalId(task.outputVideoId), ...optionalId(task.posterImageId), ...optionalId(task.lastFrameImageId), ...(input.refItems === undefined ? [] : input.refItems.map((item: JsonObject) => optionalId(object(item).id)[0]))]
 }
 function sanitizeTask(value: unknown): TaskRecord {
-  const task = pick<TaskRecord>(value, 'id prompt params actualParams actualParamsByImage revisedPromptByImage transparentOutput transparentPrompt transparentOriginalImages inputImageIds maskTargetImageId maskImageId outputImages streamPartialImageIds status createdAt finishedAt elapsed isFavorite sourceMode agentConversationId agentRoundId agentMessageId agentToolCallId agentBatchCallId agentToolAction apiModel')
+  const task = pick<TaskRecord>(value, 'id prompt transparentOutput transparentPrompt maskTargetImageId maskImageId status createdAt finishedAt elapsed isFavorite sourceMode agentConversationId agentRoundId agentMessageId agentToolCallId agentBatchCallId agentToolAction apiModel', 'params actualParams actualParamsByImage revisedPromptByImage transparentOriginalImages inputImageIds outputImages streamPartialImageIds')
   task.params = pick(task.params, 'size geminiAspectRatio geminiImageSize geminiOutputPixels quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')
   if (typeof task.prompt !== 'string' || !['done', 'error'].includes(task.status) || typeof task.createdAt !== 'number') throw new Error('备份包含无效或正在运行的图片任务')
   task.error = null // Upstream error strings and raw payloads may contain credentials.
   taskImageIds(task)
   // Arbitrary provider response maps are excluded; only known parameter fields survive.
   if (task.actualParams) task.actualParams = pick(task.actualParams, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')
-  if (task.actualParamsByImage) task.actualParamsByImage = Object.fromEntries(Object.entries(object(task.actualParamsByImage)).map(([id, params]) => [id, pick(params, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')]))
+  const outputs = new Set(task.outputImages)
+  if (task.revisedPromptByImage) {
+    task.revisedPromptByImage = Object.fromEntries(Object.entries(task.revisedPromptByImage)
+      .filter(([id, prompt]) => outputs.has(id) && typeof prompt === 'string'))
+  }
+  if (task.actualParamsByImage) task.actualParamsByImage = Object.fromEntries(Object.entries(object(task.actualParamsByImage))
+    .filter(([id]) => outputs.has(id))
+    .map(([id, params]) => [id, pick(params, 'size quality output_format output_compression moderation n transparent_output complexity frame_count frame_duration_ms svgModel nanoBanana3ThinkingLevel nanoBanana3GoogleSearch nanoBanana3TransparentBackground nanoBanana3LayerDecomposition')]))
   return task
 }
 function sanitizeStoredImage(value: unknown): StoredImage {
@@ -91,10 +105,10 @@ function sanitizeColorAssistantHistory(value: unknown): ColorAssistantHistoryRec
   return normalizeColorAssistantHistoryRecord(value)
 }
 function sanitizeConversation(value: unknown): AgentConversation {
-  const conversation = pick<AgentConversation>(value, 'id title activeRoundId createdAt updatedAt rounds messages')
+  const conversation = pick<AgentConversation>(value, 'id title activeRoundId createdAt updatedAt', 'rounds messages')
   if (typeof conversation.title !== 'string' || !Array.isArray(conversation.rounds) || !Array.isArray(conversation.messages)) throw new Error('Agent 会话格式无效')
   conversation.rounds = conversation.rounds.map((value) => {
-    const round = pick<AgentConversation['rounds'][number]>(value, 'id index parentRoundId userMessageId assistantMessageId prompt inputImageIds maskTargetImageId maskImageId outputTaskIds status createdAt finishedAt midjourneyModel midjourneyParams')
+    const round = pick<AgentConversation['rounds'][number]>(value, 'id index parentRoundId userMessageId assistantMessageId prompt maskTargetImageId maskImageId status createdAt finishedAt midjourneyModel', 'inputImageIds outputTaskIds midjourneyParams')
     if (round.midjourneyModel !== undefined && (typeof round.midjourneyModel !== 'string' || !isMidjourneyModel(round.midjourneyModel))) {
       delete round.midjourneyModel
       delete round.midjourneyParams
@@ -105,7 +119,7 @@ function sanitizeConversation(value: unknown): AgentConversation {
     return { ...round, error: null }
   })
   conversation.messages = conversation.messages.map((value) => {
-    const message = pick<AgentConversation['messages'][number]>(value, 'id role content roundId inputImageIds maskTargetImageId maskImageId outputTaskIds createdAt')
+    const message = pick<AgentConversation['messages'][number]>(value, 'id role content roundId maskTargetImageId maskImageId createdAt', 'inputImageIds outputTaskIds')
     if (!['user', 'assistant'].includes(message.role) || typeof message.content !== 'string') throw new Error('Agent 消息格式无效')
     return message
   })
@@ -113,10 +127,10 @@ function sanitizeConversation(value: unknown): AgentConversation {
   return conversation
 }
 function sanitizeVideoTask(value: unknown): VideoTaskRecord {
-  const task = pick<VideoTaskRecord>(value, 'id prompt mode model params inputs status progress outputVideoId posterImageId lastFrameImageId actual parentTaskId estimatedCredits adapter createdAt finishedAt elapsed isFavorite')
+  const task = pick<VideoTaskRecord>(value, 'id prompt mode model status progress outputVideoId posterImageId lastFrameImageId parentTaskId estimatedCredits adapter createdAt finishedAt elapsed isFavorite', 'params inputs actual')
   if (!['done', 'error', 'canceled'].includes(task.status) || typeof task.prompt !== 'string' || typeof task.model !== 'string') throw new Error('备份包含无效或正在运行的视频任务')
   task.params = pick(task.params, 'duration resolution aspectRatio audio seed negativePrompt cameraFixed watermark promptEnhance n')
-  task.inputs = pick(task.inputs, 'firstFrameId lastFrameId refImageIds refVideoIds refAudioIds refItems sourceVideoId')
+  task.inputs = pick(task.inputs, 'firstFrameId lastFrameId sourceVideoId', 'refImageIds refVideoIds refAudioIds refItems')
   if (task.inputs.refItems) task.inputs.refItems = task.inputs.refItems.map((item) => pick(item, 'id type'))
   if (task.actual) task.actual = pick(task.actual, 'duration width height hasAudio')
   task.error = null
@@ -207,8 +221,8 @@ function selectSnapshot(data: WorkspaceSnapshot, scopes: WorkspaceDataScope[]) {
   result.tasks = data.tasks.filter((task) => selected.has('gallery') || dependent.has(task.id)).map(sanitizeTask)
   if (selected.has('video')) {
     result.videoTasks = data.videoTasks.map(sanitizeVideoTask)
-    result.media = data.media.map((item) => pick(item, 'id blob mime size filename duration width height source uploadedAt hash'))
-    result.mediaPosters = data.mediaPosters.map((item) => pick(item, 'id blob width height'))
+    result.media = data.media.map((item) => pick(item, 'id mime size filename duration width height source uploadedAt hash', 'blob'))
+    result.mediaPosters = data.mediaPosters.map((item) => pick(item, 'id width height', 'blob'))
     result.videoAssets = data.videoAssets.map((item) => pick(item, 'id type displayName categoryId createdAt updatedAt mime size duration width height source storage storageId derivedMediaId removedAt'))
     result.videoAssetCategories = data.videoAssetCategories.map((item) => pick(item, 'id name createdAt updatedAt'))
   }

@@ -74,6 +74,43 @@ const assistantHistory = (id: string, sourceImageId: string, activeImageId = sou
 })
 
 describe('scoped local workspace data', () => {
+  it('exports only scalar metadata and per-output maps without changing the live records', async () => {
+    const data = emptyWorkspaceSnapshot()
+    const auth = { headers: { Authorization: 'Bearer SECRET' }, credentialRef: 'SECRET' }
+    const prompt = '绘制一把钥匙，刻上 API Key 和 token'
+    data.tasks = [{
+      ...task('dependency', 'output'), prompt, status: 'error',
+      params: { ...DEFAULT_PARAMS, size: auth as never },
+      revisedPromptByImage: { output: prompt, credentialRef: 'SECRET' },
+      actualParamsByImage: { output: { n: 1 }, apiKey: 'SECRET' as never },
+    }]
+    const saved = conversation(['dependency'])
+    saved.messages[0].content = prompt
+    saved.messages[0].createdAt = [auth] as never
+    data.agentConversations = [saved]
+    data.images = [image('output')]
+    const before = structuredClone(data)
+    const bytes = await buildWorkspaceArchive(data, ['agent'])
+    expect(strFromU8(unzipSync(bytes)['manifest.json'])).not.toContain('SECRET')
+    expect(data).toEqual(before)
+    const restored = parseWorkspaceArchive(bytes, ['agent'])
+    expect(restored.tasks[0]).toMatchObject({ prompt, status: 'error', outputImages: ['output'] })
+    expect(restored.tasks[0].revisedPromptByImage).toEqual({ output: prompt })
+    expect(restored.tasks[0].actualParamsByImage).toEqual({ output: { n: 1 } })
+    expect(restored.agentConversations[0].messages[0].content).toBe(prompt)
+  })
+
+  it('drops embedded auth objects on legacy import even under an output ID', () => {
+    const row = { ...task('legacy', 'image'), revisedPromptByImage: { image: { apiKey: 'SECRET' } } }
+    const archive = zipSync({
+      'manifest.json': strToU8(JSON.stringify({ version: 3, tasks: [row], imageFiles: { image: { path: 'image.png' } } })),
+      'image.png': strToU8('image'),
+    })
+    const restored = parseWorkspaceArchive(archive, ['gallery'])
+    expect(restored.tasks[0].revisedPromptByImage).toEqual({})
+    expect(restored.images[0].id).toBe('image')
+  })
+
   it('round trips a Fast Agent line without an output task and strips credentials from its params',async()=>{
     const data=emptyWorkspaceSnapshot()
     const saved=conversation([])
@@ -252,7 +289,19 @@ describe('scoped local workspace data', () => {
     expect(restored.videoAssets).toEqual(data.videoAssets)
     expect(restored.videoAssetCategories).toEqual(data.videoAssetCategories)
     expect(restored.videoTasks[0].apiProfile).toBeUndefined()
+    const files = unzipSync(bytes)
+    const manifest = JSON.parse(strFromU8(files['manifest.json']))
+    manifest.namespaces.video.tasks[0].actual = { width: 2, height: { credentialRef: 'SECRET' } }
+    manifest.namespaces.video.media[0].filename = [{ 'x-api-key': 'SECRET' }]
+    files['manifest.json'] = strToU8(JSON.stringify(manifest))
+    const incoming = parseWorkspaceArchive(zipSync(files), ['video'])
+    expect(JSON.stringify(incoming)).not.toContain('SECRET')
+    expect(incoming.videoTasks[0].actual).toEqual({ width: 2 })
+    expect(incoming.videoTasks[0].outputVideoId).toBe('media')
     expect(restored.tasks).toEqual([])
+    manifest.namespaces.video.tasks[0].inputs.firstFrameId = ['media']
+    files['manifest.json'] = strToU8(JSON.stringify(manifest))
+    expect(() => parseWorkspaceArchive(zipSync(files), ['video'])).toThrow('备份引用格式无效')
   })
 
   it('validates the complete archive before allowing a partial scope import', async () => {
