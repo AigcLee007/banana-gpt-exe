@@ -20,7 +20,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
   execFileSync(compiler, ['/nologo', '/platform:x64', '/main:WindowsIsolation', `/out:${exe}`, ...sources],
     { cwd: root, windowsHide: true, timeout: 30000 })
   const env = { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir }
-  for (const stage of ['pending', 'locked']) {
+  for (const stage of ['pending', 'locked', 'delivered']) {
     for (const fault of ['disconnect', 'truncated', 'timeout', 'partial', 'invalid', 'crash']) {
       await t.test(`${stage} ${fault}`, async () => {
         const cwd = mkdtempSync(join(root, 'aittco-r2-'))
@@ -32,17 +32,22 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
         try {
           assert.equal((await lines.next()).value, 'ready')
-          if (stage === 'locked') {
+          if (stage !== 'pending') {
             host.stdin.write('check\n')
             assert.equal((await lines.next()).value, 'match')
+            if (stage === 'delivered') {
+              host.stdin.write('read\n')
+              assert.equal((await lines.next()).value, 'delivered')
+              assert.ok(existsSync(join(cwd, 'control', 'received')))
+            }
             assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
             assert.throws(() => renameSync(ancestor, ancestor + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           }
           const start = performance.now()
           if (fault === 'disconnect') host.stdin.end()
-          if (fault === 'truncated') host.stdin.end(stage === 'pending' ? 'check' : 'stop')
-          if (fault === 'partial') host.stdin.write('stop')
-          if (fault === 'invalid') host.stdin.write('unexpected\n')
+          if (fault === 'truncated') host.stdin.end(({ pending: 'check', locked: 'read', delivered: 'consume' })[stage])
+          if (fault === 'partial') host.stdin.write(stage === 'delivered' ? 'consume' : 'stop')
+          if (fault === 'invalid') host.stdin.write(({ pending: 'unexpected', locked: 'consume', delivered: 'read' })[stage] + '\n')
           if (fault === 'crash') host.stdin.write('crash\n')
           const reason = ({ partial: 'timeout', truncated: 'disconnect' })[fault] ?? fault
           assert.equal((await lines.next()).value, `stopped-${reason}`)
@@ -50,6 +55,11 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           if (reason === 'timeout') assert.ok(elapsed >= 1000)
           assert.ok(elapsed < 6000)
           assert.deepEqual(await done, [0, null])
+          assert.equal(existsSync(join(cwd, 'request', 'handle')), stage === 'delivered')
+          assert.equal(existsSync(join(cwd, 'request', 'consume')), false)
+          assert.equal(existsSync(join(cwd, 'control', 'reading')), false)
+          assert.equal(existsSync(join(cwd, 'control', 'read-only')), false)
+          assert.equal(readFileSync(file, 'utf8'), 'initial')
           writeFileSync(file, 'released')
           renameSync(file, file + '.released')
           renameSync(ancestor, ancestor + '.released')
@@ -60,7 +70,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
     }
   }
-  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
+  const revokeAfter = ['delivered-run', 'delivered-account', 'delivered-project', 'delivered-window']
+  for (const scenario of [...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
     'ancestor', 'junction', 'missing', 'private', 'singleFile', 'early', 'repeat', 'gone', 'busy', 'retarget']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
@@ -76,7 +87,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       let version = 'initial'
       let writer
       let stopped = 'stopped'
-      const permitted = ['accepted', 'private', 'singleFile', 'repeat'].includes(scenario)
+      const consume = ['accepted', 'private', 'singleFile', 'repeat'].includes(scenario)
+      const permitted = consume || revokeAfter.includes(scenario)
       // Synthetic lease and project. Only a locked match can preserve the original review version.
       const auth = authorization.createAuthorization({
         runId: 'run', runSignal: run.signal, accountSignal: account.signal,
@@ -134,7 +146,13 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             assert.equal(accepted, permitted)
             if (accepted) {
               host.stdin.write('read\n')
-              assert.equal((await lines.next()).value, 'read-only')
+              assert.equal((await lines.next()).value, 'delivered')
+              assert.ok(existsSync(join(cwd, 'control', 'received')))
+              assert.equal(existsSync(join(cwd, 'control', 'reading')), false)
+              if (consume) {
+                host.stdin.write('consume\n')
+                assert.equal((await lines.next()).value, 'read-only')
+              }
               assert.equal(readFileSync(file, 'utf8'), 'initial')
               if (scenario === 'repeat') {
                 host.stdin.write('read\n')
@@ -149,16 +167,19 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         if (stopped === 'stopped-invalid') {
           host.stdin.end()
           auth.revoke()
-        } else if (scenario === 'account') account.abort()
-        else if (scenario === 'project') project.abort()
-        else if (scenario === 'window') contents.emit('destroyed')
-        else if (scenario === 'locked' || scenario === 'pending') run.abort()
+        } else if (scenario === 'account' || scenario === 'delivered-account') account.abort()
+        else if (scenario === 'project' || scenario === 'delivered-project') project.abort()
+        else if (scenario === 'window' || scenario === 'delivered-window') contents.emit('destroyed')
+        else if (['locked', 'pending', 'delivered-run'].includes(scenario)) run.abort()
         else auth.revoke() // This diagnostic ends after one decision.
         assert.equal(host.stdin.writableEnded, true)
         assert.equal(auth.resolve(reply, call), false)
         assert.equal((await lines.next()).value, stopped)
         assert.deepEqual(await done, [0, null])
         assert.equal(existsSync(join(cwd, 'request', 'handle')), permitted)
+        assert.equal(existsSync(join(cwd, 'request', 'consume')), consume)
+        assert.equal(existsSync(join(cwd, 'control', 'reading')), consume)
+        assert.equal(existsSync(join(cwd, 'control', 'read-only')), consume)
         if (scenario === 'junction') unlinkSync(ancestor)
         if (scenario === 'junction' || scenario === 'missing') renameSync(ancestor + '.old', ancestor)
         writeFileSync(file, 'released')

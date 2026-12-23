@@ -137,7 +137,7 @@ static class WindowsIsolation {
             throw;
         }
         switch (command) {
-            case "check": case "stop": case "crash": case "read": return command;
+            case "check": case "stop": case "crash": case "read": case "consume": return command;
             default: return "invalid";
         }
     }
@@ -146,6 +146,7 @@ static class WindowsIsolation {
         IntPtr target, out IntPtr copy, uint access, bool inherit, uint options);
     [DllImport(Kernel, SetLastError=true)] static extern bool WriteFile(SafeFileHandle handle, byte[] data,
         uint count, out uint written, IntPtr overlapped);
+    [DllImport(Kernel, SetLastError=true)] static extern bool GetFileSizeEx(SafeFileHandle handle, out long size);
 
     static void SendFile(IntPtr process, FileStream stream) {
         IntPtr copy;
@@ -153,6 +154,12 @@ static class WindowsIsolation {
         Check(DuplicateHandle(GetCurrentProcess(), stream.SafeFileHandle, process, out copy, 0, false, 2));
         File.WriteAllText(@"request\handle.tmp", copy.ToInt64().ToString());
         File.Move(@"request\handle.tmp", @"request\handle");
+        AwaitReviewFile(process, @"control\received");
+        Console.WriteLine("delivered");
+    }
+
+    static void ConsumeFile(IntPtr process) {
+        File.WriteAllText(@"request\consume", "");
         AwaitReviewFile(process, @"control\read-only");
         Console.WriteLine("read-only");
     }
@@ -184,9 +191,20 @@ static class WindowsIsolation {
             Thread.Sleep(20);
         }
         using (var handle = new SafeFileHandle(new IntPtr(long.Parse(File.ReadAllText(@"request\handle"))), true)) {
+            // Cooperative test barrier only. The handle already grants read access.
+            long size;
+            Check(GetFileSizeEx(handle, out size));
+            if (size != 7) throw new IOException("Unexpected fixture length");
+            File.WriteAllText(@"control\received", "");
+            timer.Restart();
+            while (!File.Exists(@"request\consume")) {
+                if (timer.ElapsedMilliseconds > 12000) throw new TimeoutException();
+                Thread.Sleep(20);
+            }
             uint written;
             if (WriteFile(handle, new byte[] { 1 }, 1, out written, IntPtr.Zero) || Marshal.GetLastWin32Error() != 5)
                 throw new IOException("Expected write denial");
+            File.WriteAllText(@"control\reading", "");
             using (var reader = new StreamReader(new FileStream(handle, FileAccess.Read)))
                 if (reader.ReadToEnd() != "initial") throw new IOException("Unexpected fixture");
         }
@@ -207,6 +225,10 @@ static class WindowsIsolation {
                 if (action == "read") {
                     SendFile(process, stream);
                     action = ReadCommand(timeout);
+                    if (action == "consume") {
+                        ConsumeFile(process);
+                        action = ReadCommand(timeout);
+                    }
                 }
             });
             if (status != "released") {
@@ -214,7 +236,7 @@ static class WindowsIsolation {
                 action = ReadCommand(timeout);
             }
         }
-        if (action == "check" || action == "crash" || action == "read") action = "invalid";
+        if (action != "stop" && action != "disconnect" && action != "timeout") action = "invalid";
         if (WaitForSingleObject(process, 0) != 258)
             throw new Exception("Missing live cancellation");
         Check(CloseHandle(job));
@@ -223,7 +245,7 @@ static class WindowsIsolation {
         Console.WriteLine(action == "stop" ? "stopped" : "stopped-" + action);
     }
     // The supervisor owns the temporary profile, never a handle to the job itself.
-    static void SuperviseCrash(string marker, bool locked) {
+    static void SuperviseCrash(string marker, string mode) {
         var start = new ProcessStartInfo(typeof(WindowsIsolation).Assembly.Location, "owner-" + marker) {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true
@@ -235,11 +257,17 @@ static class WindowsIsolation {
                     var workerHandle = worker.Handle;
                     if (worker.HasExited || ReadFrame(owner.StandardOutput, 6000) != "ready") throw new IOException();
                     Console.WriteLine("ready");
-                    if (locked) {
+                    if (mode != "crash-pending") {
                         if (ReadCommand(3000) != "check") throw new IOException();
                         owner.StandardInput.WriteLine("check");
                         if (ReadFrame(owner.StandardOutput, 6000) != "match") throw new IOException();
                         Console.WriteLine("match");
+                    }
+                    if (mode == "crash-delivered") {
+                        if (ReadCommand(3000) != "read") throw new IOException();
+                        owner.StandardInput.WriteLine("read");
+                        if (ReadFrame(owner.StandardOutput, 6000) != "delivered") throw new IOException();
+                        Console.WriteLine("delivered");
                     }
                     if (ReadCommand(3000) != "crash" || owner.HasExited || worker.HasExited)
                         throw new IOException();
@@ -348,7 +376,7 @@ static class WindowsIsolation {
                 finally { FreeSid(derived); }
                 return 0;
             }
-            bool crash = mode == "crash-pending" || mode == "crash-locked";
+            bool crash = mode == "crash-pending" || mode == "crash-locked" || mode == "crash-delivered";
             bool review = crash || mode == "review" || mode == "review-short";
             if ((!review && args.Length != 0) || Directory.GetDirectories(".").Length != 0) return 2;
             IntPtr sid;
@@ -370,7 +398,7 @@ static class WindowsIsolation {
                     File.WriteAllText(@"workspace\project\.env", "fixture");
                     File.WriteAllText(@"workspace\project\sub\neighbor.txt", "neighbor");
                     File.WriteAllText(@"workspace\project\sub\item.txt", "initial");
-                    if (crash) SuperviseCrash(marker, mode == "crash-locked");
+                    if (crash) SuperviseCrash(marker, mode);
                     else Run(sid, exe, null, null, mode == "review-short" ? 1500 : 8000);
                     return 0;
                 }
