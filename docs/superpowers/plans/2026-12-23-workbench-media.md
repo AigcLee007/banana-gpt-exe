@@ -14,7 +14,7 @@
 
 ## 边界与依赖
 
-本计划尚未实施。按仓库 `5e4c1d8` 设计。建议安排 22–31 人日，其中 C1 为 2–3 人日，C2–C3 为 5–7 人日，C4–C5 为 7–9 人日，C6 为 5–8 人日，C7 为 3–4 人日。估算假设通用任务管理、桌面打包和三家原生协议由其他子计划提供。可先用替身完成目录、报价与故障测试，接入真实计费依赖网关实测。
+C1 已完成旧版数据基线和媒体投影契约测试，路由与运行时联调待验收。按仓库 `5e4c1d8` 设计。建议安排 22–31 人日，其中 C1 为 2–3 人日，C2–C3 为 5–7 人日，C4–C5 为 7–9 人日，C6 为 5–8 人日，C7 为 3–4 人日。估算假设通用任务管理、桌面打包和三家原生协议由其他子计划提供。可先用替身完成目录、报价与故障测试，接入真实计费依赖网关实测。
 
 | 责任 | 新增位置 | 复用和修改的现有位置 |
 | --- | --- | --- |
@@ -42,8 +42,8 @@
 
 **改动点**　`src/App.tsx:76,211–228`、`src/types.ts:6,192`、`src/store.ts:3968,4327`。新增 `src/workbench/media/contracts.ts` 与同目录 `contracts.test.ts`。
 
-- [ ] 在干净的测试用户目录中先跑 `npm test -- src/store.workspaceHydration.test.ts src/store.test.ts src/videoStore.test.ts src/videoAssetStore.test.ts src/lib/agentApi.test.ts`。记录现有失败；用测试数据预置收藏、遮罩、Agent 分支、视频草稿及未完任务。不要清空使用者的浏览器数据。
-- [ ] 先在 `contracts.test.ts` 固定原生任务投影及终态契约。运行 `npm test -- src/workbench/media/contracts.test.ts`，预期缺少 `./contracts`。
+- [x] 在干净的测试用户目录中先跑 `npm test -- src/store.workspaceHydration.test.ts src/store.test.ts src/videoStore.test.ts src/videoAssetStore.test.ts src/lib/agentApi.test.ts`。记录现有失败；用测试数据预置收藏、遮罩、Agent 分支、视频草稿及未完任务。不要清空使用者的浏览器数据。
+- [x] 先在 `contracts.test.ts` 固定原生任务投影及终态契约。运行 `npm test -- src/workbench/media/contracts.test.ts`，预期缺少 `./contracts`。
 
 ```ts
 import { expect, it } from 'vitest'
@@ -59,7 +59,8 @@ it('生成完成且素材可读取才允许在工作台展示成功', () => {
 })
 ```
 
-- [ ] 在 `contracts.ts` 建立窄类型。运行时以 `WorkbenchEvent` 的 `kind = 'media.updated'` 携带此投影，`runId` 和单调递增 `seq` 由公共日志层补齐。前端按 `runId + seq` 去重，检测间隙后从日志补播。
+- [x] 在 `contracts.ts` 建立窄类型。
+- [ ] 运行时以 `WorkbenchEvent` 的 `kind = 'media.updated'` 携带此投影，`runId` 和单调递增 `seq` 由公共日志层补齐。前端按 `runId + seq` 去重，检测间隙后从日志补播。
 
 ```ts
 export type MediaProjection = {
@@ -78,6 +79,8 @@ export function canPublish(task: MediaProjection) {
 
 - [ ] 通过 UI 子计划的工作台路由接入。保持旧 `AppMode`、原 `sourceMode` 和旧持久化键，允许在设置中返回旧界面。旧 Web 版继续显示图库、视频、简易 Agent。工作台不得挂载第二套原输入栏、详情弹窗、轮询器和更新监听器。
 - [ ] 切换四个工作区并重启，核对旧输入框草稿、参考图、收藏、历史任务数量及原模型线路。工作台关闭时复跑首条命令；开启时加跑契约测试，全部通过后拟提交 `test: preserve studio flows and define workbench media events`。
+
+2026-12-23 验证记录：隔离临时用户目录和内存存储，旧版 5 文件 196 项全部通过。新增契约测试先确认缺少 `./contracts`，实现后连同旧版 6 文件共 208 项通过。覆盖三种旧模式切换时的收藏、进行中任务和 Agent 分支，以及重载后的遮罩、参考图和视频草稿。尚未验证四工作区的桌面重启。
 
 ## C2 · 素材权限与数据保留
 

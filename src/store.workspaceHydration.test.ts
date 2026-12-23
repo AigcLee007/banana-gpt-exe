@@ -40,6 +40,59 @@ async function reloadPersistedState() {
 }
 
 describe('workspace input hydration through actual Zustand persistence', () => {
+  it('preserves favorites, pending work and Agent branches across legacy mode changes', () => {
+    const { params, agentConversations, setAppMode } = store.useStore.getState()
+    const common = { prompt: 'scene', params, inputImageIds: [], error: null, createdAt: 1 }
+    const tasks: import('./types').TaskRecord[] = [
+      { ...common, id: 'saved', sourceMode: 'agent', agentRoundId: 'left', isFavorite: true,
+        status: 'done', outputImages: ['asset'], finishedAt: 2, elapsed: 1 },
+      { ...common, id: 'pending', sourceMode: 'gallery', apiModel: 'Midjourney v8.2-High',
+        midjourney: { taskId: 'remote', phase: 'polling', recoverable: true },
+        status: 'running', outputImages: [], finishedAt: null, elapsed: null },
+    ]
+    const rounds = ['root', 'left', 'right'].map((id, index) => ({
+      id, index, prompt: id, userMessageId: 'message-' + id, parentRoundId: index ? 'root' : null,
+      inputImageIds: [], outputTaskIds: id === 'left' ? ['saved'] : [],
+      status: 'done' as const, error: null, createdAt: 1, finishedAt: 2,
+    }))
+    const conversation = { ...agentConversations[0], rounds, activeRoundId: 'right' }
+    store.useStore.setState({ tasks, agentConversations: [conversation] })
+    const expected = structuredClone({ tasks, agentConversations: [conversation] })
+    for (const mode of ['gallery', 'video', 'agent'] as const) {
+      setAppMode(mode)
+      expect(store.useStore.getState()).toMatchObject({ appMode: mode, ...expected })
+    }
+  })
+
+  it('rehydrates gallery masks and video draft references under separate storage keys', async () => {
+    const { useVideoStore } = await import('./videoStore')
+    const video = useVideoStore.getState()
+    const { setAppMode, setPrompt, addInputImage, setMaskDraft, settings } = store.useStore.getState()
+    const maskDraft = { targetImageId: 'image', maskDataUrl: 'data:image/png;base64,AA==', updatedAt: 1 }
+    setPrompt('Agent only')
+    setAppMode('gallery')
+    addInputImage({ id: 'image', dataUrl: 'data:image/png;base64,AQ==' })
+    setMaskDraft(maskDraft)
+    setAppMode('video')
+    const draft = { prompt: 'Video only', firstFrameId: 'frame', model: 'grok-imagine-video-1.5' }
+    useVideoStore.setState({ ...draft, preferences: { ...video.preferences, persistDraft: true } })
+    const saved = storage.getItem('video-workbench-draft')!
+    useVideoStore.setState(video)
+    storage.setItem('video-workbench-draft', saved)
+    await useVideoStore.persist.rehydrate()
+    await reloadPersistedState()
+    expect(useVideoStore.getState()).toMatchObject(draft)
+    expect(store.useStore.getState()).toMatchObject({
+      appMode: 'video', settings: { activeProfileId: settings.activeProfileId },
+    })
+    setAppMode('gallery')
+    expect(store.useStore.getState()).toMatchObject({
+      prompt: 'Gallery only', inputImages: [{ id: 'image', dataUrl: '' }], maskDraft,
+    })
+    setAppMode('agent')
+    expect(store.useStore.getState().prompt).toBe('Agent only')
+  })
+
   it('keeps a modern empty Agent draft separate from a persisted Gallery draft', async () => {
     await reloadPersistedState()
     store.useStore.getState().setAppMode('agent')
