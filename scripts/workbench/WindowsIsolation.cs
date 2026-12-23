@@ -32,6 +32,7 @@ static class WindowsIsolation {
     struct Limits { [FieldOffset(16)] public int flags; }
     [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string display, string description, IntPtr caps, int count, out IntPtr sid);
     [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeleteAppContainerProfile(string name);
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
     [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int size, out int used);
     [DllImport(Kernel, SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr security, string name);
@@ -108,10 +109,41 @@ static class WindowsIsolation {
                 throw new Exception("Missing review evidence");
         }
     }
-    static void ReviewHost(IntPtr process, ref IntPtr job) {
+    // ReadLine accepts unterminated text at EOF. Require a complete, bounded frame.
+    static string ReadFrame(TextReader reader, int timeout) {
+        var input = System.Threading.Tasks.Task.Factory.StartNew(() => {
+            var frame = new System.Text.StringBuilder();
+            while (frame.Length <= 16) {
+                int ch = reader.Read();
+                if (ch < 0) throw new EndOfStreamException();
+                if (ch == '\n') {
+                    if (frame.Length > 0 && frame[frame.Length - 1] == '\r') frame.Length--;
+                    return frame.ToString();
+                }
+                frame.Append((char)ch);
+            }
+            return "";
+        });
+        if (!input.Wait(timeout)) throw new TimeoutException();
+        return input.Result;
+    }
+    static string ReadCommand(int timeout) {
+        string command;
+        try { command = ReadFrame(Console.In, timeout); }
+        catch (TimeoutException) { return "timeout"; }
+        catch (AggregateException e) {
+            if (e.InnerException is IOException) return "disconnect";
+            throw;
+        }
+        switch (command) {
+            case "check": case "stop": case "crash": return command;
+            default: return "invalid";
+        }
+    }
+    static void ReviewHost(IntPtr process, ref IntPtr job, int timeout) {
         AwaitReviewFile(process, @"control\ready");
         Console.WriteLine("ready");
-        var action = Console.ReadLine();
+        var action = ReadCommand(timeout);
         if (action == "check") {
             File.WriteAllText(@"project\check", "");
             AwaitReviewFile(process, @"control\status");
@@ -119,16 +151,47 @@ static class WindowsIsolation {
             if (status != "match" && status != "file" && status != "content")
                 throw new Exception("Unexpected review status");
             Console.WriteLine(status);
-            action = Console.ReadLine();
+            action = ReadCommand(timeout);
         }
-        if (action != "stop" || WaitForSingleObject(process, 0) != 258)
+        if (action == "check" || action == "crash") action = "invalid";
+        if (WaitForSingleObject(process, 0) != 258)
             throw new Exception("Missing live cancellation");
         Check(CloseHandle(job));
         job = IntPtr.Zero;
         if (WaitForSingleObject(process, 3000) != 0) throw new Exception("Worker still running");
-        Console.WriteLine("stopped");
+        Console.WriteLine(action == "stop" ? "stopped" : "stopped-" + action);
     }
-    static void Run(IntPtr sid, string exe, TcpListener listener, string marker) {
+    // The supervisor owns the temporary profile, never a handle to the job itself.
+    static void SuperviseCrash(string marker, bool locked) {
+        var start = new ProcessStartInfo(typeof(WindowsIsolation).Assembly.Location, "owner-" + marker) {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        using (var owner = Process.Start(start)) {
+            try {
+                var pid = ReadFrame(owner.StandardOutput, 6000);
+                using (var worker = Process.GetProcessById(int.Parse(pid))) {
+                    var workerHandle = worker.Handle;
+                    if (worker.HasExited || ReadFrame(owner.StandardOutput, 6000) != "ready") throw new IOException();
+                    Console.WriteLine("ready");
+                    if (locked) {
+                        if (ReadCommand(3000) != "check") throw new IOException();
+                        owner.StandardInput.WriteLine("check");
+                        if (ReadFrame(owner.StandardOutput, 6000) != "match") throw new IOException();
+                        Console.WriteLine("match");
+                    }
+                    if (ReadCommand(3000) != "crash" || owner.HasExited || worker.HasExited)
+                        throw new IOException();
+                    owner.Kill();
+                    if (!owner.WaitForExit(2000) || WaitForSingleObject(workerHandle, 3000) != 0) throw new TimeoutException();
+                    Console.WriteLine("stopped-crash");
+                }
+            } finally {
+                if (!owner.HasExited) { owner.Kill(); owner.WaitForExit(2000); }
+            }
+        }
+    }
+    static void Run(IntPtr sid, string exe, TcpListener listener, string marker, int timeout = 8000, bool supervised = false) {
         string command = listener == null ? "review-worker" : "worker " + ((IPEndPoint)listener.LocalEndpoint).Port;
         var zero = IntPtr.Zero;
         var size = zero;
@@ -152,7 +215,8 @@ static class WindowsIsolation {
             assigned = true;
             Check(ResumeThread(info.thread) != uint.MaxValue);
             if (listener == null) {
-                ReviewHost(info.process, ref job);
+                if (supervised) Console.WriteLine(info.pid);
+                ReviewHost(info.process, ref job, timeout);
                 return;
             }
             var watch = Stopwatch.StartNew();
@@ -213,7 +277,17 @@ static class WindowsIsolation {
                 WindowsSnapshot.Review();
                 return 0;
             }
-            bool review = args.Length == 1 && args[0] == "review";
+            string mode = args.Length == 1 ? args[0] : "";
+            if (mode.StartsWith("owner-", StringComparison.Ordinal)) {
+                var id = Guid.ParseExact(mode.Substring(6), "N");
+                IntPtr derived;
+                Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName("Aittco.R2." + id.ToString("N"), out derived));
+                try { Run(derived, Path.GetFullPath(@"bin\Worker.exe"), null, null, 8000, true); }
+                finally { FreeSid(derived); }
+                return 0;
+            }
+            bool crash = mode == "crash-pending" || mode == "crash-locked";
+            bool review = crash || mode == "review" || mode == "review-short";
             if ((!review && args.Length != 0) || Directory.GetDirectories(".").Length != 0) return 2;
             IntPtr sid;
             string marker = Guid.NewGuid().ToString("N");
@@ -230,7 +304,8 @@ static class WindowsIsolation {
                     Grant("control", identity, FileSystemRights.Modify);
                     Directory.CreateDirectory(@"project\sub");
                     File.WriteAllText(@"project\sub\item.txt", "initial");
-                    Run(sid, exe, null, null);
+                    if (crash) SuperviseCrash(marker, mode == "crash-locked");
+                    else Run(sid, exe, null, null, mode == "review-short" ? 1500 : 8000);
                     return 0;
                 }
                 Directory.CreateDirectory("sibling");

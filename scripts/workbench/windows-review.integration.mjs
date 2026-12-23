@@ -19,11 +19,48 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
   const sources = ['WindowsSnapshot.cs', 'WindowsIsolation.cs'].map(name => fileURLToPath(new URL(name, import.meta.url)))
   execFileSync(compiler, ['/nologo', '/platform:x64', '/main:WindowsIsolation', `/out:${exe}`, ...sources],
     { cwd: root, windowsHide: true, timeout: 30000 })
+  const env = { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir }
+  for (const stage of ['pending', 'locked']) {
+    for (const fault of ['disconnect', 'truncated', 'timeout', 'partial', 'invalid', 'crash']) {
+      await t.test(`${stage} ${fault}`, async () => {
+        const cwd = mkdtempSync(join(root, 'aittco-r2-'))
+        const file = join(cwd, 'project', 'sub', 'item.txt')
+        const mode = fault === 'crash' ? `crash-${stage}` : 'review-short'
+        const host = spawn(exe, [mode], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
+        const done = once(host, 'close')
+        const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
+        try {
+          assert.equal((await lines.next()).value, 'ready')
+          if (stage === 'locked') {
+            host.stdin.write('check\n')
+            assert.equal((await lines.next()).value, 'match')
+            assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
+          }
+          const start = performance.now()
+          if (fault === 'disconnect') host.stdin.end()
+          if (fault === 'truncated') host.stdin.end(stage === 'pending' ? 'check' : 'stop')
+          if (fault === 'partial') host.stdin.write('stop')
+          if (fault === 'invalid') host.stdin.write('unexpected\n')
+          if (fault === 'crash') host.stdin.write('crash\n')
+          const reason = ({ partial: 'timeout', truncated: 'disconnect' })[fault] ?? fault
+          assert.equal((await lines.next()).value, `stopped-${reason}`)
+          const elapsed = performance.now() - start
+          if (reason === 'timeout') assert.ok(elapsed >= 1000)
+          assert.ok(elapsed < 6000)
+          assert.deepEqual(await done, [0, null])
+          writeFileSync(file, 'released')
+          renameSync(file, file + '.released')
+        } finally {
+          if (!host.stdin.writableEnded) host.stdin.end()
+          await done
+        }
+      })
+    }
+  }
   for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
       const file = join(cwd, 'project', 'sub', 'item.txt')
-      const env = { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir }
       const host = spawn(exe, ['review'], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
       const done = once(host, 'close')
       const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
