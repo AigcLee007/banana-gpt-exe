@@ -173,6 +173,11 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 本站桌面 H3 提交出现网络中断、超时、5xx、无效响应或冷启动缺失任务 ID 时显示提交结果待确认。已拿到 ID 后写入失败优先重试本地保存，持久失败提供 ID 和手动保存入口，禁止自动重提。
 - [x] 视频详情支持用已保存的工作台连接核对用户输入的远端 ID。确认原站点、ID 和授权后，在单个事务中检查重复关联并保存任务密文。仅恢复查询和下载，不发起新的生成请求。
 
+第十批迁移本站 H3 提交。仅启用工作台且非托管的原生桌面客户端使用此路径。旧版配置仍由渲染进程读取并传入原 Key，尚未完成凭据引用迁移。
+
+- [x] 主进程固定向本站 `/v1/videos` 发送一次 POST，校验模型、帧角色及素材，重建 JSON 或 multipart，请求超时 120 秒。首尾帧 JSON 或参考文件合计上限 128 MiB。按本地 ID 取消本次网络请求，不能撤销服务端已受理的任务。
+- [x] 发送前在本地 SQLite 原子登记任务 ID 摘要，写入失败不发送，同一 ID 即使重启也不再次发送。收到有效远端 ID 后尝试加密保存回执，保存失败仍返回已知 ID。回执按配置和本地 ID 绑定，7 天内可读，过期密文在下一次登记时清除，保留摘要和登记时间。详情页只预填，关联仍由用户确认并执行只读核对。没有回执时继续手工输入。不同本地 ID 和跨设备请求仍需网关幂等支持。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
