@@ -47,7 +47,16 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     },
   )
 
+  // A renderer selection is valid for this login only. Never expose a vault reference.
+  let selection = null
+  function selectedKey(accountId) {
+    if (!selection || selection.accountId !== accountId ||
+        current()?.credentialRef !== selection.ref) throw Error('STALE_PROFILE')
+    return vault.resolve({ ...scope, credentialRef: selection.ref })
+  }
+
   function invalidate() {
+    selection = null
     controller.abort()
     controller = new AbortController()
     seed = null
@@ -89,7 +98,18 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         if (!signal.aborted) seed = null
       }
     },
-    ...createSubmissions(vault, request, recovery.signal, sourceFor),
+    async h3Account() {
+      const active = current()
+      if (!active) throw Error('NO_CREDENTIAL')
+      if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+      const key = vault.resolve({ ...scope, credentialRef: active.credentialRef })
+      vault.sealTask('h3:account-check', key)
+      if (selection?.ref !== active.credentialRef) {
+        selection = { ref: active.credentialRef, accountId: require('node:crypto').randomUUID() }
+      }
+      return { accountId: selection.accountId, mask: active.mask }
+    },
+    ...createSubmissions(vault, request, recovery.signal, sourceFor, selectedKey),
     async protectH3(task) {
       if (!validH3Submission(task)) throw Error('BAD_REQUEST')
       // Probe encryption before the billable request. A probe never issues a usable credential.

@@ -121,6 +121,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'decide',
     'disconnect',
     'downloadH3',
+    'h3Account',
     'h3Receipt',
     'listModels',
     'onEvent',

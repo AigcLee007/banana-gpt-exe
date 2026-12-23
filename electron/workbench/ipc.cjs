@@ -49,6 +49,7 @@ function registerConnection(ipc, getMain, getConnection) {
     // Full payload validation happens in createSubmissions before any I/O.
     submitH3: ['submitH3', args => args.length === 1 && validLocalId(args[0]?.localId)],
     cancelH3: ['cancelH3', args => args.length === 1 && validLocalId(args[0])],
+    h3Account: ['h3Account', empty],
     h3Receipt: ['h3Receipt', args => args.length === 1 && validLookup(args[0])],
     protectH3: ['protectH3', args => args.length === 1 && validH3Submission(args[0])],
     reauthorizeH3: ['reauthorizeH3', args => args.length === 1 && validH3Ids(args[0])],

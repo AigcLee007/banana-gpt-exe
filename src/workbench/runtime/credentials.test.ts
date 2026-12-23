@@ -621,3 +621,45 @@ it('expires encrypted H3 receipts without releasing the local submission guard',
     expect(db.prepare('SELECT receipt FROM h3_submissions').get()?.receipt).toBeNull()
   } finally { db.close() }
 })
+
+it('pins a masked H3 selection to one login and seals the dispatched key even when the account changes', async () => {
+  const { open } = fixture()
+  const sent: string[] = []
+  let finish!: (r:Response) => void
+  const c = createConnection({vault:open(),revoke(){},request:async (url:string, init:RequestInit) => {
+    if (url.endsWith('/models')) return Response.json({data:[{id:'MiniMax-H3'}]})
+    sent.push(new Headers(init.headers).get('Authorization')!)
+    if (init.method === 'POST') return new Promise(resolve => {finish=resolve})
+    return Response.json({id:'accepted',status:'queued'})
+  }})
+  await expect(c.h3Account()).rejects.toThrow('NO_CREDENTIAL')
+  await c.connect(key)
+  const selection = await c.h3Account()
+  expect(Object.keys(selection).sort()).toEqual(['accountId','mask'])
+  expect(selection.mask).toBe('••••1234')
+  expect(await c.h3Account()).toEqual(selection)
+  const choice = {localId:post.localId, profileId:'workbench', accountId:selection.accountId, payload:post.payload}
+  await expect(c.submitH3({...choice,apiKey:key})).rejects.toThrow('BAD_REQUEST')
+  await expect(c.submitH3({...choice,profileId:'other'})).rejects.toThrow('BAD_REQUEST')
+  const pending = c.submitH3(choice)
+  await c.connect('new-test-key-6789')
+  await expect(c.submitH3({...choice,localId:'later'})).rejects.toThrow('STALE_PROFILE')
+  finish(Response.json({id:'accepted'}))
+  const result = await pending
+  expect(result.sealedH3).toMatch(/^v1:/)
+  expect(JSON.stringify(result)).not.toContain(key)
+  const next = await c.h3Account()
+  expect(next.accountId).not.toBe(selection.accountId)
+  c.disconnect()
+  await expect(c.submitH3({...choice,localId:'later',accountId:next.accountId})).rejects.toThrow('STALE_PROFILE')
+  await c.resumeH3({localId:post.localId,profileId:'workbench',remoteId:'accepted',sealedH3:result.sealedH3})
+  expect(sent).toEqual(['Bearer '+key,'Bearer '+key])
+})
+
+it('does not offer a memory-only workbench login for billable H3 tasks', async () => {
+  const {open,safeStorage} = fixture()
+  safeStorage.isEncryptionAvailable = () => false
+  const c = createConnection({vault:open(), revoke(){}, request:async () => Response.json({data:[]})})
+  await c.connect(key)
+  await expect(c.h3Account()).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
+})

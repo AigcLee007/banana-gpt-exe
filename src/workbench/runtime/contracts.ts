@@ -26,13 +26,16 @@ export interface RunRequest {
 export type Decision = { runId: string; approvalId: string; decision: 'accept' | 'decline' }
 type H3Ids = { localId: string; remoteId: string; profileId: string }
 type H3Request = H3Ids & ({ apiKey: string } | { sealedH3: string })
-export type H3Post = Omit<H3Ids,'remoteId'> & {
-  apiKey: string
+export type H3Account = { accountId: string; mask: string }
+export type H3Post = Omit<H3Ids,'remoteId'> & (
+  { apiKey: string; accountId?: never } | { accountId: string; apiKey?: never }
+) & {
   payload: {model:string; prompt:string; seconds:number; metadata:Record<string, unknown>}
   files?: {field:string; name:string; mime:string; bytes:Uint8Array}[]
 }
 export interface WorkbenchBridge {
-  submitH3(task: H3Post): Promise<{rejected:number} | {remoteTaskId:string; status:'queued'|'running'}>
+  h3Account(): Promise<H3Account>
+  submitH3(task: H3Post): Promise<{rejected:number} | {remoteTaskId:string; status:'queued'|'running'; sealedH3?:string}>
   cancelH3(localId:string): Promise<void>
   h3Receipt(ids: Omit<H3Ids,'remoteId'>): Promise<string | null>
   protectH3(

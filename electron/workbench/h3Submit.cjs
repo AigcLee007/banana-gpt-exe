@@ -26,8 +26,11 @@ function validFrames(content, prompt) {
 
 function validPost(task) {
   const multipart = Array.isArray(task?.files)
-  if (!exact(task, 'localId','profileId','apiKey','payload', ...(multipart ? ['files'] : [])) ||
-      !validH3Submission({localId:task.localId, profileId:task.profileId, apiKey:task.apiKey, remoteId:null})) return false
+  const selected = task && Object.hasOwn(task, 'accountId')
+  if (!exact(task, 'localId','profileId',selected ? 'accountId' : 'apiKey','payload', ...(multipart ? ['files'] : []))) return false
+  if (selected) {
+    if (task.profileId !== 'workbench' || !id(task.localId) || !id(task.accountId)) return false
+  } else if (!validH3Submission({localId:task.localId, profileId:task.profileId, apiKey:task.apiKey, remoteId:null})) return false
   const body = task.payload
   if (!exact(body,'model','prompt','seconds','metadata') || body.model !== 'MiniMax-H3' ||
       typeof body.prompt !== 'string' || body.prompt.length > 65536 ||
@@ -66,7 +69,7 @@ function buildBody({payload, files}, headers) {
   return form
 }
 
-function createSubmissions(vault, request, lifetime, sourceFor) {
+function createSubmissions(vault, request, lifetime, sourceFor, selectedKey) {
   const active = new Map()
   return {
     cancelH3(localId) {
@@ -79,7 +82,8 @@ function createSubmissions(vault, request, lifetime, sourceFor) {
     },
     async submitH3(task) {
       if (!validPost(task) || lifetime.aborted) throw Error('BAD_REQUEST')
-      const {localId, profileId, apiKey} = task
+      const {localId, profileId, accountId} = task
+      const apiKey = accountId ? selectedKey(accountId) : task.apiKey
       const headers = { Authorization:'Bearer ' + apiKey }
       const body = buildBody(task, headers)
       const controller = new AbortController()
@@ -105,7 +109,13 @@ function createSubmissions(vault, request, lifetime, sourceFor) {
         if (!id(data?.id)) throw Error()
         // Even if local storage fills up, deliver the known remote ID to the renderer.
         try { vault.saveReceipt(task, data.id) } catch {}
-        return {remoteTaskId:data.id, status:data.status === 'in_progress' ? 'running' : 'queued'}
+        const result = {remoteTaskId:data.id, status:data.status === 'in_progress' ? 'running' : 'queued'}
+        // Bind only the key actually used for this POST, even after a disconnect.
+        if (accountId) {
+          try { result.sealedH3 = vault.sealTask(sourceFor({localId, profileId, remoteId:data.id}), apiKey) }
+          catch { /* Return the accepted ID for explicit reauthorization. */ }
+        }
+        return result
       } catch {
         throw Error('H3_RESULT_UNKNOWN')
       } finally {
