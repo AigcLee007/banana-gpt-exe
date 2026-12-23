@@ -57,6 +57,79 @@ it('keeps historical versions across restarts without returning or storing clear
   expect(() => reopened.resolve({ ...scope, ...first, profileId: 'q' })).toThrow('CREDENTIAL_UNAVAILABLE')
 })
 
+const historical = { ...scope, apiKey: key, sourceId: 'videoTasks/task-1' }
+
+it('reuses a frozen version across retries without ever making it active', () => {
+  const { open, filename } = fixture()
+  const vault = open()
+  const first = vault.freeze(historical)
+  expect(first).toEqual({ profileId: 'p', credentialRef: expect.any(String), mask: '••••1234', persistent: true })
+  expect(vault.latest(scope)).toBeNull()
+  vault.close()
+  expect(readFileSync(filename).includes(key)).toBe(false)
+  expect(readFileSync(filename).includes(historical.sourceId)).toBe(false)
+  const reopened = open()
+  expect(reopened.latest(scope)).toBeNull()
+  const active = reopened.save({ ...scope, apiKey: 'current' })
+  expect(reopened.freeze(historical)).toEqual(first)
+  const second = reopened.freeze({ ...historical, sourceId: active.credentialRef })
+  expect(second.credentialRef).not.toBe(first.credentialRef)
+  expect(reopened.latest(scope)).toEqual(active)
+  expect(reopened.resolve({ ...scope, ...first })).toBe(key)
+  expect(() => reopened.resolve({ ...other, ...first })).toThrow('CREDENTIAL_UNAVAILABLE')
+})
+
+it('keeps frozen references out of account selection even if supersession markers are lost', () => {
+  const { open, filename } = fixture()
+  const vault = open()
+  const active = vault.save({ ...scope, apiKey: 'current' })
+  const frozen = vault.freeze(historical)
+  vault.close()
+  const db = new DatabaseSync(filename)
+  try {
+    db.exec('DELETE FROM superseded')
+    db.prepare('UPDATE frozen_sources SET ref=?').run(active.credentialRef)
+  } finally {
+    db.close()
+  }
+  const reopened = open()
+  expect(reopened.latest(scope)).toEqual(active)
+  expect(() => reopened.freeze({ ...historical, apiKey: 'current' })).toThrow('CREDENTIAL_UNAVAILABLE')
+  expect(reopened.resolve({ ...scope, ...frozen })).toBe(key)
+})
+
+it('rejects changes to a frozen task until its scope is forgotten', () => {
+  const { open, safeStorage } = fixture()
+  const vault = open()
+  const first = vault.freeze(historical)
+  const kept = vault.freeze({ ...historical, ...other, sourceId: 'videoTasks/task-2' })
+  for (const fields of [other, { profileId: 'q' }, { apiKey: 'changed' }]) {
+    expect(() => vault.freeze({ ...historical, ...fields })).toThrow(/^CREDENTIAL_UNAVAILABLE$/)
+  }
+  expect(vault.freeze(historical)).toEqual(first)
+  safeStorage.isEncryptionAvailable = () => false
+  vault.forget(scope)
+  safeStorage.isEncryptionAvailable = () => true
+  expect(vault.freeze(historical).credentialRef).not.toBe(first.credentialRef)
+  expect(() => vault.resolve({ ...scope, ...first })).toThrow('CREDENTIAL_UNAVAILABLE')
+  expect(vault.resolve({ ...other, ...kept })).toBe(key)
+})
+
+it('rolls back failed freezes and preserves the active temporary account', () => {
+  const { open, safeStorage } = fixture()
+  const vault = open()
+  expect(() => vault.freeze({ ...historical, sourceId: ' ' })).toThrow('CREDENTIAL_REQUIRED')
+  safeStorage.isEncryptionAvailable = () => false
+  const active = vault.save({ ...scope, apiKey: 'temporary' })
+  safeStorage.isEncryptionAvailable = () => true
+  const decrypt = safeStorage.decryptString
+  safeStorage.decryptString = () => { throw new Error(key) }
+  expect(() => vault.freeze(historical)).toThrow(/^CREDENTIAL_UNAVAILABLE$/)
+  safeStorage.decryptString = decrypt
+  expect(vault.freeze({ ...historical, apiKey: 'retry' }).persistent).toBe(true)
+  expect(vault.latest(scope)).toEqual(active)
+})
+
 it.each(['unavailable', 'basic_text', 'unknown', 'error'])('keeps %s storage in memory only', backend => {
   const { open, filename, safeStorage } = fixture()
   safeStorage.isEncryptionAvailable = () => backend !== 'unavailable'
@@ -65,6 +138,7 @@ it.each(['unavailable', 'basic_text', 'unknown', 'error'])('keeps %s storage in 
     return backend
   }
   const vault = open()
+  expect(() => vault.freeze(historical)).toThrow('CREDENTIAL_UNAVAILABLE')
   const saved = vault.save({ ...scope, apiKey: key })
   expect(saved.persistent).toBe(false)
   expect(vault.latest(scope)).toEqual(saved)
@@ -92,6 +166,17 @@ it('rejects an unchanged plaintext buffer before handing it to SQLite', () => {
   safeStorage.decryptString = data => data.toString()
   expect(() => open().save({ ...scope, apiKey: key })).toThrow('CREDENTIAL_UNAVAILABLE')
   expect(existsSync(filename)).toBe(false)
+  expect(() => open().freeze(historical)).toThrow('CREDENTIAL_UNAVAILABLE')
+  expect(readFileSync(filename).includes(key)).toBe(false)
+})
+
+it('rejects an encryption provider that leaves the historical key visible', () => {
+  const { open, safeStorage } = fixture()
+  const encrypt = safeStorage.encryptString
+  const decrypt = safeStorage.decryptString
+  safeStorage.encryptString = value => Buffer.concat([encrypt(value), Buffer.from(key)])
+  safeStorage.decryptString = data => decrypt(data.subarray(0, -key.length))
+  expect(() => open().freeze(historical)).toThrow('CREDENTIAL_UNAVAILABLE')
 })
 
 it.each(['win32', 'darwin'])('does not require Linux backend selection on %s', platform => {

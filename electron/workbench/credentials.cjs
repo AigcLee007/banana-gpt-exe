@@ -1,4 +1,4 @@
-const { randomUUID } = require('node:crypto')
+const { createHash, randomUUID } = require('node:crypto')
 const { existsSync, mkdirSync } = require('node:fs')
 const { dirname } = require('node:path')
 const { DatabaseSync } = require('node:sqlite')
@@ -57,6 +57,9 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
       connection.exec(`CREATE TABLE IF NOT EXISTS superseded(
         ref TEXT PRIMARY KEY REFERENCES credentials(ref) ON DELETE CASCADE
       )`)
+      connection.exec(`CREATE TABLE IF NOT EXISTS frozen_sources(
+        source_hash TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL REFERENCES credentials(ref) ON DELETE CASCADE
+      )`)
       db = connection
       return db
     } catch (error) {
@@ -79,13 +82,55 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
       ? database().prepare('SELECT ref, ciphertext FROM credentials WHERE profile_id=? AND origin=? AND ref=?')
         .get(profileId, origin, ref)
       : database().prepare(`SELECT ref, ciphertext FROM credentials WHERE profile_id=? AND origin=?
-          AND ref NOT IN (SELECT ref FROM superseded) ORDER BY id DESC LIMIT 1`)
+          AND ref NOT LIKE 'frozen:%' AND ref NOT IN (SELECT ref FROM superseded) ORDER BY id DESC LIMIT 1`)
         .get(profileId, origin)
     if (!row) return null
     const record = JSON.parse(safeStorage.decryptString(Buffer.from(row.ciphertext)))
     if (record.profileId !== profileId || record.origin !== origin || record.credentialRef !== row.ref ||
+        row.ref.startsWith('frozen:') !== valid(record.sourceId, 512) ||
         !valid(record.apiKey, 8192)) throw new Error('CREDENTIAL_UNAVAILABLE')
     return record
+  }
+
+  function freeze({ profileId, origin, apiKey, sourceId }) {
+    checkScope({ profileId, origin })
+    if (!valid(sourceId, 512) || !valid(apiKey, 8192)) throw new Error('CREDENTIAL_REQUIRED')
+    if (!canPersist(safeStorage, platform)) throw new Error('CREDENTIAL_UNAVAILABLE')
+    const sourceHash = createHash('sha256').update(sourceId).digest('hex')
+    try {
+      database().exec('BEGIN IMMEDIATE')
+      const binding = db.prepare('SELECT ref FROM frozen_sources WHERE source_hash=?').get(sourceHash)
+      const credentialRef = binding?.ref ?? 'frozen:' + randomUUID()
+      const record = { profileId, origin, apiKey, sourceId, credentialRef }
+      if (!binding) {
+        insert(record, encrypt(record))
+        // Older vault readers must also skip historical tasks when choosing an account.
+        db.prepare('INSERT INTO superseded(ref) VALUES (?)').run(credentialRef)
+        db.prepare('INSERT INTO frozen_sources(source_hash, ref) VALUES (?, ?)').run(sourceHash, credentialRef)
+      }
+      const stored = read(record, credentialRef)
+      if (stored?.sourceId !== sourceId || stored.apiKey !== apiKey) throw new Error('Frozen credential mismatch')
+      db.exec('COMMIT')
+      return describe(stored, true)
+    } catch {
+      if (db?.isTransaction) db.exec('ROLLBACK')
+      throw new Error('CREDENTIAL_UNAVAILABLE')
+    }
+  }
+
+  function encrypt(record) {
+    const plaintext = JSON.stringify(record)
+    const encrypted = safeStorage.encryptString(plaintext)
+    if (!Buffer.isBuffer(encrypted) || !encrypted.length || encrypted.includes(plaintext) ||
+        (record.apiKey.length >= 8 && encrypted.includes(record.apiKey))) {
+      throw new Error('Invalid encryption result')
+    }
+    return encrypted
+  }
+
+  function insert({ profileId, origin, credentialRef }, encrypted) {
+    db.prepare('INSERT INTO credentials(profile_id, origin, ref, ciphertext) VALUES (?, ?, ?, ?)')
+      .run(profileId, origin, credentialRef, encrypted)
   }
 
   function save({ profileId, origin, apiKey }) {
@@ -103,14 +148,9 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
       return describe(record, false)
     }
     try {
-      const plaintext = JSON.stringify(record)
-      const encrypted = safeStorage.encryptString(plaintext)
-      if (!Buffer.isBuffer(encrypted) || !encrypted.length || encrypted.includes(plaintext)) {
-        throw new Error('Invalid encryption result')
-      }
+      const encrypted = encrypt(record)
       database().exec('BEGIN IMMEDIATE')
-      db.prepare('INSERT INTO credentials(profile_id, origin, ref, ciphertext) VALUES (?, ?, ?, ?)')
-        .run(profileId, origin, credentialRef, encrypted)
+      insert(record, encrypted)
       if (read(record, credentialRef)?.apiKey !== apiKey) throw new Error('Readback failed')
       db.exec('COMMIT')
     } catch {
@@ -173,7 +213,7 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
     if (db?.isOpen) db.close()
   }
 
-  return { save, latest, resolve, forget, close }
+  return { save, freeze, latest, resolve, forget, close }
 }
 
 module.exports = { snapshot, openVault }
