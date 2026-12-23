@@ -40,6 +40,7 @@ import DesktopUpdateDialog from './components/DesktopUpdateDialog'
 import { useDesktopUpdater } from './hooks/useDesktopUpdater'
 
 import { requestedLegacyMode, resolveScreen } from './workbench/navigation'
+import { useWorkbenchDraft } from './workbench/workspaceStore'
 
 const DesktopWorkbench = lazy(() => import('./workbench/DesktopWorkbench'))
 
@@ -68,7 +69,7 @@ export default function App() {
   const [view, setView] = useState<'workbench' | 'legacy'>(() =>
     requestedLegacyMode(new URLSearchParams(window.location.search)) ? 'legacy' : 'workbench',
   )
-  const [workbenchDraft, setWorkbenchDraft] = useState('')
+  const [workbenchDraft, setWorkbenchDraft] = useWorkbenchDraft(enabled && !managed)
   const screen = resolveScreen(isDesktop, managed, enabled, view, appMode)
   const hasRunningTasks = tasks.some((task) => task.status === 'running')
 
