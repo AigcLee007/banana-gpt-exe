@@ -5,6 +5,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
   contextBridge.exposeInMainWorld('desktopWorkbenchEnabled', true)
   if (location.href === 'app://local/index.html') {
     contextBridge.exposeInMainWorld('workbench', Object.freeze({
+      sealH3: task => ipcRenderer.invoke('workbench:sealH3', task),
       resumeH3: task => ipcRenderer.invoke('workbench:resumeH3', task),
       downloadH3: task => ipcRenderer.invoke('workbench:downloadH3', task),
       pollH3: task => ipcRenderer.invoke('workbench:pollH3', task),

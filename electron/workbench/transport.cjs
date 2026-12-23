@@ -63,7 +63,10 @@ function validH3(task) {
     Object.keys(task).length === 4 &&
     ['localId','profileId','remoteId'].every(field => Object.hasOwn(task, field) &&
       typeof task[field] === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(task[field])) &&
-    Object.hasOwn(task,'apiKey') && typeof task.apiKey === 'string' && /^[!-~]{1,8192}$/.test(task.apiKey)
+    task.profileId !== 'portal-managed' &&
+    ((Object.hasOwn(task,'apiKey') && typeof task.apiKey === 'string' && /^[!-~]{1,8192}$/.test(task.apiKey)) ||
+     (Object.hasOwn(task,'sealedH3') && typeof task.sealedH3 === 'string' &&
+      task.sealedH3.length <= 32768 && /^v1:[A-Za-z0-9+/]+=*$/.test(task.sealedH3)))
 }
 
 async function fetchH3(remoteId, key, request, signal) {

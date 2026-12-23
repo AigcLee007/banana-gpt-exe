@@ -16,9 +16,19 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
   const recovery = new AbortController()
   function legacyKey(task) {
     if (!validH3(task) || task.profileId === 'portal-managed') throw Error('BAD_REQUEST')
+    if (task.sealedH3) return vault.openTask(sourceFor(task), task.sealedH3)
     const frozen = vault.frozen(scope, sourceFor(task))
     if (frozen !== null && frozen !== task.apiKey) throw Error('PROFILE_MISMATCH')
     return frozen ?? task.apiKey
+  }
+  function authorizeH3(task) {
+    if (!validH3(task)) throw Error('BAD_REQUEST')
+    const active = current()
+    if (!active) throw Error('NO_CREDENTIAL')
+    if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+    const apiKey = vault.resolve({ ...scope, credentialRef: active.credentialRef })
+    if (apiKey !== legacyKey(task)) throw Error('PROFILE_MISMATCH')
+    return { active, apiKey }
   }
   let controller = new AbortController()
   let seed = null
@@ -78,6 +88,11 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         if (!signal.aborted) seed = null
       }
     },
+    async sealH3(task) {
+      if (!task?.apiKey) throw Error('BAD_REQUEST')
+      const { apiKey } = authorizeH3(task)
+      return vault.sealTask(sourceFor(task), apiKey)
+    },
     async resumeH3(task) {
       return fetchH3(task.remoteId, legacyKey(task), request, recovery.signal)
     },
@@ -85,16 +100,13 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       return fetchH3Content(task.remoteId, legacyKey(task), request, recovery.signal)
     },
     async pollH3(task) {
-      if (!validH3(task)) throw Error('BAD_REQUEST')
-      const active = current()
-      if (!active) throw Error('NO_CREDENTIAL')
-      if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
-      const apiKey = vault.resolve({ ...scope, credentialRef: active.credentialRef })
-      if (apiKey !== task.apiKey) throw Error('PROFILE_MISMATCH')
-      const sourceId = sourceFor(task)
-      const { credentialRef } = vault.freeze({ ...scope, apiKey, sourceId })
+      const { active, apiKey } = authorizeH3(task)
       const signal = controller.signal
-      const key = vault.resolve({ ...scope, credentialRef })
+      let key = apiKey
+      if (!task.sealedH3) {
+        const { credentialRef } = vault.freeze({ ...scope, apiKey, sourceId: sourceFor(task) })
+        key = vault.resolve({ ...scope, credentialRef })
+      }
       const result = await fetchH3(task.remoteId, key, request, signal)
       if (signal.aborted || current()?.credentialRef !== active.credentialRef) throw Error('STALE_PROFILE')
       return result

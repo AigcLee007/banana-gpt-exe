@@ -126,6 +126,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'refreshModels',
     'replay',
     'resumeH3',
+    'sealH3',
     'start',
     'stop',
   ])

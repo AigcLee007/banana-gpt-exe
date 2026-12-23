@@ -416,3 +416,50 @@ it('cancels oversized streamed H3 downloads even without a content length', asyn
   await expect(c.downloadH3(h3Task)).rejects.toThrow('VIDEO_TOO_LARGE')
   expect(canceled).toBe(true)
 })
+
+it('seals a task for offline recovery without exposing the key or relying on the current login', async () => {
+  const { open } = fixture()
+  const vault = open()
+  const scope = { profileId: 'workbench', origin: 'https://vip.aittco.com' }
+  vault.save({ ...scope, apiKey: key })
+  const calls: string[] = []
+  const request = async (_url: string, init: RequestInit) => {
+    calls.push(new Headers(init.headers).get('authorization')!)
+    return Response.json({ status: 'queued' })
+  }
+  const c = createConnection({ vault, request, revoke() {} })
+  await expect(c.sealH3({ ...h3Task, apiKey: 'not-mine' })).rejects.toThrow('PROFILE_MISMATCH')
+  const sealedH3 = await c.sealH3(h3Task)
+  expect(sealedH3).not.toContain(key)
+  expect(calls).toEqual([])
+  const { apiKey, ...ids } = h3Task
+  const bound = { ...ids, sealedH3 }
+  c.disconnect()
+  c.close()
+  const restored = createConnection({ vault: open(), request, revoke() {} })
+  for (const patch of [
+    { remoteId: 'other' },
+    { localId: 'other' },
+    { profileId: 'other' },
+    { sealedH3: 'v1:AAAA' },
+  ]) {
+    await expect(restored.resumeH3({ ...bound, ...patch })).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
+  }
+  await expect(restored.resumeH3({ ...bound, apiKey })).rejects.toThrow('BAD_REQUEST')
+  await expect(restored.pollH3(bound)).rejects.toThrow('NO_CREDENTIAL')
+  await expect(restored.resumeH3(bound)).resolves.toMatchObject({ status: 'queued' })
+  expect(calls).toEqual(['Bearer ' + key])
+})
+
+it('refuses to return a sealed task if the system cannot read it back', async () => {
+  const { open, safeStorage } = fixture()
+  const vault = open()
+  vault.save({ profileId: 'workbench', origin: 'https://vip.aittco.com', apiKey: key })
+  const c = createConnection({ vault, revoke() {} })
+  const decrypt = safeStorage.decryptString
+  safeStorage.decryptString = (bytes) => {
+    const value = decrypt(bytes)
+    return value.includes('h3-task-v1') ? 'damaged' : value
+  }
+  await expect(c.sealH3(h3Task)).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
+})

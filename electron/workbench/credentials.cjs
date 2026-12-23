@@ -146,6 +146,35 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
     return encrypted
   }
 
+  // The ciphertext travels with exactly one local video record. No separate
+  // secret is left behind if the IndexedDB transaction aborts or the row is deleted.
+  function openTask(sourceId, sealed) {
+    try {
+      if (closed || !canPersist(safeStorage, platform) || !valid(sourceId, 512) ||
+          !valid(sealed, 32768) || !sealed.startsWith('v1:')) throw Error()
+      const bytes = Buffer.from(sealed.slice(3), 'base64')
+      if ('v1:' + bytes.toString('base64') !== sealed) throw Error()
+      const record = JSON.parse(safeStorage.decryptString(bytes))
+      if (record.kind !== 'h3-task-v1' || record.sourceId !== sourceId ||
+          typeof record.apiKey !== 'string' || !/^[!-~]{1,8192}$/.test(record.apiKey)) throw Error()
+      return record.apiKey
+    } catch {
+      throw Error('CREDENTIAL_UNAVAILABLE')
+    }
+  }
+
+  function sealTask(sourceId, apiKey) {
+    try {
+      if (closed || !canPersist(safeStorage, platform)) throw Error()
+      const bytes = encrypt({ kind: 'h3-task-v1', sourceId, apiKey })
+      const sealed = 'v1:' + bytes.toString('base64')
+      if (openTask(sourceId, sealed) !== apiKey) throw Error()
+      return sealed
+    } catch {
+      throw Error('CREDENTIAL_UNAVAILABLE')
+    }
+  }
+
   function insert({ profileId, origin, credentialRef }, encrypted) {
     db.prepare('INSERT INTO credentials(profile_id, origin, ref, ciphertext) VALUES (?, ?, ?, ?)')
       .run(profileId, origin, credentialRef, encrypted)
@@ -231,7 +260,7 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
     if (db?.isOpen) db.close()
   }
 
-  return { save, freeze, frozen, latest, resolve, forget, close }
+  return { save, freeze, frozen, sealTask, openTask, latest, resolve, forget, close }
 }
 
 module.exports = { snapshot, openVault }

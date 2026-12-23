@@ -45,6 +45,7 @@ const publicErrors = new Set(['BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND',
 function registerConnection(ipc, getMain, getConnection) {
   const empty = args => args.length === 0
   const actions = {
+    sealH3: ['sealH3', args => args.length === 1 && validH3(args[0]) && Object.hasOwn(args[0], 'apiKey')],
     resumeH3: ['resumeH3', args => args.length === 1 && validH3(args[0])],
     downloadH3: ['downloadH3', args => args.length === 1 && validH3(args[0])],
     pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],

@@ -1,7 +1,11 @@
 import type { ModelDescriptor } from '../models/selection'
 
 export type StoredConnection = { mask: string; persistent: boolean }
-export type ConnectionResult = StoredConnection & { authorized: number; models: ModelDescriptor[]; unchanged?: true }
+export type ConnectionResult = StoredConnection & {
+  authorized: number
+  models: ModelDescriptor[]
+  unchanged?: true
+}
 export interface WorkbenchEvent {
   runId: string
   seq: number
@@ -20,8 +24,11 @@ export interface RunRequest {
   permission: 'default' | 'readOnly' | 'ask'
 }
 export type Decision = { runId: string; approvalId: string; decision: 'accept' | 'decline' }
-type H3Request = { localId: string; remoteId: string; profileId: string; apiKey: string }
+type H3Request = { localId: string; remoteId: string; profileId: string } & (
+  { apiKey: string } | { sealedH3: string }
+)
 export interface WorkbenchBridge {
+  sealH3(task: H3Request & { apiKey: string }): Promise<string>
   resumeH3(task: H3Request): ReturnType<WorkbenchBridge['pollH3']>
   downloadH3(task: H3Request): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: 'video/mp4' | 'video/webm' }>
   pollH3(task: H3Request): Promise<{
