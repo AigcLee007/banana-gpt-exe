@@ -98,7 +98,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </button>
           </>
         }
-        projects={snapshot && <ProjectTree key={session} data={snapshot} create={create} rename={workspace.rename} archive={(id, archived) => {
+        projects={snapshot && <ProjectTree key={session} data={snapshot} create={create} rename={workspace.rename} projectAction={(id, action) => {
+          if (action === 'restore' || (action === 'archive' && active?.project === id)) setChoice(undefined)
+          workspace.projectAction(id, action)
+        }} archive={(id, archived) => {
           if (!archived || active?.id === id) setChoice(undefined)
           workspace.archive(id, archived)
         }} select={id => {

@@ -7,24 +7,27 @@ const text = value => typeof value === 'string' && value.length <= 2097152
 function validWorkspace(data) {
   if (!exact(data, ['active', 'projects', 'tasks']) || !Array.isArray(data.projects) || !Array.isArray(data.tasks) ||
       data.projects.length > 500 || data.tasks.length > 5000) return false
-  const projects = new Set(), tasks = new Set()
+  const projects = new Set(), tasks = new Set(), archived = new Set()
   for (const p of data.projects) {
-    if (!exact(p, ['id', 'name']) || !id(p.id) || projects.has(p.id) || typeof p.name !== 'string' ||
+    if (!p || !exact(p, ['id', 'name', ...['pinned', 'archived'].filter(k => Object.hasOwn(p, k))]) ||
+        ('pinned' in p && typeof p.pinned !== 'boolean') || ('archived' in p && typeof p.archived !== 'boolean') ||
+        !id(p.id) || projects.has(p.id) || typeof p.name !== 'string' ||
         !p.name.trim() || p.name.length > 80) return false
     projects.add(p.id)
+    if (p.archived) archived.add(p.id)
   }
   for (const task of data.tasks) {
     if (!task || !exact(task, ['id', 'project', 'draft', 'turns', ...['title', 'archived', 'opened'].filter(k => Object.hasOwn(task, k))]) ||
         ('title' in task && (typeof task.title !== 'string' || !task.title.trim() || task.title.length > 80)) ||
         ('opened' in task && (!Number.isSafeInteger(task.opened) || task.opened < 0)) ||
         ('archived' in task && (typeof task.archived !== 'boolean' || (task.archived && task.id === data.active))) ||
-        !id(task.id) || tasks.has(task.id) ||
+        !id(task.id) || tasks.has(task.id) || (archived.has(task.project) && data.active === task.id) ||
         !projects.has(task.project) || !text(task.draft) || !Array.isArray(task.turns)) return false
     tasks.add(task.id)
     for (const turn of task.turns) {
       if (!exact(turn, ['prompt', 'answer', 'status', 'error']) || !text(turn.prompt) || !text(turn.answer) ||
           !text(turn.error) || !['running', 'done', 'error'].includes(turn.status) ||
-          (task.archived && turn.status === 'running')) return false
+          ((task.archived || archived.has(task.project)) && turn.status === 'running')) return false
     }
   }
   return tasks.has(data.active) && Buffer.byteLength(JSON.stringify(data)) <= 16 * 1024 * 1024

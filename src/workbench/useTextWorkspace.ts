@@ -6,6 +6,12 @@ import type { TextTask, TextTurn, WorkspaceData, StoredConnection } from './runt
 import type { TextChoice } from './TextChat'
 import { canPersistDraft } from './workspaceStore'
 
+export type ProjectAction = 'pin' | 'archive' | 'restore'
+
+function visible(data: WorkspaceData, project: string) {
+  return data.projects.some(p => p.id === project && !p.archived)
+}
+
 function emptyTask(project: string): TextTask {
   return { id: crypto.randomUUID(), project, draft: '', turns: [], opened: Date.now() }
 }
@@ -84,7 +90,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       if (!live) return
       const initial = restoreWorkspace(data, guest.current.guestDraft)
       if (data && guest.current.guestDraft) {
-        const task = { ...emptyTask(initial.projects[0].id), draft: guest.current.guestDraft }
+        const task = { ...emptyTask(initial.tasks.find(t => t.id === initial.active)!.project), draft: guest.current.guestDraft }
         initial.tasks.unshift(task)
         initial.active = task.id
       }
@@ -112,7 +118,27 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   }
   function select(id: string) {
     const owner = current.current
-    if (owner?.data.tasks.some(t => t.id === id && !t.archived)) void commit(owner, activate(owner.data, id))
+    if (owner?.data.tasks.some(t => t.id === id && !t.archived && visible(owner.data, t.project))) void commit(owner, activate(owner.data, id))
+  }
+  function projectAction(id: string, action: ProjectAction) {
+    const owner = current.current
+    const project = owner?.data.projects.find(p => p.id === id)
+    if (!owner || !project || Boolean(project.archived) !== (action === 'restore')) return
+    const { projects, tasks, active } = owner.data
+    if (action === 'archive' && tasks.some(t => t.project === id && owner.runs.has(t.id))) return
+    const changed = action === 'pin' ? { ...project, pinned: !project.pinned } : { ...project, archived: action === 'archive' }
+    const data = { ...owner.data, projects: projects.map(p => p.id === id ? changed : p) }
+    if (action === 'pin' || (action === 'archive' && !tasks.some(t => t.id === active && t.project === id))) {
+      return void commit(owner, data)
+    }
+    const targets = new Set(data.projects.filter(p => !p.archived && (action !== 'restore' || p.id === id)).map(p => p.id))
+    const [target] = targets
+    if (!target) return
+    const recent = tasks.filter(t => targets.has(t.project) && !t.archived).sort((a, b) => (b.opened ?? 0) - (a.opened ?? 0))[0]
+    if (!recent && tasks.length >= 5000) return setWarning('任务已达上限，请先恢复另一项任务。')
+    const next = recent ?? emptyTask(target)
+    if (!recent) data.tasks = [next, ...tasks]
+    void commit(owner, activate(data, next.id))
   }
   function rename(kind: 'project' | 'task', id: string, value: string) {
     const owner = current.current
@@ -126,13 +152,13 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   function archive(id: string, archived: boolean) {
     const owner = current.current
     const task = owner?.data.tasks.find(t => t.id === id)
-    if (!owner || !task || owner.runs.has(id) || Boolean(task.archived) === archived) return
+    if (!owner || !task || !visible(owner.data, task.project) || owner.runs.has(id) || Boolean(task.archived) === archived) return
     const data = { ...owner.data, tasks: owner.data.tasks.map(t => t.id === id ? { ...t, archived } : t) }
     if (archived && data.active !== id) return void commit(owner, data)
     let next = id
     if (archived) {
       const sibling = data.tasks.find(t => t.project === task.project && !t.archived)
-      const target = sibling ?? (data.tasks.length >= 5000 ? data.tasks.find(t => !t.archived) : emptyTask(task.project))
+      const target = sibling ?? (data.tasks.length >= 5000 ? data.tasks.find(t => !t.archived && visible(data, t.project)) : emptyTask(task.project))
       if (!target) return setWarning('任务已达上限，请先恢复另一项任务。')
       if (!sibling && data.tasks.length < 5000) data.tasks.unshift(target)
       next = target.id
@@ -143,6 +169,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     const owner = current.current
     if (!owner) return
     const data = owner.data
+    if (!name && !visible(data, project)) return
     if (data.tasks.length >= 5000 || (name && data.projects.length >= 500)) return setWarning('项目或任务数量已达上限。')
     const task = emptyTask(project)
     void commit(owner, activate({ active: task.id, tasks: [task, ...data.tasks],
@@ -185,7 +212,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       finish()
     }
   }
-  return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, send,
+  return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
     stop: () => active && current.current?.runs.get(active.id)?.abort(),
     draft: (draft: string) => { if (active) void edit(active.id, task => ({ ...task, draft })) },
   }

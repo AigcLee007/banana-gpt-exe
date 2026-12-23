@@ -3,7 +3,8 @@ import type { ModelDescriptor } from '../models/selection'
 export type StoredConnection = { mask: string; persistent: boolean }
 export type TextTurn = { prompt: string; answer: string; status: 'running' | 'done' | 'error'; error: string }
 export type TextTask = { id: string; project: string; draft: string; turns: TextTurn[]; title?: string; archived?: boolean; opened?: number }
-export type WorkspaceData = { active: string; projects: { id: string; name: string }[]; tasks: TextTask[] }
+export type WorkspaceProject = { id: string; name: string; pinned?: boolean; archived?: boolean }
+export type WorkspaceData = { active: string; projects: WorkspaceProject[]; tasks: TextTask[] }
 export type AccountBalance = { total: number; used: number; remaining: number }
 export type ConnectionResult = StoredConnection & {
   authorized: number

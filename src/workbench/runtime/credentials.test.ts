@@ -931,6 +931,9 @@ it('separates same-mask workspaces and rejects stale writes after replacement, r
   expect(second.data).toEqual(data)
   expect(() => a.saveWorkspace(second.session, { ...data, credentialRef: 'bad' })).toThrow('BAD_REQUEST')
   expect(() => a.saveWorkspace(second.session, { ...data, active: 'missing' })).toThrow('BAD_REQUEST')
+  for (const patch of [{ archived: true }, { archived: 0 }, { pinned: 'false' }, { unknown: true }]) {
+    expect(() => a.saveWorkspace(second.session, { ...data, projects: [{ ...data.projects[0], ...patch }] })).toThrow('BAD_REQUEST')
+  }
   for (const patch of [{ archived: true }, { archived: 'true' }, { title: ' ' }, { opened: -1 }, { unknown: true }]) {
     expect(() => a.saveWorkspace(second.session, { ...data, tasks: [{ ...data.tasks[0], ...patch }] })).toThrow('BAD_REQUEST')
   }
