@@ -195,6 +195,11 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 主进程校验生成参数、参考图格式和尺寸，仅发送 Bearer 请求头，不将 Key 放入 URL。使用固定的 `generateContent` 路径，不接受任意工具、远程素材、重定向或额外请求字段。响应只返回候选中的 PNG、JPEG、WebP 内嵌图片，最多 32 张，排除思考片段并去重。图库保留每张图的格式和请求尺寸。遮罩编辑提交前拦截并提示改用参考图。
 - [x] 模拟验证四条线路参数、失效账户拒绝、超出尺寸限制、多图、重复提交与无效响应。未验证真实网关能否仅凭 Bearer 受理、真实扣费或 Mac 系统授权。T3 与 Visionary 使用独立的 Images 请求体，尚未迁移。
 
+第十四批为原生工作台图库接入 Nano Banana Pro、2.1 各自的官方 T3、官方优质和稳定线路。仅用户明确选择工作台密钥时使用，旧配置、Agent 和网页仍沿用各自的适配器。
+
+- [x] 主进程按线路和尺寸确定计费模型，T3 及官方优质在 4K 使用专用后缀。文生图和参考图均使用 `/v1/images/generations`，由主进程补齐像素、比例和兼容参考字段。稳定线路的文生图走生成接口，参考图改用 `/v1/images/edits` 的 JSON 请求。拒绝 8K、遮罩和远程输入链接。参考图编码合计最多 128 MiB，T3 类最多 16 张，稳定 Pro 和 2.1 分别最多 13 和 9 张，稳定单张解码上限 20 MiB。
+- [x] 接收内嵌图片，结果链接复用 `electron/visionary-result.cjs` 限定的两个域名和路径，逐跳检查，下载不发送账户凭据或 Cookie。签名地址不通过 IPC 返回。仅接受 PNG、JPEG、WebP 下载结果，单次下载超时 15 秒。失败不重提，用户需核对本站记录。未验证真实网关、跨重启恢复或其他结果域名。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
