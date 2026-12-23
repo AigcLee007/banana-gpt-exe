@@ -8,8 +8,11 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第二十五批 R2，`d9dda60` 在 `scripts/workbench/WindowsIsolation.cs` 与 `windows-review.integration.mjs` 验证只读句柄交付后、读取前的撤权与故障回收 |
-| 本批验证 | Windows x64 四组专项 64 项通过，文件与目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,176 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据与包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac |
+| 已完成 | S0 第二十六批 R2，`03eb02a` 在 `authorization.cjs` 加入只读审批的一次性交付前检查，`18854ce` 在 Windows 只读审批联测中使用 `sandbox.cjs` 实际租约逻辑 |
+| 本批验证 | 授权、沙箱与项目模块 62/62。Windows x64 四组专项 72 项通过，文件与目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,184 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据与包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac |
+| 联测边界 | 新增 8 项单元测试和 8 个实机场景。审批后再次核对状态、目标版本与租约，失败不能重试。使用固定临时文件，时钟、能力报告、版本映射和生命周期事件仍由测试提供。最终检查在 Node 发送交付指令前，尚未验证管道延迟期间的过期。生产工具仍关闭 |
+| 第二十五批完成 | S0 第二十五批 R2，`d9dda60` 在 `scripts/workbench/WindowsIsolation.cs` 与 `windows-review.integration.mjs` 验证只读句柄交付后、读取前的撤权与故障回收 |
+| 第二十五批验证 | Windows x64 四组专项 64 项通过，文件与目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,176 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据与包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac |
 | 实验边界 | 新增 10 个场景。协作进程确认句柄有效后等待读取，撤权或故障后没有读取标记，文件与目录锁释放。交付即具备读取权限，等待指令不能约束任意程序。固定临时文件、模拟租约和生命周期事件，生产工具仍关闭 |
 | 第二十四批完成 | S0 第二十四批 R2，`9739d77` 在 Windows 审批诊断中改为只传单个已复核文件的只读句柄，`3d5b6c8` 补文件不可用、目标变更和乱序指令测试 |
 | 第二十四批验证 | Windows x64 四组专项 54 项通过，文件和目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,176 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据与包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac |
@@ -50,7 +53,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求、余额查询与旧配置。若无隔离网关，下一步在 R2 以 `sandbox.cjs` 和模拟能力报告替代联测中的简化租约，验证交付前到期与撤权，在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求、余额查询与旧配置。若无隔离网关，下一步在 R2 验证发送指令到原生进程复制句柄之间的延迟与授权到期处理，在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
