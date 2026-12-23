@@ -165,3 +165,35 @@ it('rejects pending approval when a file changes in place', async () => {
   writeFileSync(join(root, 'a.txt'), 'updated')
   expect(queue.resolve({ approvalId, runId: 'r', decision: 'accept' }, snapshot(), gates)).toBe(false)
 })
+
+it.each(['switch', 'archive', 'reopen', 'failed-save', 'logout'])('retires the selected folder and pending dialog on %s', async reason => {
+  const { createConnection } = load('../../../electron/workbench/connection.cjs')
+  const data = { active: 'a', projects: [{ id: 'one', name: '项目一' }, { id: 'two', name: '项目二' }],
+    tasks: [{ id: 'a', project: 'one', turns: [], draft: '' }, { id: 'b', project: 'two', turns: [], draft: '' }] }
+  const storage = { read: () => data, write: vi.fn() }
+  const connection = createConnection({ vault: { latest: () => ({ persistent: true, credentialRef: 'acct' }),
+    workspace: () => storage, forget: vi.fn() }, revoke: vi.fn() })
+  const { session } = connection.openWorkspace()
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: [root] })) }
+  const options = { dialog, userData, runSignal: new AbortController().signal }
+  expect(() => connection.projectSelection(session, 'b', options)).toThrow('STALE_PROFILE')
+  expect(dialog.showOpenDialog).not.toHaveBeenCalled()
+  const selection = connection.projectSelection(session, 'a', options)
+  const grant = await selection.choose()
+  connection.saveWorkspace(session, { ...data, projects: data.projects.map(p => ({ ...p, pinned: true })) })
+  expect(grant.project.inspect('a.txt')).toBeTruthy()
+  const pending = selection.choose()
+  if (reason === 'logout') connection.disconnect()
+  else if (reason === 'reopen') connection.openWorkspace()
+  else if (reason === 'failed-save') {
+    storage.write.mockImplementationOnce(() => { throw Error('full') })
+    expect(() => connection.saveWorkspace(session, { ...data, active: 'b' })).toThrow('full')
+  } else {
+    connection.saveWorkspace(session, { ...data, active: 'b', projects: data.projects.map(p => ({ ...p, archived: reason === 'archive' && p.id === 'one' })) })
+  }
+  expect(await pending).toBeNull()
+  expect(grant.projectSignal.aborted).toBe(true)
+  expect(grant.project.inspect('a.txt')).toBeNull()
+  expect(await selection.choose()).toBeNull()
+  expect(() => connection.projectSelection(session, 'a', options)).toThrow('STALE_PROFILE')
+})

@@ -3,6 +3,7 @@ const { createAgentText, textModels } = require('./agentText.cjs')
 const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
+const { createProjectSelection } = require('./projects.cjs')
 
 const scope = { origin, profileId: 'workbench' }
 const display = item => item && ({ mask: item.mask, persistent: item.persistent })
@@ -80,12 +81,26 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
   }
 
   let workspace = null
+  function setTask(owner, data) {
+    const task = data?.tasks.find(t => t.id === data.active)
+    if (task && owner.task === task.id && owner.project === task.project) return
+    const previous = owner.selection
+    owner.selection = null
+    owner.task = task?.id
+    owner.project = task?.project
+    previous?.close()
+  }
+  function closeWorkspace() {
+    const previous = workspace
+    workspace = null
+    if (previous) setTask(previous, null)
+  }
   function activeStorage(session) {
     if (!workspace || workspace.session !== session || workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
     return workspace.storage
   }
   function endAccountLifetime() {
-    workspace = null
+    closeWorkspace()
     account.abort()
     account = new AbortController()
   }
@@ -107,6 +122,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     accountSignal: () => !recovery.signal.aborted && current() ? account.signal : null,
     status: () => display(current()),
     openWorkspace() {
+      closeWorkspace()
       const active = current()
       if (!active) throw Error('NO_CREDENTIAL')
       if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
@@ -114,10 +130,30 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       const data = storage.read()
       const session = require('node:crypto').randomUUID()
       workspace = { storage, session, ref: active.credentialRef }
+      setTask(workspace, data)
       return { session, data }
     },
+    // Main-process metadata checks only. The renderer cannot supply a path or
+    // invoke this selector, and no existing grant survives a task switch.
+    projectSelection(session, task, { dialog, userData, runSignal }) {
+      activeStorage(session)
+      const owner = workspace
+      if (!task || task !== owner.task) throw Error('STALE_PROFILE')
+      owner.selection?.close()
+      if (workspace !== owner || task !== owner.task) throw Error('STALE_PROFILE')
+      owner.selection = createProjectSelection({ dialog, userData, runSignal, accountSignal: account.signal })
+      return owner.selection
+    },
     saveWorkspace(session, data) {
-      activeStorage(session).write(data)
+      const storage = activeStorage(session)
+      const owner = workspace
+      try {
+        storage.write(data)
+      } catch (error) {
+        setTask(owner, null)
+        throw error
+      }
+      setTask(owner, data)
     },
     saveDraft(session, id, draft) {
       activeStorage(session).writeDraft(id, draft)
