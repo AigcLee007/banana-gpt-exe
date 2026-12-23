@@ -60,7 +60,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
     }
   }
-  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private']) {
+  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private', 'singleFile']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
       const ancestor = join(cwd, 'workspace')
@@ -84,9 +84,11 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
       try {
         assert.equal((await lines.next()).value, 'ready')
-        if (scenario === 'private') {
+        if (scenario === 'private' || scenario === 'singleFile') {
           assert.equal(readFileSync(join(ancestor, 'private.txt'), 'utf8'), 'outside')
-          assert.equal(readFileSync(join(cwd, 'control', 'boundary'), 'utf8'), 'list-denied,read-denied,write-denied')
+          assert.equal(readFileSync(join(ancestor, 'project', 'sub', 'neighbor.txt'), 'utf8'), 'neighbor')
+          assert.equal(readFileSync(join(ancestor, 'project', '.env'), 'utf8'), 'fixture')
+          assert.equal(readFileSync(join(cwd, 'control', 'boundary'), 'utf8'), 'paths-denied')
         }
         const call = { toolCallId: 'call', tool: 'read', path: 'sub/item.txt' }
         const { approvalId } = auth.check(call)
@@ -108,15 +110,21 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           host.stdin.write('check\n')
           const status = (await lines.next()).value
           assert.equal(status, ({ replaced: 'file', edited: 'content', ancestor: 'ancestor', junction: 'ancestor', missing: 'ancestor' })[scenario] ?? 'match')
-          if (status === 'ancestor') assert.equal(existsSync(join(cwd, 'request', 'check')), false)
+          assert.equal(existsSync(join(cwd, 'request', 'handle')), false)
           if (status === 'match') {
             version = 'initial'
             assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
             assert.throws(() => renameSync(ancestor, ancestor + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           }
-          if (['accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private'].includes(scenario)) {
+          if (['accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private', 'singleFile'].includes(scenario)) {
             const decision = scenario === 'rejected' ? 'reject' : 'accept'
-            assert.equal(auth.resolve({ ...reply, decision }, call), scenario === 'accepted' || scenario === 'private')
+            const accepted = auth.resolve({ ...reply, decision }, call)
+            assert.equal(accepted, ['accepted', 'private', 'singleFile'].includes(scenario))
+            if (accepted) {
+              host.stdin.write('read\n')
+              assert.equal((await lines.next()).value, 'read-only')
+              assert.equal(readFileSync(file, 'utf8'), 'initial')
+            }
             // Even a later matching snapshot cannot revive a consumed approval.
             version = 'initial'
             assert.equal(auth.resolve(reply, call), false)
@@ -131,6 +139,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         assert.equal(auth.resolve(reply, call), false)
         assert.equal((await lines.next()).value, 'stopped')
         assert.deepEqual(await done, [0, null])
+        assert.equal(existsSync(join(cwd, 'request', 'handle')), ['accepted', 'private', 'singleFile'].includes(scenario))
         if (scenario === 'junction') unlinkSync(ancestor)
         if (scenario === 'junction' || scenario === 'missing') renameSync(ancestor + '.old', ancestor)
         writeFileSync(file, 'released')

@@ -48,16 +48,19 @@ static class WindowsSnapshot {
         public string digest;
     }
 
-    // Only the job owner opens the ancestor. The worker never receives this handle.
+    // The job owner holds every directory handle. Only the checked file can be shared.
     public sealed class WorkspaceGuard : IDisposable {
         SafeFileHandle held;
-        FileInfoByHandle original;
+        readonly Snapshot original = new Snapshot();
 
         public WorkspaceGuard() {
             held = Open("workspace", true);
-            if (Inspect(held, true, out original) != null) {
+            try {
+                if (Inspect(held, true, out original.ancestor) != null ||
+                    CaptureProject(null, original, null) != "initial") throw new IOException();
+            } catch {
                 Dispose();
-                throw new IOException();
+                throw;
             }
         }
 
@@ -66,14 +69,16 @@ static class WindowsSnapshot {
             held = null;
         }
 
-        public bool Recheck() {
+        public string Recheck(Action<FileStream> locked) {
             if (held != null) throw new InvalidOperationException();
             try {
                 held = Open("workspace", true);
-                FileInfoByHandle current;
-                return Inspect(held, true, out current) == null && Same(original, current);
-            } catch (IOException) { return false; }
-              catch (UnauthorizedAccessException) { return false; }
+                var current = new Snapshot();
+                if (Inspect(held, true, out current.ancestor) != null ||
+                    !Same(original.ancestor, current.ancestor)) return "ancestor";
+            } catch (IOException) { return "ancestor"; }
+              catch (UnauthorizedAccessException) { return "ancestor"; }
+            return CaptureProject(original, new Snapshot(), locked);
         }
 
         public void Dispose() {
@@ -82,7 +87,7 @@ static class WindowsSnapshot {
     }
 
     // Keep every checked component open until the caller finishes its lock checks.
-    static string Capture(Snapshot previous, Snapshot current, Action locked = null, bool pause = false) {
+    static string Capture(Snapshot previous, Snapshot current, bool pause = false) {
         using (var ancestor = Open("workspace", true)) {
             var reason = Inspect(ancestor, true, out current.ancestor);
             if (reason != null) return reason;
@@ -91,11 +96,11 @@ static class WindowsSnapshot {
                 Console.WriteLine("ancestor-held");
                 if (Console.ReadLine() != "check") return "error";
             }
-            return CaptureProject(previous, current, locked);
+            return CaptureProject(previous, current, null);
         }
     }
 
-    static string CaptureProject(Snapshot previous, Snapshot current, Action locked) {
+    static string CaptureProject(Snapshot previous, Snapshot current, Action<FileStream> locked) {
         using (var project = Open(@"workspace\project", true)) {
             var reason = Inspect(project, true, out current.project);
             if (reason != null) return reason;
@@ -115,7 +120,8 @@ static class WindowsSnapshot {
                         if (previous == null) return "initial";
                         if (previous.digest != current.digest) return "content";
                         if (locked != null) {
-                            locked();
+                            stream.Position = 0;
+                            locked(stream);
                             return "released";
                         }
                         Console.WriteLine("match");
@@ -124,24 +130,6 @@ static class WindowsSnapshot {
                 }
             }
         }
-    }
-
-    public static void Review() {
-        var first = new Snapshot();
-        if (CaptureProject(null, first, null) != "initial") throw new IOException();
-        File.WriteAllText(@"control\ready", "");
-        var timer = System.Diagnostics.Stopwatch.StartNew();
-        while (!File.Exists(@"request\check")) {
-            if (timer.ElapsedMilliseconds > 12000) throw new TimeoutException();
-            System.Threading.Thread.Sleep(20);
-        }
-        Action<string> publish = status => {
-            File.WriteAllText(@"control\status.tmp", status);
-            File.Move(@"control\status.tmp", @"control\status");
-            System.Threading.Thread.Sleep(15000);
-        };
-        string result = CaptureProject(first, new Snapshot(), () => publish("match"));
-        if (result != "released") publish(result);
     }
 
     static int Main() {
@@ -154,7 +142,7 @@ static class WindowsSnapshot {
             var command = Console.ReadLine();
             if (command != "check" && command != "pause") return 4;
             string result;
-            try { result = Capture(first, new Snapshot(), null, command == "pause"); }
+            try { result = Capture(first, new Snapshot(), command == "pause"); }
             catch (IOException) { result = "unavailable"; }
             catch (UnauthorizedAccessException) { result = "unavailable"; }
             if (result == "released") return 0;

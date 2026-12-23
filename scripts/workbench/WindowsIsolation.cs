@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 static class WindowsIsolation {
     const string Kernel = "kernel32.dll";
@@ -136,28 +137,84 @@ static class WindowsIsolation {
             throw;
         }
         switch (command) {
-            case "check": case "stop": case "crash": return command;
+            case "check": case "stop": case "crash": case "read": return command;
             default: return "invalid";
         }
     }
+    [DllImport(Kernel)] static extern IntPtr GetCurrentProcess();
+    [DllImport(Kernel, SetLastError=true)] static extern bool DuplicateHandle(IntPtr source, SafeFileHandle file,
+        IntPtr target, out IntPtr copy, uint access, bool inherit, uint options);
+    [DllImport(Kernel, SetLastError=true)] static extern bool WriteFile(SafeFileHandle handle, byte[] data,
+        uint count, out uint written, IntPtr overlapped);
+
+    static void SendFile(IntPtr process, FileStream stream) {
+        IntPtr copy;
+        // DUPLICATE_SAME_ACCESS preserves the read-only access of the original handle.
+        Check(DuplicateHandle(GetCurrentProcess(), stream.SafeFileHandle, process, out copy, 0, false, 2));
+        File.WriteAllText(@"request\handle.tmp", copy.ToInt64().ToString());
+        File.Move(@"request\handle.tmp", @"request\handle");
+        AwaitReviewFile(process, @"control\read-only");
+        Console.WriteLine("read-only");
+    }
+
+    static void VerifyPathsDenied() {
+        foreach (var path in new [] { "workspace", @"workspace\project", @"workspace\project\sub" }) {
+            try { Directory.GetFileSystemEntries(path); }
+            catch (UnauthorizedAccessException) { continue; }
+            throw new IOException("Unexpected directory access");
+        }
+        foreach (var path in new [] { @"workspace\private.txt", @"workspace\project\.env",
+                                      @"workspace\project\sub\neighbor.txt", @"workspace\project\sub\item.txt" }) {
+            try { File.ReadAllBytes(path); }
+            catch (UnauthorizedAccessException) { continue; }
+            throw new IOException("Unexpected file access");
+        }
+        try { File.WriteAllText(@"workspace\project\forbidden", ""); }
+        catch (UnauthorizedAccessException) { return; }
+        throw new IOException("Unexpected write access");
+    }
+
+    static void ReviewWorker() {
+        VerifyPathsDenied();
+        File.WriteAllText(@"control\boundary", "paths-denied");
+        File.WriteAllText(@"control\ready", "");
+        var timer = Stopwatch.StartNew();
+        while (!File.Exists(@"request\handle")) {
+            if (timer.ElapsedMilliseconds > 25000) throw new TimeoutException();
+            Thread.Sleep(20);
+        }
+        using (var handle = new SafeFileHandle(new IntPtr(long.Parse(File.ReadAllText(@"request\handle"))), true)) {
+            uint written;
+            if (WriteFile(handle, new byte[] { 1 }, 1, out written, IntPtr.Zero) || Marshal.GetLastWin32Error() != 5)
+                throw new IOException("Expected write denial");
+            using (var reader = new StreamReader(new FileStream(handle, FileAccess.Read)))
+                if (reader.ReadToEnd() != "initial") throw new IOException("Unexpected fixture");
+        }
+        VerifyPathsDenied();
+        File.WriteAllText(@"control\read-only", "");
+        Thread.Sleep(15000);
+    }
+
     static void ReviewHost(IntPtr process, ref IntPtr job, int timeout, WindowsSnapshot.WorkspaceGuard guard) {
         AwaitReviewFile(process, @"control\ready");
         guard.ReleaseForReview();
         Console.WriteLine("ready");
         var action = ReadCommand(timeout);
         if (action == "check") {
-            string status = "ancestor";
-            if (guard.Recheck()) {
-                File.WriteAllText(@"request\check", "");
-                AwaitReviewFile(process, @"control\status");
-                status = File.ReadAllText(@"control\status");
-                if (status != "match" && status != "file" && status != "content")
-                    throw new Exception("Unexpected review status");
+            var status = guard.Recheck(stream => {
+                Console.WriteLine("match");
+                action = ReadCommand(timeout);
+                if (action == "read") {
+                    SendFile(process, stream);
+                    action = ReadCommand(timeout);
+                }
+            });
+            if (status != "released") {
+                Console.WriteLine(status);
+                action = ReadCommand(timeout);
             }
-            Console.WriteLine(status);
-            action = ReadCommand(timeout);
         }
-        if (action == "check" || action == "crash") action = "invalid";
+        if (action == "check" || action == "crash" || action == "read") action = "invalid";
         if (WaitForSingleObject(process, 0) != 258)
             throw new Exception("Missing live cancellation");
         Check(CloseHandle(job));
@@ -279,14 +336,7 @@ static class WindowsIsolation {
                 using (var identity = WindowsIdentity.GetCurrent())
                     Check(GetTokenInformation(identity.Token, 29, out container, 4, out used));
                 if (container != 1) return 2;
-                try { Directory.GetFileSystemEntries("workspace"); return 2; }
-                catch (UnauthorizedAccessException) { }
-                try { File.ReadAllBytes(@"workspace\private.txt"); return 2; }
-                catch (UnauthorizedAccessException) { }
-                try { File.WriteAllText(@"workspace\project\forbidden", ""); return 2; }
-                catch (UnauthorizedAccessException) { }
-                File.WriteAllText(@"control\boundary", "list-denied,read-denied,write-denied");
-                WindowsSnapshot.Review();
+                ReviewWorker();
                 return 0;
             }
             string mode = args.Length == 1 ? args[0] : "";
@@ -314,10 +364,11 @@ static class WindowsIsolation {
                 if (review) {
                     Grant("control", identity, FileSystemRights.Modify);
                     Grant("request", identity, FileSystemRights.Read);
-                    Grant(@"workspace\project", identity, FileSystemRights.Read);
                     Directory.CreateDirectory("alternate");
-                    File.WriteAllText(@"workspace\private.txt", "outside");
                     Directory.CreateDirectory(@"workspace\project\sub");
+                    File.WriteAllText(@"workspace\private.txt", "outside");
+                    File.WriteAllText(@"workspace\project\.env", "fixture");
+                    File.WriteAllText(@"workspace\project\sub\neighbor.txt", "neighbor");
                     File.WriteAllText(@"workspace\project\sub\item.txt", "initial");
                     if (crash) SuperviseCrash(marker, mode == "crash-locked");
                     else Run(sid, exe, null, null, mode == "review-short" ? 1500 : 8000);
