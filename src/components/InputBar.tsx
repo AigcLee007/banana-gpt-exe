@@ -1,3 +1,4 @@
+import { canUseImageAccount } from '../lib/nativeImage'
 import { useRef, useEffect, useCallback, useState, useMemo, useLayoutEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore, submitTask, submitAgentMessage, stopAgentResponse, addImageFromFile, createInputImageFromFile, deleteImageIfUnreferenced, updateTaskInStore, removeMultipleTasks, getCachedImage, ensureImageCached, getActiveAgentRounds } from '../store'
@@ -672,7 +673,18 @@ export default function InputBar() {
       activeProfileId: activeProfile.id,
     })
   }, [appMode, effectiveSettings, activeProfile.id, agentImageModel])
-  const hasSubmitApiConfig = Boolean(activeProfile.apiKey)
+  const showImageAccount = appMode === 'gallery' && currentActiveProfile.id !== 'portal-managed' && canUseImageAccount(activeProfile)
+  const [billing, setBilling] = useState<'legacy' | 'loading' | 'missing' | {accountId:string;mask:string;model:string}>('legacy')
+  const usingAccount = showImageAccount && billing !== 'legacy'
+  const chosen = usingAccount && typeof billing === 'object' && billing.model === activeProfile.model ? billing : undefined
+  async function selectBilling() {
+    setBilling('loading')
+    try {
+      const account = await window.workbench!.imageAccount()
+      setBilling({...account,model:activeProfile.model})
+    } catch { setBilling('missing') }
+  }
+  const hasSubmitApiConfig = usingAccount ? Boolean(chosen) : Boolean(activeProfile.apiKey)
   const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning && !compressingReferences)
   const submitButtonAriaLabel = activeAgentIsRunning
     ? '停止生成'
@@ -685,9 +697,10 @@ export default function InputBar() {
     if (appMode === 'agent') {
       void submitAgentMessage()
     } else {
-      void submitTask()
+      if (usingAccount && !chosen) return
+      void submitTask(chosen ? {imageAccount:chosen} : undefined)
     }
-  }, [appMode])
+  }, [appMode, usingAccount, chosen])
   const stopActiveAgentResponse = useCallback(() => {
     stopAgentResponse(activeAgentConversationId)
   }, [activeAgentConversationId])
@@ -2355,6 +2368,19 @@ export default function InputBar() {
             {portalManaged && <span>收起输入框</span>}
           </button>
 
+          {showImageAccount && (
+            <div data-image-billing className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 pr-10 text-xs text-gray-600 dark:text-gray-300">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input type="checkbox" checked={usingAccount} disabled={billing === 'loading'}
+                  onChange={event => { if (event.target.checked) void selectBilling(); else setBilling('legacy') }} />
+                使用工作台密钥
+              </label>
+              <span aria-live="polite">{chosen ? `本站生图将从账户 ${chosen.mask} 扣费` :
+                billing === 'legacy' ? '当前使用设置中的 API 配置' : billing === 'loading' ? '正在核对连接…' :
+                billing === 'missing' ? '请先在工作台连接中验证并保存密钥' : '模型已变更，请重新选择'}</span>
+              {usingAccount && billing !== 'loading' && <button type="button" className="text-blue-500" onClick={selectBilling}>重新选择</button>}
+            </div>
+          )}
           {/* 移动端拖动条 */}
           <button
             ref={(node) => {
@@ -2517,7 +2543,7 @@ export default function InputBar() {
                   <ButtonTooltip visible={(activeAgentIsRunning || !hasSubmitApiConfig) && submitHover} text={submitTooltipText} />
                   <button
                     onClick={() => activeAgentIsRunning ? stopActiveAgentResponse() : hasSubmitApiConfig ? submitCurrentMode() : setShowSettings(true)}
-                    disabled={activeAgentIsRunning ? false : hasSubmitApiConfig ? !canSubmit : false}
+                    disabled={activeAgentIsRunning ? false : usingAccount || hasSubmitApiConfig ? !canSubmit : false}
                     className={`p-2.5 rounded-xl transition-all shadow-sm hover:shadow ${
                       activeAgentIsRunning
                         ? 'bg-red-500 text-white hover:bg-red-600'
@@ -2621,7 +2647,7 @@ export default function InputBar() {
                   <ButtonTooltip visible={(activeAgentIsRunning || !hasSubmitApiConfig) && submitHover} text={submitTooltipText} />
                   <button
                     onClick={() => activeAgentIsRunning ? stopActiveAgentResponse() : hasSubmitApiConfig ? submitCurrentMode() : setShowSettings(true)}
-                    disabled={activeAgentIsRunning ? false : hasSubmitApiConfig ? !canSubmit : false}
+                    disabled={activeAgentIsRunning ? false : usingAccount || hasSubmitApiConfig ? !canSubmit : false}
                     aria-label={submitButtonAriaLabel}
                     className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-all shadow-sm ${
                       activeAgentIsRunning

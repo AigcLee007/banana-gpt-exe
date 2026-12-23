@@ -1,3 +1,4 @@
+import { canUseImageAccount } from './lib/nativeImage'
 import type { GalleryFilters } from './lib/galleryPresentation'
 import { create } from 'zustand'
 import { withDesktopWork } from './lib/desktopWorkActivity'
@@ -1686,7 +1687,9 @@ function clearOpenAIWatchdogTimer(taskId: string) {
   openAIWatchdogTimers.delete(taskId)
 }
 
+const imageRequests = new Map<string,AbortController>()
 function failOpenAITaskIfStillRunning(taskId: string, error: string, now = Date.now()) {
+  imageRequests.get(taskId)?.abort()
   const task = useStore.getState().tasks.find((item) => item.id === taskId)
   if (!task || !isRunningOpenAITask(task)) return false
 
@@ -2255,7 +2258,7 @@ export async function initStore() {
 }
 
 /** 提交新任务 */
-export async function submitTask(options: { allowFullMask?: boolean; useCurrentApiProfileWhenReusedMissing?: boolean } = {}) {
+export async function submitTask(options: { imageAccount?: {accountId:string; model:string}; allowFullMask?: boolean; useCurrentApiProfileWhenReusedMissing?: boolean } = {}) {
   const { appMode, settings, prompt, inputImages, maskDraft, params, reusedTaskApiProfileId, reusedTaskApiProfileName, reusedTaskApiProfileMissing, showToast, setConfirmDialog } =
     useStore.getState()
 
@@ -2285,7 +2288,17 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     }
   }
 
-  if (validateApiProfile(activeProfile)) {
+  const choice = options.imageAccount
+  if (choice) {
+    if (appMode !== 'gallery' || !canUseImageAccount(activeProfile) || !choice.accountId ||
+        choice.model !== activeProfile.model || settings.activeProfileId === 'portal-managed' ||
+        (await window.workbench!.imageAccount().catch(() => null))?.accountId !== choice.accountId) {
+      showToast('工作台账户或图片模型已变更，未提交。请重新选择。', 'error')
+      return
+    }
+    activeProfile = { ...activeProfile, apiKey:'', apiProxy:false }
+    requestSettings = createSettingsForApiProfile(normalizedSettings, activeProfile)
+  } else if (validateApiProfile(activeProfile)) {
     showToast(`请先完善请求 API 配置：${validateApiProfile(activeProfile)}`, 'error')
     useStore.getState().setShowSettings(true)
     return
@@ -2325,7 +2338,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
           confirmText: '继续提交',
           tone: 'warning',
           action: () => {
-            void submitTask({ allowFullMask: true })
+            void submitTask({ ...options, allowFullMask: true })
           },
         })
         return
@@ -2374,7 +2387,8 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
     params: { ...singleTaskParams },
     apiProvider: activeProfile.provider,
     apiProfileId: activeProfile.id,
-    apiProfileName: activeProfile.name,
+    apiProfileName: choice ? '工作台账户' : activeProfile.name,
+    ...(choice ? {workbenchImage:true} : {}),
     apiMode: activeProfile.apiMode,
     apiModel: activeProfile.model,
     inputImageIds: orderedInputImages.map((i) => i.id),
@@ -2403,7 +2417,7 @@ export async function submitTask(options: { allowFullMask?: boolean; useCurrentA
 
   // 异步调用 API
   for (const createdTask of tasksToCreate) {
-    executeTask(createdTask.id)
+    executeTask(createdTask.id, choice && {accountId:choice.accountId, profile:activeProfile})
   }
 }
 
@@ -4276,7 +4290,7 @@ async function executeAgentRound(
   }
 }
 
-async function executeTask(taskId: string) {
+async function executeTask(taskId: string, choice?: {accountId:string; profile:ApiProfile}) {
   const { settings } = useStore.getState()
   const task = useStore.getState().tasks.find((t) => t.id === taskId)
   if (!task) return
@@ -4287,7 +4301,11 @@ async function executeTask(taskId: string) {
     await executeUpscaleTask(taskId)
     return
   }
-  const taskProfile = getTaskApiProfile(settings, task)
+  if (task.workbenchImage && !choice) {
+    failOpenAITaskIfStillRunning(taskId, '请核对本站记录后，在图库重新选择工作台账户。')
+    return
+  }
+  const taskProfile = choice?.profile ?? getTaskApiProfile(settings, task)
   if (!taskProfile && task.apiProfileId) {
     updateTaskInStore(taskId, {
       status: 'error',
@@ -4307,7 +4325,7 @@ async function executeTask(taskId: string) {
       activeProfile = { ...activeProfile, model: normalizedTaskModel }
     }
   }
-  const requestSettings = createSettingsForApiProfile(settings, activeProfile)
+  const requestSettings = createSettingsForApiProfile(choice ? { ...settings, profiles:[activeProfile] } : settings, activeProfile)
   const taskProvider = task.apiProvider ?? activeProfile.provider
   let falRequestInfo: { requestId: string; endpoint: string } | null = task.falRequestId && task.falEndpoint
         ? { requestId: task.falRequestId, endpoint: task.falEndpoint }
@@ -4320,6 +4338,8 @@ async function executeTask(taskId: string) {
     scheduleOpenAIWatchdog(taskId, activeProfile.timeout, activeProfile)
   }
 
+  const imageController = choice ? new AbortController() : undefined
+  if (imageController) imageRequests.set(taskId, imageController)
   try {
     // 获取输入图片 data URLs
     const inputDataUrls: string[] = []
@@ -4341,6 +4361,7 @@ async function executeTask(taskId: string) {
 
     const result = await callImageApi({
       settings: requestSettings,
+      ...(choice && imageController ? {nativeImage:{localId:taskId,accountId:choice.accountId,signal:imageController.signal}} : {}),
       sourceMode: task.sourceMode ?? 'gallery',
       prompt: replaceImageMentionsForApi(requestPrompt, inputDataUrls.length),
       params: isMidjourney ? getMidjourneyTaskParams(task) : task.params,
@@ -4553,6 +4574,7 @@ async function executeTask(taskId: string) {
       useStore.getState().setDetailTaskId(taskId)
     }
   } finally {
+    imageRequests.delete(taskId)
     midjourneyInFlight.delete(taskId)
     // 释放输入图片的内存缓存（已持久化到 IndexedDB，后续按需从 DB 加载）
     for (const imgId of task.inputImageIds) {
@@ -4698,6 +4720,10 @@ async function executeUpscaleTask(taskId: string) {
 
 /** 重试失败的任务：创建新任务并执行 */
 export async function retryTask(task: TaskRecord) {
+  if (task.workbenchImage) {
+    useStore.getState().showToast('请先核对本站记录，再复用提示词并重新选择工作台账户提交。', 'info')
+    return
+  }
   if (task.midjourney && ['submitting', 'unknown'].includes(task.midjourney.phase) && !task.midjourney.taskId) {
     useStore.getState().showToast('未取得任务编号，请先检查本站任务记录，避免重复提交。', 'error')
     return
@@ -4872,6 +4898,7 @@ export async function removeMultipleTasks(taskIds: string[]) {
   
   if (!taskIds.length) return
 
+  for (const id of taskIds) imageRequests.get(id)?.abort()
   const toDelete = new Set(taskIds)
   const deletedTasks = tasks.filter(t => toDelete.has(t.id))
   const remaining = await scrubAgentOutputPayloadsForDeletedTasks(deletedTasks, tasks.filter(t => !toDelete.has(t.id)))
@@ -4929,6 +4956,7 @@ export async function clearFailedTasks(taskIds?: string[]) {
 
 /** 删除单条任务 */
 export async function removeTask(task: TaskRecord) {
+  imageRequests.get(task.id)?.abort()
   const { tasks, setTasks, inputImages, galleryInputDraft, showToast } = useStore.getState()
 
   // 收集此任务关联的图片

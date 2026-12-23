@@ -190,6 +190,7 @@ export interface UpscaleTaskInfo {
 }
 
 export interface TaskRecord {
+  workbenchImage?: boolean
   id: string
   prompt: string
   params: TaskParams

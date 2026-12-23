@@ -1,3 +1,4 @@
+import { sendNativeImage } from './nativeImage'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { getBananaModelRoute, getBananaRequestModel, getGeminiPluginPrefix, isBananaT3ImagesModel, isGeminiNativeModel, isNanoBanana3Model, isVisionaryImagesModel, normalizeBananaModelId } from './bananaModels'
@@ -1111,7 +1112,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, cu
   const useApiProxy = shouldUseApiProxy(profile.apiProxy, proxyConfig)
   const apiProxyAvailable = isApiProxyAvailable(proxyConfig)
   const apiProxyLocked = isApiProxyLocked(proxyConfig)
-  const requestHeaders = createRequestHeaders(profile)
+  const requestHeaders = opts.nativeImage ? {} : createRequestHeaders(profile)
   const paths = createOpenAICompatiblePaths(customProvider)
   const streamEnabled = shouldEnableImagesStreaming(profile)
 
@@ -1178,6 +1179,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, cu
       if (maskBlob) {
         formData.append('mask', maskBlob, 'mask.png')
       }
+      if (opts.nativeImage) return await sendNativeImage(opts.nativeImage, formData, opts.onPartialImage)
 
       if (import.meta.env.DEV) {
         console.debug('[image request]', {
@@ -1258,6 +1260,7 @@ async function callImagesApiSingle(opts: CallApiOptions, profile: ApiProfile, cu
         body.stream = true
         body.partial_images = getStreamPartialImages(profile)
       }
+      if (opts.nativeImage) return await sendNativeImage(opts.nativeImage, body, opts.onPartialImage)
 
       if (import.meta.env.DEV) {
         console.debug('[image request]', {
