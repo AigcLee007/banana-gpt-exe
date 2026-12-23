@@ -157,7 +157,15 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await button('预览目录').click()
         await expect(files.locator('li')).toHaveCount(5)
         await expect(button('只看变化')).toHaveCount(0)
-        renameSync(directory, directory + '-old')
+        // Windows can briefly hold the fixture after enumeration. A persistent
+        // lock must still fail the test, and other errors must surface immediately.
+        await expect.poll(() => {
+          try { renameSync(directory, directory + '-old'); return true }
+          catch (error) {
+            if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+            return false
+          }
+        }, { timeout: 2000 }).toBe(true)
         mkdirSync(directory)
         await button('刷新预览').click()
         await expect(files).toHaveCount(0)
@@ -210,12 +218,15 @@ test('project tasks, drafts and interrupted replies stay with the original login
           await api.saveWorkspace(reopened.session, reopened.data!)
           await api.saveReply(reopened.session, task.id, { count: current.turns.length, offset: 0, delta: '🌱', status: 'running', error: '' })
           await api.saveDraft(reopened.session, task.id, '下一条')
-          await api.saveReply(reopened.session, task.id, { count: current.turns.length, offset: 2, delta: '春茶', status: 'done', error: '' })
+          const checkpoint = await api.openWorkspace()
+          const partial = checkpoint.data!.tasks.find(t => t.id === task.id)!.turns.at(-1)!
+          await api.saveReply(checkpoint.session, task.id, { count: current.turns.length, offset: 2, delta: '春茶', status: 'done', error: '' })
           const saved = (await api.openWorkspace()).data!.tasks.find(t => t.id === task.id)!
           return { fullMs: full.sort((a,b) => a-b)[5], draftMs: draft.sort((a,b) => a-b)[5],
-            length: saved.turns.at(-2)!.answer.length, reply: saved.turns.at(-1), benchmarkDraft, value: saved.draft }
+            length: saved.turns.at(-2)!.answer.length, reply: saved.turns.at(-1), partial, benchmarkDraft, value: saved.draft }
         })
-        expect(metrics).toMatchObject({ length: 1048576, benchmarkDraft: '草稿10', value: '下一条', reply: { answer: '🌱春茶', status: 'done' } })
+        expect(metrics).toMatchObject({ length: 1048576, benchmarkDraft: '草稿10', value: '下一条',
+          partial: { answer: '🌱', status: 'running' }, reply: { answer: '🌱春茶', status: 'done' } })
         console.log('1 MiB workspace median round trip', metrics.fullMs, metrics.draftMs)
       }
     } finally { await app.close() }
