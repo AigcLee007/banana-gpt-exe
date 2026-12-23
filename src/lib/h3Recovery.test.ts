@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { downloadVideoContent, pollVideoTask } from './videoApi'
+import { downloadVideoContent, pollVideoTask, submitVideoTask } from './videoApi'
 import type { VideoTaskRecord } from './videoTypes'
 import { desktopApiFetch } from './desktopApiFetch'
 
@@ -65,3 +65,28 @@ it('preserves third-party H3 requests', async () => {
   expect(resumeH3).not.toHaveBeenCalled()
   expect(vi.mocked(desktopApiFetch).mock.calls[0][0]).toBe('https://other.invalid/v1/videos/remote')
 })
+
+it.each(['lost', 'invalid', 'gateway', 'unsafe-id', 'timeout'])(
+  'treats %s after H3 dispatch as unconfirmed without retrying',
+  async (kind) => {
+    vi.stubGlobal('window', { workbench: {}, location: { protocol: 'app:' } })
+    const submit = {
+      ...task,
+      model: 'MiniMax-H3',
+      mode: 't2v',
+      prompt: 'test',
+      params: { duration: 6, resolution: '720p', aspectRatio: '16:9', n: 1, audio: false },
+      inputs: { refAudioIds: [], refImageIds: [], refVideoIds: [] },
+    } as VideoTaskRecord
+    if (kind === 'lost') vi.mocked(desktopApiFetch).mockRejectedValueOnce(Error('private'))
+    else
+      vi.mocked(desktopApiFetch).mockResolvedValueOnce(
+        Response.json(
+          { id: kind === 'unsafe-id' ? '../bad' : undefined },
+          { status: kind === 'gateway' ? 502 : kind === 'timeout' ? 408 : 200 },
+        ),
+      )
+    await expect(submitVideoTask(submit)).rejects.toThrow('H3_RESULT_UNKNOWN')
+    expect(desktopApiFetch).toHaveBeenCalledOnce()
+  },
+)

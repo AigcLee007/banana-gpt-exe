@@ -134,15 +134,25 @@ export async function submitVideoTask(
   signal?.throwIfAborted()
   const { url, init } = await adapter.buildSubmit({ task, profile, signal })
   signal?.throwIfAborted()
-  const response = await desktopApiFetch(url, { ...init, ...(signal ? { signal } : {}) }, profile.baseUrl)
+  const nativeH3 = typeof window !== 'undefined' && window.workbench && !window.__AAP__?.baseUrl &&
+    task.adapter === 'h3' && profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
+  // Once dispatched, a lost response is not proof that a billable job failed.
+  let rejected = false
+  try {
+    const response = await desktopApiFetch(url, { ...init, ...(signal ? { signal } : {}) }, profile.baseUrl)
+    if (!response.ok) {
+      rejected = response.status >= 400 && response.status < 500 && response.status !== 408
+      const text = await response.text()
+      throw new Error(formatVideoApiError(response.status, adapter.redactServiceErrors ? '' : text, '提交', task.model))
+    }
 
-  if (!response.ok) {
-    const text = await response.text()
-    throw new Error(formatVideoApiError(response.status, adapter.redactServiceErrors ? '' : text, '提交', task.model))
+    const { taskId, status } = adapter.parseSubmit(await response.json())
+    if (nativeH3 && !/^[A-Za-z0-9_-]{1,256}$/.test(taskId)) throw Error('BAD_VIDEO')
+    return { remoteTaskId: taskId, status: status || 'queued', recoverable: true }
+  } catch (error) {
+    if (nativeH3 && !rejected && !signal?.aborted) throw Error('H3_RESULT_UNKNOWN')
+    throw error
   }
-
-  const { taskId, status } = adapter.parseSubmit(await response.json())
-  return { remoteTaskId: taskId, status: status || 'queued', recoverable: true }
 }
 
 function desktopH3(task: VideoTaskRecord, remoteId: string) {
