@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import authorization from '../../electron/workbench/authorization.cjs'
+import sandbox from '../../electron/workbench/sandbox.cjs'
 
 const windows = process.platform === 'win32' && process.arch === 'x64'
 test('AppContainer read review and cancellation', { skip: !windows }, async t => {
@@ -71,7 +72,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
     }
   }
   const revokeAfter = ['delivered-run', 'delivered-account', 'delivered-project', 'delivered-window']
-  for (const scenario of [...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
+  const denyBefore = ['expired', 'elapsed', 'lease-closed', 'run-stopped', 'job-lost', 'network-unknown', 'expired-in-inspect']
+  for (const scenario of [...denyBefore, 'expired-in-review', ...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
     'ancestor', 'junction', 'missing', 'private', 'singleFile', 'early', 'repeat', 'gone', 'busy', 'retarget']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
@@ -89,12 +91,35 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       let stopped = 'stopped'
       const consume = ['accepted', 'private', 'singleFile', 'repeat'].includes(scenario)
       const permitted = consume || revokeAfter.includes(scenario)
-      // Synthetic lease and project. Only a locked match can preserve the original review version.
+      // Offline capabilities only. Never derive network isolation from a loopback timeout.
+      const scope = { runId: 'run', projectId: 'project', accountId: 'account' }
+      const capabilities = { restrictedToken: true, jobObject: true, filesystemBoundary: true, networkDenied: true }
+      let wall = 1000
+      let ticks = 0
+      let expireInInspect = false
+      const lease = sandbox.createSandbox({
+        now: () => wall, monotonic: () => ticks,
+        probe: binding => ({ ...binding, ...capabilities, expiresAt: 3000 }),
+      }).acquire(scope)
+      assert.ok(lease)
       const auth = authorization.createAuthorization({
         runId: 'run', runSignal: run.signal, accountSignal: account.signal,
         projectSignal: project.signal, contents,
-        project: { projectId: 'project', inspect: () => version, revoke: () => { version = null } },
-        sandboxLease: { authorize: (_, tool) => tool === 'read', close: () => { if (!host.stdin.writableEnded) host.stdin.end('stop\n') } },
+        project: {
+          projectId: scope.projectId,
+          inspect: () => {
+            if (expireInInspect) ticks = 2000
+            return version
+          },
+          revoke: () => { version = null },
+        },
+        sandboxLease: {
+          authorize: lease.authorize,
+          close() {
+            lease.close()
+            if (!host.stdin.writableEnded) host.stdin.end('stop\n')
+          },
+        },
         getState: () => ({ projectId: 'project', accountId: 'account', modelId: 'offline', mode: 'code', permission: 'ask',
           gates: { workspace: true, account: true, model: true, system: true, budget: true, sandbox: true } }),
       })
@@ -142,8 +167,22 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           if (!['locked', 'account', 'project', 'window'].includes(scenario)) {
             const decision = scenario === 'rejected' ? 'reject' : 'accept'
             const target = scenario === 'retarget' ? { ...call, path: 'sub/neighbor.txt' } : call
-            const accepted = auth.resolve({ ...reply, decision }, target)
+            if (scenario === 'expired-in-review') wall = 3000
+            const take = auth.prepareRead({ ...reply, decision }, target)
+            assert.equal(typeof take === 'function', permitted || denyBefore.includes(scenario))
+            if (scenario === 'expired') wall = 3000
+            if (scenario === 'elapsed') ticks = 2000
+            if (scenario === 'lease-closed') lease.close()
+            if (scenario === 'run-stopped') run.abort()
+            if (scenario === 'job-lost') capabilities.jobObject = false
+            if (scenario === 'network-unknown') capabilities.networkDenied = false
+            if (scenario === 'expired-in-inspect') expireInInspect = true
+            const accepted = take?.() ?? false
             assert.equal(accepted, permitted)
+            if (denyBefore.includes(scenario) || scenario === 'expired-in-review') {
+              assert.equal(host.stdin.writableEnded, true)
+              assert.equal(lease.authorize(scope, 'read'), false)
+            }
             if (accepted) {
               host.stdin.write('read\n')
               assert.equal((await lines.next()).value, 'delivered')
@@ -159,6 +198,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
                 stopped = 'stopped-invalid'
               }
             }
+            if (take) assert.equal(take(), false)
             // Even a later matching snapshot cannot revive a consumed approval.
             version = 'initial'
             assert.equal(auth.resolve(reply, call), false)
