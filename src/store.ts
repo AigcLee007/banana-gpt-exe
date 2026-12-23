@@ -581,10 +581,18 @@ function stripPersistedAgentConversations(value: unknown): unknown {
   })
 }
 
+function dismissedProfileIds(value: unknown, settings: AppSettings): string[] {
+  if (!Array.isArray(value)) return []
+  const ids = new Set(settings.profiles.map(profile => profile.id))
+  // Older entries contained the endpoint and credential separated by a newline.
+  return value.filter((id): id is string => typeof id === 'string' && !/[\r\n]/.test(id) && ids.has(id))
+}
+
 export function migratePersistedState(persistedState: unknown): unknown {
   if (!isRecord(persistedState)) return persistedState
   return {
     ...persistedState,
+    dismissedCodexCliPrompts: dismissedProfileIds(persistedState.dismissedCodexCliPrompts, normalizeSettings(persistedState.settings)),
     agentConversations: stripPersistedAgentConversations(persistedState.agentConversations),
   }
 }
@@ -634,7 +642,7 @@ export function getPersistedState(state: AppState) {
           inputImages: galleryInputDraft?.inputImages.map((img) => ({ id: img.id, dataUrl: '' })) ?? [],
         }
       : {}),
-    dismissedCodexCliPrompts: state.dismissedCodexCliPrompts,
+    dismissedCodexCliPrompts: dismissedProfileIds(state.dismissedCodexCliPrompts, settings),
     appMode: state.appMode,
     galleryInputDraft: settings.persistInputOnRestart && galleryInputDraft
       ? { ...galleryInputDraft, inputImages: galleryInputDraft.inputImages.map((img) => ({ id: img.id, dataUrl: '' })) }
@@ -709,6 +717,7 @@ function mergePersistedState(persistedState: unknown, currentState: AppState): A
     ...currentState,
     ...persisted,
     settings,
+    dismissedCodexCliPrompts: dismissedProfileIds(persisted.dismissedCodexCliPrompts, settings),
     appMode,
     galleryInputDraft: galleryInputDraft && !isEmptyAgentInputDraft(galleryInputDraft) ? galleryInputDraft : null,
     agentConversations,
@@ -1535,7 +1544,7 @@ export const useStore = create<AppState>()(
     }),
     {
       name: 'gpt-image-playground',
-      version: 2,
+      version: 3,
       migrate: (persistedState) => migratePersistedState(persistedState),
       partialize: getPersistedState,
       merge: mergePersistedState,
@@ -1606,8 +1615,7 @@ function putTask(task: TaskRecord): Promise<IDBValidKey> {
 }
 
 export function getCodexCliPromptKey(settings: AppSettings): string {
-  const profile = getActiveApiProfile(settings)
-  return `${profile.baseUrl}\n${profile.apiKey}`
+  return getActiveApiProfile(settings).id
 }
 
 function isOpenAITask(task: TaskRecord) {
