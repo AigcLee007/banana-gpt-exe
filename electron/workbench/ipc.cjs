@@ -81,6 +81,14 @@ function registerConnection(ipc, getMain, getConnection) {
     ipc.handle('workbench:' + channel, async (event, ...args) => {
       if (!trusted(event, getMain()) || !validate(args)) throw Error('WORKBENCH_DENIED')
       try {
+        if (method === 'submitAgentText') {
+          const frame = event.senderFrame
+          const [job] = args
+          return await getConnection().submitAgentText(job, text => {
+            if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
+            frame.send('workbench:agentDelta', job.localId, text)
+          })
+        }
         return await getConnection()[method](...args)
       } catch (error) {
         throw Error(publicErrors.has(error?.message) ? error.message : 'CONNECTION_FAILED')

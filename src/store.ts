@@ -3488,7 +3488,7 @@ async function executeAgentRound(
       ? conversation.messages.find((message) => message.id === round.assistantMessageId) ?? null
       : conversation.messages.find((message) => message.roundId === roundId && message.role === 'assistant') ?? null
     const assistantMessageId = existingAssistantMessage?.id ?? genId()
-    const shouldStreamAssistantMessage = !agentAccountId && activeProfile.streamImages === true
+    const shouldStreamAssistantMessage = Boolean(agentAccountId) || activeProfile.streamImages === true
     const imageRequestSettings = createAgentImageSettings(requestSettings)
     const imageProfile = getActiveApiProfile(imageRequestSettings)
     let visionaryTimeoutError: Seedream55VisionaryTimeoutError | null = null
@@ -3876,7 +3876,10 @@ async function executeAgentRound(
       let currentResponseOutputItems: ResponsesOutputItem[] = []
       const result = agentAccountId
         ? await sendAgentText(agentAccountId, requestSettings.agentTextModel, conversation,
-          getAgentRoundPath(conversation, roundId), controller.signal)
+          getAgentRoundPath(conversation, roundId), controller.signal, delta => {
+            if (agentRoundControllers.get(controllerKey) === controller && !controller.signal.aborted)
+              appendAgentAssistantMessageContent(conversationId, assistantMessageId, delta)
+          })
         : await callAgentResponsesApi({
         settings: requestSettings,
         profile: activeProfile,
@@ -3947,7 +3950,8 @@ async function executeAgentRound(
       if (responseText && accumulatedText === textBeforeResponse) {
         const textToAppend = accumulatedText ? `\n\n${responseText}` : responseText
         accumulatedText += textToAppend
-        if (shouldStreamAssistantMessage) appendAgentAssistantMessageContent(conversationId, assistantMessageId, textToAppend)
+        // Native previews are transient. The completed response replaces them below.
+        if (!agentAccountId && shouldStreamAssistantMessage) appendAgentAssistantMessageContent(conversationId, assistantMessageId, textToAppend)
       }
       const newTextInThisResponse = accumulatedText.slice(textBeforeResponse.length).trim()
       if (newTextInThisResponse) textSegments.push(newTextInThisResponse)

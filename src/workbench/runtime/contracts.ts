@@ -49,7 +49,7 @@ export interface WorkbenchBridge {
     accountId: string
     model: string
     input: { role: 'user' | 'assistant'; content: string }[]
-  }): Promise<{ text: string }>
+  }, onDelta?: (text: string) => void): Promise<{ text: string }>
   cancelAgentText(id: string): Promise<void>
   submitImage(job: ImagePost): Promise<ImageFrame | {rejected:number} |
     {partial:false; images:{mime:'image/png'|'image/jpeg'|'image/webp'; b64:string}[]}>

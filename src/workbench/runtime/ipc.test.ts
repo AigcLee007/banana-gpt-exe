@@ -134,7 +134,7 @@ it('only permits bounded diagnostic requests, rejects unknown fields and argumen
   call('replay', request.runId, 0)
   expect(runtime.replay).toHaveBeenCalledWith(request.runId, 0)
 })
-it('exposes no general IPC or raw Electron event and unsubscribes precisely', () => {
+it('exposes no general IPC or raw Electron event and unsubscribes precisely', async () => {
   const code = readFileSync(new URL('../../../electron/preload.cjs', import.meta.url), 'utf8')
   const ipcRenderer = Object.assign(new EventEmitter(), { invoke: vi.fn() })
   const globals = new Map<string, WorkbenchBridge>()
@@ -185,6 +185,32 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
   expect(second).toHaveBeenCalledWith({ seq: 1 })
   api.stop(request.runId)
   expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:stop', request.runId)
+  const delta = vi.fn()
+  const job = { localId: 'turn', accountId: 'account', model: 'gpt-6-astra', input: [] }
+  const pending = api.submitAgentText(job, delta)
+  ipcRenderer.emit('workbench:agentDelta', { private: true }, 'other', 'foreign')
+  ipcRenderer.emit('workbench:agentDelta', { private: true }, 'turn', 'part')
+  await pending
+  ipcRenderer.emit('workbench:agentDelta', {}, 'turn', 'late')
+  expect(delta.mock.calls).toEqual([['part']])
+  ipcRenderer.invoke.mockRejectedValueOnce(Error('failed'))
+  await expect(api.submitAgentText(job, delta)).rejects.toThrow('failed')
+  expect(ipcRenderer.listenerCount('workbench:agentDelta')).toBe(0)
+})
+it('routes text only to the requesting frame while it remains trusted', async () => {
+  const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')
+  const { event, main, frame } = setup()
+  const send = vi.fn()
+  Object.assign(frame, { send })
+  const handlers = new Map()
+  const submitAgentText = (_job: unknown, emit: (text: string) => void) => {
+    emit('first')
+    main.mainFrame = { url: frame.url }
+    emit('late')
+  }
+  registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => ({ submitAgentText }))
+  await expect(handlers.get('workbench:submitAgentText')(event, { localId: 'turn' })).rejects.toThrow()
+  expect(send.mock.calls).toEqual([['workbench:agentDelta', 'turn', 'first']])
 })
 it('cancels once, ignores late timers and keeps a newer run independent', () => {
   vi.useFakeTimers()

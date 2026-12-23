@@ -9,7 +9,17 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       cancelH3: id => ipcRenderer.invoke('workbench:cancelH3', id),
       imageAccount: () => ipcRenderer.invoke('workbench:imageAccount'),
       agentAccount: () => ipcRenderer.invoke('workbench:agentAccount'),
-      submitAgentText: job => ipcRenderer.invoke('workbench:submitAgentText', job),
+      submitAgentText: async (job, onDelta) => {
+        const handler = (_event, id, text) => {
+          if (id === job.localId && typeof text === 'string') onDelta(text)
+        }
+        if (typeof onDelta === 'function') ipcRenderer.on('workbench:agentDelta', handler)
+        try {
+          return await ipcRenderer.invoke('workbench:submitAgentText', job)
+        } finally {
+          ipcRenderer.removeListener('workbench:agentDelta', handler)
+        }
+      },
       cancelAgentText: id => ipcRenderer.invoke('workbench:cancelAgentText', id),
       submitImage: job => ipcRenderer.invoke('workbench:submitImage', job),
       nextImage: id => ipcRenderer.invoke('workbench:nextImage', id),

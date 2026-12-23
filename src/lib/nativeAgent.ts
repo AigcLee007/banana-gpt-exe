@@ -8,7 +8,7 @@ export function canUseAgentAccount(profile: ApiProfile) {
 }
 
 export async function sendAgentText(accountId: string, model: string, conversation: AgentConversation,
-  path: AgentRound[], signal: AbortSignal): Promise<AgentApiResult> {
+  path: AgentRound[], signal: AbortSignal, onDelta: (text: string) => void): Promise<AgentApiResult> {
   const bridge = window.workbench
   if (!bridge || signal.aborted) throw Error('工作台连接不可用，未提交。')
   const input: { role: 'user' | 'assistant'; content: string }[] = []
@@ -23,10 +23,22 @@ export async function sendAgentText(accountId: string, model: string, conversati
     }
   }
   const localId = crypto.randomUUID()
+  let active = true
+  let buffer = ''
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function flush() {
+    timer = undefined
+    if (active && !signal.aborted && buffer) onDelta(buffer)
+    buffer = ''
+  }
   const stop = () => { void bridge.cancelAgentText(localId).catch(() => {}) }
   signal.addEventListener('abort', stop, { once: true })
   try {
-    const { text } = await bridge.submitAgentText({ localId, accountId, model, input })
+    const { text } = await bridge.submitAgentText({ localId, accountId, model, input }, delta => {
+      if (!active || signal.aborted) return
+      buffer += delta
+      if (timer === undefined) timer = setTimeout(flush, 40)
+    })
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
@@ -38,6 +50,8 @@ export async function sendAgentText(accountId: string, model: string, conversati
     if (code === 'RATE_LIMITED') throw Error('请求过于频繁，请稍后重试。')
     throw Error('未能确认文本请求结果，请先核对本站记录，避免重复扣费。')
   } finally {
+    active = false
+    clearTimeout(timer)
     signal.removeEventListener('abort', stop)
   }
 }

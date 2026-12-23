@@ -2532,7 +2532,7 @@ export default function InputBar() {
           {textOnly ? (
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="text-xs text-gray-500 dark:text-gray-400">
-                {inputImages.length || maskDraft ? '请移除图片和遮罩后发送' : '只发送文字，回复完成后显示'}
+                {inputImages.length || maskDraft ? '请移除图片和遮罩后发送' : '只发送文字，支持流式回复'}
               </span>
               <button type="button" disabled={!activeAgentIsRunning && (!canSubmit || !!inputImages.length || !!maskDraft)}
                 onClick={activeAgentIsRunning ? stopActiveAgentResponse : submitCurrentMode}
