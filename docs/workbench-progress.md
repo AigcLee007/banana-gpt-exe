@@ -8,9 +8,12 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第三十批 R1，`54ddbf0` 主进程绑定工作台账户、校验模型权限并支持中止经典 Agent 文本请求，`c59ef88` 新增显式选择、分支多轮纯文本、停止和编辑重发入口 |
-| 本批验证 | Agent 主进程、连接和 IPC 41 项通过。`npm test` 139 文件、2,202 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron 模拟网关 3 项通过（经典 Agent、余额、图库 GPT-Image-2），已复核输入区截图。未跑完整界面套件、未打包、未调用真实网关、未测 Mac。下载站仍为 `0.4.6-banana.28` |
-| 联测边界 | 仅非托管原生桌面本站配置和持久化工作台密钥。复用经典 Agent 两个文本模型，非流式返回，仅传当前分支成功轮次和本次文字。本地标题，无图片、联网和工具。切换密钥模式需新对话，切换工作台账户后需重新选择，再发送会带当前分支文字。停止仅确认客户端取消，不能证明上游未扣费。未开放工作台原生模型目录或本机工具 |
+| 已完成 | S0 第三十一批 R1，`f37d1cd` 主进程解析经典 Agent 工作台纯文本流，`9860294` 按请求向原窗口逐段显示正文，处理停止与切换账户 |
+| 本批验证 | Agent、连接和 IPC 52 项通过。`npm test` 139 文件、2,213 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron 模拟网关 3 项通过（经典 Agent、余额、图库 GPT-Image-2），已复核生成中截图。未跑完整界面套件、未打包、未调用真实网关、未测 Mac。下载站仍为 `0.4.6-banana.28` |
+| 联测边界 | 第一轮分段显示，第二轮兼容 JSON，第三轮停止后保留已显示正文并从后续请求排除，第四轮换号清除未完成正文。停止和换号后的迟到文字均未追加。SSE 需完整完成事件，缺失或正文不一致则报错，不自动重提。仅验证模拟网关，无法据此确认上游停止或计费。仍限纯文本，未开放本机工具 |
+| 第三十批完成 | S0 第三十批 R1，`54ddbf0` 主进程绑定工作台账户、校验模型权限并支持中止经典 Agent 文本请求，`c59ef88` 新增显式选择、分支多轮纯文本、停止和编辑重发入口 |
+| 第三十批验证 | Agent 主进程、连接和 IPC 41 项通过。`npm test` 139 文件、2,202 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron 模拟网关 3 项通过（经典 Agent、余额、图库 GPT-Image-2），已复核输入区截图。未跑完整界面套件、未打包、未调用真实网关、未测 Mac。下载站仍为 `0.4.6-banana.28` |
+| 第三十批联测边界 | 仅非托管原生桌面本站配置和持久化工作台密钥。复用经典 Agent 两个文本模型，非流式返回，仅传当前分支成功轮次和本次文字。本地标题，无图片、联网和工具。切换密钥模式需新对话，切换工作台账户后需重新选择，再发送会带当前分支文字。停止仅确认客户端取消，不能证明上游未扣费。未开放工作台原生模型目录或本机工具 |
 | 第二十九批完成 | S0 第二十九批 R1，`5c3df14` 主进程使用工作台已保存凭据查询账单，`abc07eb` 桌面「工作台连接」新增查询和刷新余额入口，展示剩余、总计和已用积分 |
 | 第二十九批验证 | 工作台连接和经典 API 相关 190 项通过。`npm test` 138 文件、2,195 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron `connection.spec.ts`、`legacy.spec.ts` 2 项通过，已检查模拟积分截图。未跑完整界面套件、未打包、未调用真实账单、未测 Mac。下载站清单仍为 `0.4.6-banana.28` |
 | 第二十九批联测边界 | 桌面工作台主动查询，固定本站接口，模拟美元、美分、错误账单、迟到响应、同尾号密钥切换、移除和未保存输入。经典设置页保留原有查询。尚未核实真实账单权限和额度，生产本机工具仍关闭 |
@@ -65,7 +68,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步为经典 Agent 工作台纯文本模式补流式回复与中断处理，验证增量显示、半途切换账户和停止后迟到片段。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步验证经典 Agent 工作台文本流在页面重载和客户端重启后的历史恢复、中断标记、重新选择账户与禁止自动重提。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
