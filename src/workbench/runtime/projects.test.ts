@@ -1,9 +1,11 @@
 import { createRequire } from 'node:module'
+import { EventEmitter } from 'node:events'
 import { linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const { chooseProject } = createRequire(import.meta.url)('../../../electron/workbench/projects.cjs')
+const load = createRequire(import.meta.url)
+const { chooseProject, createProjectSelection } = load('../../../electron/workbench/projects.cjs')
 let base: string, root: string, sibling: string, userData: string
 beforeEach(() => {
   base = realpathSync.native(mkdtempSync(join(process.cwd(), 'scope-test-')))
@@ -14,6 +16,71 @@ beforeEach(() => {
   for (const dir of [root, sibling]) writeFileSync(join(dir, 'a.txt'), 'test')
 })
 afterEach(() => rmSync(base, { recursive: true, force: true }))
+
+it.each(['switch', 'stop', 'logout'])('invalidates a pending approval on %s with real project metadata', async reason => {
+  const { createRuntime } = load('../../../electron/workbench/runtime.cjs')
+  const { createConnection } = load('../../../electron/workbench/connection.cjs')
+  const { createAuthorization } = load('../../../electron/workbench/authorization.cjs')
+  const connection = createConnection({
+    vault: { latest: () => ({ credentialRef: 'acct' }), forget: vi.fn() },
+    revoke: vi.fn(),
+  })
+  const runtime = createRuntime({ start: vi.fn(), append: vi.fn() }, vi.fn(), connection.principal)
+  runtime.start({ runId: 'run' })
+  const lifetime = { runSignal: runtime.runSignal('run'), accountSignal: connection.accountSignal() }
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: [root] })) }
+  try {
+    const selection = createProjectSelection({ dialog, userData, ...lifetime })
+    const chosen = await selection.choose()
+    const contents = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false })
+    const auth = createAuthorization({
+      ...lifetime, ...chosen, contents, runId: 'run',
+      getState: () => ({
+        projectId: chosen.project.projectId, accountId: connection.principal(),
+        mode: 'code', permission: 'default', modelId: 'mock',
+        gates: { workspace: true, account: true, model: true, system: true, budget: true, sandbox: true },
+      }),
+    })
+    const call = { toolCallId: 'id', tool: 'patch', patch: 'edit', path: 'a.txt' }
+    const { approvalId } = auth.check(call)
+    expect(approvalId).toBeTruthy()
+    if (reason === 'stop') runtime.cancelActive()
+    if (reason === 'logout') connection.disconnect()
+    if (reason === 'switch') {
+      dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+      expect(await selection.choose()).toBeNull()
+      expect(chosen.projectSignal.aborted).toBe(false)
+      dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [sibling] })
+      const replacement = await selection.choose()
+      expect(replacement.project.projectId).not.toBe(chosen.project.projectId)
+      expect(replacement.project.inspect('a.txt')).toBeTruthy()
+    }
+    expect(chosen.projectSignal.aborted).toBe(true)
+    expect(chosen.project.inspect('a.txt')).toBeNull()
+    expect(auth.resolve({ approvalId, runId: 'run', decision: 'accept' }, call)).toBe(false)
+    expect(contents.eventNames()).toEqual([])
+  } finally {
+    runtime.cancelActive()
+  }
+})
+
+it('discards out-of-order and post-cancellation dialog results', async () => {
+  const run = new AbortController()
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: [root] })) }
+  const selection = createProjectSelection({
+    dialog, userData, runSignal: run.signal, accountSignal: new AbortController().signal,
+  })
+  const older = selection.choose()
+  const newer = selection.choose()
+  expect(await older).toBeNull()
+  const chosen = await newer
+  expect(chosen.project.inspect('a.txt')).toBeTruthy()
+  const last = selection.choose()
+  run.abort()
+  expect(await last).toBeNull()
+  expect(await selection.choose()).toBeNull()
+  expect(dialog.showOpenDialog).toHaveBeenCalledTimes(3)
+})
 
 function select(path = root, canceled = false) {
   const dialog = { showOpenDialog: vi.fn(async () => ({ canceled, filePaths: [path] })) }

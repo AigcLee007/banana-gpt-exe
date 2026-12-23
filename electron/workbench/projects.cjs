@@ -49,10 +49,10 @@ function directoryChain(root) {
   return ids.join('/')
 }
 
-async function chooseProject(dialog, userData) {
+async function chooseProject(dialog, userData, isCurrent = () => true) {
   if (!userData || !path.isAbsolute(userData)) return null
   const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] })
-  if (canceled !== false || !Array.isArray(filePaths) || filePaths.length !== 1) return null
+  if (!isCurrent() || canceled !== false || !Array.isArray(filePaths) || filePaths.length !== 1) return null
   const root = filePaths[0]
   try {
     if (protectedRoot(root, fs.realpathSync.native(userData))) return null
@@ -99,4 +99,46 @@ async function chooseProject(dialog, userData) {
   }
 }
 
-module.exports = { chooseProject }
+// One selector per run and account. A dismissed dialog keeps the current grant.
+function createProjectSelection({ dialog, userData, runSignal, accountSignal }) {
+  const signals = [runSignal, accountSignal]
+  if (signals.some(signal => !signal || signal.aborted)) throw new Error('WORKBENCH_DENIED')
+  let active = null
+  let generation = 0
+  let closed = false
+
+  function clear() {
+    const previous = active
+    active = null
+    previous?.project.revoke()
+    previous?.controller.abort()
+  }
+
+  function close() {
+    closed = true
+    for (const signal of signals) signal.removeEventListener('abort', close)
+    clear()
+  }
+
+  for (const signal of signals) signal.addEventListener('abort', close)
+
+  async function choose() {
+    if (closed) return null
+    const ticket = ++generation
+    const isCurrent = () => !closed && ticket === generation
+    const project = await chooseProject(dialog, userData, isCurrent)
+    if (!project) return null
+    if (isCurrent()) clear()
+    // Revoking the previous scope can synchronously stop the run.
+    if (!isCurrent()) {
+      project.revoke()
+      return null
+    }
+    active = { project, controller: new AbortController() }
+    return { project, projectSignal: active.controller.signal }
+  }
+
+  return { choose, close }
+}
+
+module.exports = { chooseProject, createProjectSelection }
