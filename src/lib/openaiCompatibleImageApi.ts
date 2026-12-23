@@ -1,4 +1,4 @@
-import { isWorkbenchGemini, sendNativeImage } from './nativeImage'
+import { isWorkbenchBananaImages, isWorkbenchGemini, sendNativeImage } from './nativeImage'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { getBananaModelRoute, getBananaRequestModel, getGeminiPluginPrefix, isBananaT3ImagesModel, isGeminiNativeModel, isNanoBanana3Model, isVisionaryImagesModel, normalizeBananaModelId } from './bananaModels'
@@ -982,17 +982,29 @@ export async function callOpenAICompatibleImageApi(opts: CallApiOptions, profile
   const resolvedModel = customProvider ? profile.model : normalizeBananaModelId(profile.model)
   const resolvedProfile = { ...profile, model: resolvedModel, ...(isVectorOrAnimatedFormat(opts.params.output_format) ? { streamImages: false } : {}) }
 
-  if (opts.nativeImage && isWorkbenchGemini(profile.model)) {
-    if (opts.maskDataUrl) throw Error('工作台 Gemini 生图不支持遮罩编辑，请改用参考图。')
-    if (customProvider || !isGeminiNativeModel(profile.model) || profile.model !== resolvedModel) {
-      throw Error('工作台 Gemini 线路已变更，未提交。')
+  if (opts.nativeImage && (isWorkbenchGemini(profile.model) || isWorkbenchBananaImages(profile.model))) {
+    if (opts.maskDataUrl) throw Error('工作台 Nano Banana 生图不支持遮罩编辑，请改用参考图。')
+    const banana = isWorkbenchBananaImages(profile.model)
+    const stable = isVisionaryImagesModel(profile.model)
+    const matches = banana ? stable || isBananaT3ImagesModel(profile.model) : isGeminiNativeModel(profile.model)
+    if (customProvider || !matches || profile.model !== resolvedModel) {
+      throw Error('工作台生图线路已变更，未提交。')
     }
-    assertImageInputPayloadSize(opts.inputImageDataUrls.reduce((sum, url) => sum + getDataUrlEncodedByteSize(url), 0))
+    const limit = getImageReferenceLimit(profile.model)
+    if (opts.inputImageDataUrls.length > limit) throw Error(`最多支持 ${limit} 张参考图`)
+    const bytes = opts.inputImageDataUrls.reduce((sum, url) => sum + getDataUrlEncodedByteSize(url), 0)
+    if (bytes > 128 * 1024 * 1024) throw Error('工作台参考图编码后总计不能超过 128 MiB')
+    if (stable && opts.inputImageDataUrls.some(url => getDataUrlDecodedByteSize(url) > 20 * 1024 * 1024)) {
+      throw Error('稳定线路的单张参考图不能超过 20 MiB')
+    }
     if (opts.inputImageDataUrls.some(url => !/^data:image\/(png|jpeg|webp);base64,/i.test(url))) {
       throw Error('请使用 PNG、JPEG 或 WebP 参考图。')
     }
     const spec = resolveGeminiRequestSpec(opts.params)
-    const result = await sendNativeImage(opts.nativeImage, {
+    const result = await sendNativeImage(opts.nativeImage, banana ? {
+      model: profile.model, prompt: opts.prompt, tier: spec.imageSize,
+      ratio: spec.aspectRatio, images: opts.inputImageDataUrls,
+    } : {
       model: profile.model,
       payload: buildGeminiGenerateContentPayload(opts, profile),
     })

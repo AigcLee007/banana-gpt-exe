@@ -9,10 +9,15 @@ export function isWorkbenchGemini(model:string) {
   return ['gemini-3-pro-image-preview','nano-banana-2.1-L','gemini-nano-banana-3-offical','gemini-nano-banana-3'].includes(model)
 }
 
+export function isWorkbenchBananaImages(model:string) {
+  return ['nano-banana-pro-official-t3','nano-banana-pro-better','nano-banana-2.1-T3',
+    'nano-banana-2.1-better','nano-banana-pro','nano-banana-2.1-V'].includes(model)
+}
+
 export function canUseImageAccount(profile: ApiProfile) {
   return typeof window !== 'undefined' && !!window.workbench && !window.__AAP__?.baseUrl &&
     profile.id !== 'portal-managed' && profile.provider === 'openai' && profile.apiMode === 'images' &&
-    isSiteUrl(profile.baseUrl) && (isWorkbenchGemini(profile.model) ||
+    isSiteUrl(profile.baseUrl) && (isWorkbenchGemini(profile.model) || isWorkbenchBananaImages(profile.model) ||
       ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K'].includes(profile.model))
 }
 

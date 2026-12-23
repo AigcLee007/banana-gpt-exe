@@ -2253,3 +2253,35 @@ describe('native Gemini image account', () => {
     expect(submitImage).not.toHaveBeenCalled()
   })
 })
+
+describe('workbench Banana Images accounts', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  const nativeImage = {localId:'gallery-task',accountId:'login',signal:new AbortController().signal}
+  const reference = 'data:image/png;base64,YQ=='
+  it.each(['nano-banana-pro-official-t3','nano-banana-pro-better','nano-banana-2.1-T3',
+    'nano-banana-2.1-better','nano-banana-pro','nano-banana-2.1-V'])(
+    'submits the selected %s line with a compact request and no renderer credentials', async model=>{
+      const submitImage = vi.fn(async()=>({partial:false,images:[{mime:'image/webp',b64:'Yg=='}]}))
+      vi.stubGlobal('window',{workbench:{submitImage}})
+      const fetchMock = vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('renderer request'))
+      const result = await callImageApi({
+        settings:createGeminiSettings(model,{baseUrl:'https://vip.aittco.com/v1'}),nativeImage,sourceMode:'gallery',
+        prompt:'river',inputImageDataUrls:[reference],
+        params:{...DEFAULT_PARAMS,n:1,geminiAspectRatio:'9:16',geminiImageSize:'4K'},
+      })
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(submitImage).toHaveBeenCalledWith({localId:'gallery-task',accountId:'login',
+        fields:{model,prompt:'river',tier:'4K',ratio:'9:16',images:[reference]}})
+      expect(result.images).toEqual(['data:image/webp;base64,Yg=='])
+      expect(result.actualParamsList).toEqual([{geminiAspectRatio:'9:16',geminiImageSize:'4K',geminiOutputPixels:'3072x5504'}])
+    })
+  it.each(['nano-banana-2.1-T3','nano-banana-2.1-V'])('blocks masks and excess references on %s before dispatch', async model=>{
+    const submitImage=vi.fn()
+    vi.stubGlobal('window',{workbench:{submitImage}})
+    const opts={settings:createGeminiSettings(model,{baseUrl:'https://vip.aittco.com'}),nativeImage,sourceMode:'gallery' as const,
+      prompt:'river',params:{...DEFAULT_PARAMS,n:1},inputImageDataUrls:[reference]}
+    await expect(callImageApi({...opts,maskDataUrl:reference})).rejects.toThrow(/遮罩/)
+    await expect(callImageApi({...opts,inputImageDataUrls:Array(17).fill(reference)})).rejects.toThrow(/参考图/)
+    expect(submitImage).not.toHaveBeenCalled()
+  })
+})
