@@ -51,6 +51,7 @@ export interface WorkbenchBridge {
   openWorkspace(): Promise<{session: string; data: WorkspaceData | null}>
   saveWorkspace(session: string, data: WorkspaceData): Promise<void>
   saveDraft(session: string, id: string, draft: string): Promise<void>
+  saveReply(session: string, id: string, patch: { count: number; offset: number; delta: string; status: TextTurn['status']; error: string }): Promise<void>
   textOptions(session: string): Promise<{accountId:string; mask:string; models:string[]}>
   submitAgentText(job: {
     localId: string

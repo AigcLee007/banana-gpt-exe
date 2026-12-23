@@ -30,18 +30,49 @@ async function mount() {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const saveWorkspace = vi.fn().mockResolvedValue(undefined)
   const saveDraft = vi.fn().mockResolvedValue(undefined)
+  const saveReply = vi.fn().mockResolvedValue(undefined)
   const chooseProject = vi.fn().mockResolvedValue({ label: '茶社' })
   const releaseProject = vi.fn().mockResolvedValue(undefined)
   const leaveWorkspace = vi.fn().mockResolvedValue(undefined)
   const submitAgentText = vi.fn()
   window.workbench = { connectionStatus: async () => ({ persistent: true, mask: '****' }),
     openWorkspace: async () => ({ session: 'local', data: null }), saveWorkspace, saveDraft, submitAgentText,
-    chooseProject, releaseProject, leaveWorkspace } as unknown as WorkbenchBridge
+    chooseProject, releaseProject, leaveWorkspace, saveReply } as unknown as WorkbenchBridge
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(createElement(Probe)))
-  return { root, saveWorkspace, saveDraft, submitAgentText, chooseProject, releaseProject, leaveWorkspace }
+  return { root, saveWorkspace, saveDraft, submitAgentText, chooseProject, releaseProject, leaveWorkspace, saveReply }
 }
 afterEach(() => { delete window.workbench })
+
+it.each(['🌱春茶', '改写'])('saves skipped frames from the acknowledged offset or replaces revised text: %s', async text => {
+  const { root, saveWorkspace, submitAgentText, saveReply } = await mount()
+  vi.useFakeTimers()
+  try {
+    let finish!: (value: { text: string }) => void
+    submitAgentText.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await act(async () => state.draft('测试'))
+    let pending!: Promise<void>
+    await act(async () => { pending = state.send(choice) })
+    const delta = submitAgentText.mock.calls[0][1]
+    for (const part of ['🌱', '春']) {
+      await act(async () => { delta(part); await vi.advanceTimersByTimeAsync(50) })
+    }
+    expect(state.active!.turns[0].answer).toBe('🌱春')
+    expect(saveReply).toHaveBeenCalledTimes(1)
+    expect(saveReply.mock.calls[0][2]).toMatchObject({ offset: 0, delta: '🌱', status: 'running' })
+    await act(async () => { finish({ text }); await pending })
+    if (text === '改写') {
+      expect(saveReply).toHaveBeenCalledTimes(1)
+      expect(saveWorkspace.mock.calls.at(-1)![1].tasks[0].turns[0]).toMatchObject({ answer: text, status: 'done' })
+    } else {
+      expect(saveReply.mock.calls[1][2]).toMatchObject({ offset: 2, delta: '春茶', status: 'done' })
+      expect(saveWorkspace).toHaveBeenCalledTimes(2)
+    }
+  } finally {
+    vi.useRealTimers()
+    act(() => root.unmount())
+  }
+})
 
 it('keeps folder labels out of snapshots, clears on stop and ignores results after task switch', async () => {
   const { root, chooseProject, releaseProject, leaveWorkspace, saveWorkspace } = await mount()
@@ -90,7 +121,7 @@ it('does not send if the pre-submit snapshot cannot be saved', async () => {
 })
 
 it('keeps the updater busy during a background turn and only updates its original task', async () => {
-  const { root, submitAgentText } = await mount()
+  const { root, submitAgentText, saveReply } = await mount()
   let finish!: (value: { text: string }) => void
   submitAgentText.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
   const id = state.active!.id
@@ -105,6 +136,7 @@ it('keeps the updater busy during a background turn and only updates its origina
   await act(async () => state.draft('第二项'))
   expect(hasDesktopWork()).toBe(true)
   await act(async () => { finish({ text: '第一项答复' }); await pending })
+  expect(saveReply).toHaveBeenCalledWith('local', id, { count: 1, offset: 0, delta: '第一项答复', status: 'done', error: '' })
   expect(hasDesktopWork()).toBe(false)
   expect(state.active).toMatchObject({ draft: '第二项', turns: [] })
   await act(async () => state.select(id))

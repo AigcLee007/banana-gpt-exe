@@ -44,7 +44,10 @@ export function textInput(task: TextTask, prompt: string) {
   return input
 }
 
-type Session = { session: string; data: WorkspaceData; runs: Map<string, AbortController>; clean: boolean }
+type Session = {
+  session: string; data: WorkspaceData; runs: Map<string, AbortController>
+  persisted?: WorkspaceData; revision: number; pending?: 'draft' | 'other'
+}
 
 export function useTextWorkspace(generation: number, guestDraft: string, clearGuest: (value: string) => void) {
   const [login, setLogin] = useState<StoredConnection | null>(null)
@@ -85,33 +88,53 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
 
   // Keep the latest version synchronously so a late delta never replaces another
   // task's edits. IPC writes are synchronous in the main process, in send order.
-  async function commit(owner: Session, data: WorkspaceData, save = true, draft?: string) {
+  async function commit(owner: Session, data: WorkspaceData, save = true, draft?: string, replyId?: string) {
     if (owner !== current.current) return false
     if (owner.data.active !== data.active) clearFolder()
-    // A pending or failed full save must never be acknowledged by a draft-only write.
-    const draftOnly = owner.clean && draft !== undefined
-    if (!draftOnly) owner.clean = false
     owner.data = data
     setSnapshot(data)
-    if (!save) return true
+    if (!save) {
+      if (!replyId) owner.persisted = undefined
+      return true
+    }
+    // A skipped streaming frame changes the UI, not the acknowledged offset.
+    // Overlapping writes of different kinds fall back to a complete snapshot.
+    const revision = ++owner.revision
+    const persisted = owner.persisted
+    const draftOnly = !!persisted && owner.pending !== 'other' && draft !== undefined
+    const previous = replyId && !owner.pending ? persisted?.tasks.find(t => t.id === replyId)?.turns.at(-1) : undefined
+    const turns = replyId ? data.tasks.find(t => t.id === replyId)?.turns : undefined
+    const last = turns?.at(-1)
+    const append = previous?.status === 'running' && last?.answer.startsWith(previous.answer)
+    let acknowledged = persisted
+    owner.pending = draftOnly ? 'draft' : 'other'
     const settings = useStore.getState().settings
     const finish = beginDesktopWork()
     try {
       if (draftOnly) {
         await window.workbench!.saveDraft(owner.session, data.active, canPersistDraft(settings, draft) ? draft : '')
+      } else if (append && persisted && replyId && previous && turns && last) {
+        await window.workbench!.saveReply(owner.session, replyId, {
+          count: turns.length, offset: previous.answer.length, delta: last.answer.slice(previous.answer.length),
+          status: last.status, error: last.error,
+        })
+        acknowledged = { ...persisted, tasks: persisted.tasks.map(t => t.id === replyId ? { ...t, turns } : t) }
       } else {
         const tasks = data.tasks.map(task => canPersistDraft(settings, task.draft) ? task : { ...task, draft: '' })
         await window.workbench!.saveWorkspace(owner.session, { ...data, tasks })
+        acknowledged = data
       }
-      if (current.current === owner && owner.data === data) {
-        owner.clean = true
+      if (current.current === owner && owner.revision === revision) {
+        owner.pending = undefined
+        owner.persisted = acknowledged
         setWarning('')
       }
       return current.current === owner
     } catch {
-      if (current.current === owner && owner.data === data) {
-        owner.clean = false
-        if (!draftOnly) clearFolder()
+      if (current.current === owner && !draftOnly && !append) clearFolder()
+      if (current.current === owner && owner.revision === revision) {
+        owner.pending = undefined
+        owner.persisted = undefined
         setWarning('工作区未保存，请检查系统存储和账户连接。')
       }
       return false
@@ -142,13 +165,16 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
         initial.tasks.unshift(task)
         initial.active = task.id
       }
-      const owner = { session, data: initial, runs: new Map<string, AbortController>(), clean: true }
+      const owner: Session = { session, data: initial, runs: new Map(), revision: 0 }
       current.current = owner
       if (guest.current.guestDraft) guest.current.clearGuest('')
       const needsSave = !data || Boolean(guest.current.guestDraft) ||
         data.tasks.some(task => task.turns.some(turn => turn.status === 'running'))
       if (needsSave) await commit(owner, initial)
-      else setSnapshot(initial)
+      else {
+        owner.persisted = initial
+        setSnapshot(initial)
+      }
     }
     void load().catch(() => { if (live) setWarning('工作区读取失败，原记录已保留。请检查账户和系统授权。') })
     return () => {
@@ -161,11 +187,11 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     }
   }, [generation])
 
-  function edit(id: string, update: (task: TextTask) => TextTask, save = true) {
+  function edit(id: string, update: (task: TextTask) => TextTask, save = true, reply = false) {
     const owner = current.current
     if (!owner) return Promise.resolve(false)
     const data = owner.data
-    return commit(owner, { ...data, tasks: data.tasks.map(task => task.id === id ? update(task) : task) }, save)
+    return commit(owner, { ...data, tasks: data.tasks.map(task => task.id === id ? update(task) : task) }, save, undefined, reply ? id : undefined)
   }
   function select(id: string) {
     const owner = current.current
@@ -238,7 +264,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     const turn: TextTurn = { prompt, answer: '', status: 'running', error: '' }
     const update = (patch: Partial<TextTurn>, save = true) => {
       if (current.current !== owner || owner.runs.get(active.id) !== controller) return
-      void edit(active.id, task => ({ ...task, turns: [...task.turns.slice(0, -1), { ...task.turns.at(-1)!, ...patch }] }), save)
+      void edit(active.id, task => ({ ...task, turns: [...task.turns.slice(0, -1), { ...task.turns.at(-1)!, ...patch }] }), save, true)
     }
     try {
       const saved = await edit(active.id, task => ({ ...task, draft: '', turns: [...task.turns, turn] }))

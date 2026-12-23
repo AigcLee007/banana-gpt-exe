@@ -197,6 +197,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     saveDraft(session, id, draft) {
       activeStorage(session).writeDraft(id, draft)
     },
+    saveReply(session, id, patch) {
+      activeStorage(session).writeReply(id, patch)
+    },
     async queryBalance() {
       const active = current()
       if (!active) throw Error('NO_CREDENTIAL')

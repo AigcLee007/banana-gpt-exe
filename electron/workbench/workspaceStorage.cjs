@@ -103,7 +103,9 @@ function workspaceStorage(db, storage, scope, key) {
       next.set(task.id, { ref, serialized })
       return { ...task, ref }
     })
-    const metadata = { ...data, tasks }
+    persist({ ...data, tasks }, next, inserts, length)
+  }
+  function persist(metadata, next, inserts, length) {
     const bytes = seal(JSON.stringify({ version: 2, owner, data: metadata }))
     db.exec('BEGIN IMMEDIATE')
     try {
@@ -142,6 +144,26 @@ function workspaceStorage(db, storage, scope, key) {
     index = data
     total = length
   }
-  return { read, write, writeDraft }
+  function writeReply(taskId, patch) {
+    const history = histories.get(taskId)
+    if (!history || !index || !exact(patch, ['count', 'offset', 'delta', 'status', 'error']) ||
+        !text(patch.delta) || !text(patch.error) || !['running', 'done', 'error'].includes(patch.status)) throw Error('BAD_REQUEST')
+    const turns = JSON.parse(history.serialized)
+    const last = turns.at(-1)
+    if (last?.status !== 'running' || patch.count !== turns.length || patch.offset !== last.answer.length ||
+        last.answer.length + patch.delta.length > 2097152) throw Error('BAD_REQUEST')
+    last.answer += patch.delta
+    last.status = patch.status
+    last.error = patch.error
+    const serialized = JSON.stringify(turns)
+    const length = total + Buffer.byteLength(serialized) - Buffer.byteLength(history.serialized)
+    if (length > maxBytes) throw Error('BAD_REQUEST')
+    const ref = randomUUID()
+    const next = new Map(histories).set(taskId, { ref, serialized })
+    const tasks = index.tasks.map(t => t.id === taskId ? { ...t, ref } : t)
+    const bytes = seal(JSON.stringify({ owner, id: taskId, ref, turns }))
+    persist({ ...index, tasks }, next, [[ref, bytes]], length)
+  }
+  return { read, write, writeDraft, writeReply }
 }
 module.exports = { workspaceStorage }

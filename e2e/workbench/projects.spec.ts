@@ -174,11 +174,19 @@ test('project tasks, drafts and interrupted replies stay with the original login
             full.push(mid - start)
             draft.push(performance.now() - mid)
           }
+          const reopened = await api.openWorkspace()
+          const current = reopened.data!.tasks.find(t => t.id === task.id)!
+          const benchmarkDraft = current.draft
+          current.turns.push({ prompt: '接续', answer: '', status: 'running', error: '' })
+          await api.saveWorkspace(reopened.session, reopened.data!)
+          await api.saveReply(reopened.session, task.id, { count: current.turns.length, offset: 0, delta: '🌱', status: 'running', error: '' })
+          await api.saveDraft(reopened.session, task.id, '下一条')
+          await api.saveReply(reopened.session, task.id, { count: current.turns.length, offset: 2, delta: '春茶', status: 'done', error: '' })
           const saved = (await api.openWorkspace()).data!.tasks.find(t => t.id === task.id)!
           return { fullMs: full.sort((a,b) => a-b)[5], draftMs: draft.sort((a,b) => a-b)[5],
-            length: saved.turns.at(-1)!.answer.length, value: saved.draft }
+            length: saved.turns.at(-2)!.answer.length, reply: saved.turns.at(-1), benchmarkDraft, value: saved.draft }
         })
-        expect(metrics).toMatchObject({ length: 1048576, value: '草稿10' })
+        expect(metrics).toMatchObject({ length: 1048576, benchmarkDraft: '草稿10', value: '下一条', reply: { answer: '🌱春茶', status: 'done' } })
         console.log('1 MiB workspace median round trip', metrics.fullMs, metrics.draftMs)
       }
     } finally { await app.close() }

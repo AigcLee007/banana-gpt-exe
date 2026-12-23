@@ -71,6 +71,8 @@ function registerConnection(ipc, getMain, getConnection) {
     releaseProject: ['releaseProject', task],
     leaveWorkspace: ['leaveWorkspace', args => args.length === 1 && validId(args[0])],
     saveWorkspace: ['saveWorkspace', args => args.length === 2 && validLocalId(args[0])],
+    saveReply: ['saveReply', args => args.length === 3 && validId(args[0]) && validLocalId(args[1]) &&
+      Number.isSafeInteger(args[2]?.count) && Number.isSafeInteger(args[2]?.offset)],
     saveDraft: ['saveDraft', args => args.length === 3 && validLocalId(args[0]) && validLocalId(args[1]) &&
       typeof args[2] === 'string' && args[2].length <= 2097152],
     textOptions: ['textOptions', args => args.length === 1 && validLocalId(args[0])],

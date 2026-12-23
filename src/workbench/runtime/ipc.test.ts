@@ -172,6 +172,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'replay',
     'resumeH3',
     'saveDraft',
+    'saveReply',
     'saveWorkspace',
     'sealH3',
     'start',
@@ -265,6 +266,7 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   await expect(handlers.get('workbench:openWorkspace')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:saveWorkspace')(event, '../other', {})).rejects.toThrow('WORKBENCH_DENIED')
   const saveDraft = handlers.get('workbench:saveDraft')
+  await expect(handlers.get('workbench:saveReply')(event, request.runId, 'task', { delta: 'x' })).rejects.toThrow('WORKBENCH_DENIED')
   for (const args of [['session', '../other', ''], ['session', 'task', {}], ['session', 'task', '', 'other'], ['session', 'task', 'x'.repeat(2097153)]]) {
     await expect(saveDraft(event, ...args)).rejects.toThrow('WORKBENCH_DENIED')
   }
