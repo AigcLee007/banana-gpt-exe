@@ -119,11 +119,13 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'connectionStatus',
     'decide',
     'disconnect',
+    'downloadH3',
     'listModels',
     'onEvent',
     'pollH3',
     'refreshModels',
     'replay',
+    'resumeH3',
     'start',
     'stop',
   ])

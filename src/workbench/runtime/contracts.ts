@@ -20,8 +20,11 @@ export interface RunRequest {
   permission: 'default' | 'readOnly' | 'ask'
 }
 export type Decision = { runId: string; approvalId: string; decision: 'accept' | 'decline' }
+type H3Request = { localId: string; remoteId: string; profileId: string; apiKey: string }
 export interface WorkbenchBridge {
-  pollH3(task: { localId: string; remoteId: string; profileId: string; apiKey: string }): Promise<{
+  resumeH3(task: H3Request): ReturnType<WorkbenchBridge['pollH3']>
+  downloadH3(task: H3Request): Promise<{ bytes: Uint8Array<ArrayBuffer>; mime: 'video/mp4' | 'video/webm' }>
+  pollH3(task: H3Request): Promise<{
     status: 'queued' | 'running' | 'succeeded' | 'failed'
     progress: number
   }>

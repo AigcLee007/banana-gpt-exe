@@ -2,13 +2,12 @@
 const origin = 'https://vip.aittco.com'
 const maxBytes = 1024 * 1024
 
-async function readSite(path, key, request, signal, invalid) {
+async function siteGet(path, key, request, signal, deadline, content = false) {
   if (typeof key !== 'string' || !/^[!-~]{1,8192}$/.test(key)) throw Error('BAD_REQUEST')
-  const deadline = AbortSignal.timeout(15000)
   let response
   try {
     response = await request(origin + path, {
-      method: 'GET', redirect: 'error', credentials: 'omit',
+      method: 'GET', redirect: content ? 'manual' : 'error', credentials: 'omit',
       headers: { Authorization: 'Bearer ' + key },
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     })
@@ -17,9 +16,17 @@ async function readSite(path, key, request, signal, invalid) {
   }
   if (!response.ok || response.redirected) {
     await response.body?.cancel().catch(() => {})
+    if (content && (response.redirected || (response.status >= 300 && response.status < 400))) throw Error('VIDEO_REDIRECT')
+    if (response.status === 404 && path.startsWith('/v1/videos/')) throw Error('VIDEO_NOT_FOUND')
     const codes = {401:'UNAUTHORIZED', 402:'INSUFFICIENT_BALANCE', 403:'FORBIDDEN', 429:'RATE_LIMITED'}
     throw Error(codes[response.status] || 'NETWORK_ERROR')
   }
+  return response
+}
+
+async function readSite(path, key, request, signal, invalid) {
+  const deadline = AbortSignal.timeout(15000)
+  const response = await siteGet(path, key, request, signal, deadline)
   try {
     const chunks = []
     let length = 0
@@ -69,4 +76,34 @@ async function fetchH3(remoteId, key, request, signal) {
   return {status: statuses[data.status], progress}
 }
 
-module.exports = { origin, fetchModels, fetchH3, validH3 }
+// Bound both the declared size and the decoded stream before crossing Electron IPC.
+const maxVideoBytes = 128 * 1024 * 1024
+async function fetchH3Content(remoteId, key, request, signal) {
+  if (typeof remoteId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(remoteId)) throw Error('BAD_REQUEST')
+  const deadline = AbortSignal.timeout(120000)
+  const response = await siteGet('/v1/videos/' + remoteId + '/content', key, request, signal, deadline, true)
+  const declared = Number(response.headers.get('content-length'))
+  if (declared > maxVideoBytes || response.status !== 200 || !response.body) {
+    await response.body?.cancel().catch(() => {})
+    throw Error(declared > maxVideoBytes ? 'VIDEO_TOO_LARGE' : 'BAD_CONTENT')
+  }
+  const chunks = []
+  let length = 0
+  try {
+    for await (const chunk of response.body) {
+      length += chunk.byteLength
+      if (length > maxVideoBytes) break
+      chunks.push(chunk)
+    }
+  } catch {
+    throw Error(deadline.aborted ? 'TIMEOUT' : 'NETWORK_ERROR')
+  }
+  if (length > maxVideoBytes) throw Error('VIDEO_TOO_LARGE')
+  if (declared && !response.headers.has('content-encoding') && length !== declared) throw Error('NETWORK_ERROR')
+  const bytes = Buffer.concat(chunks, length)
+  if (length >= 12 && bytes.toString('latin1', 4, 8) === 'ftyp' && bytes[0] === 0) return { mime:'video/mp4', bytes }
+  if (length >= 8 && bytes.readUInt32BE() === 0x1a45dfa3) return { mime:'video/webm', bytes }
+  throw Error('BAD_CONTENT')
+}
+
+module.exports = { origin, fetchModels, fetchH3, fetchH3Content, validH3 }

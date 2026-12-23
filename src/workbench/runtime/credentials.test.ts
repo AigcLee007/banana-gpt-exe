@@ -351,3 +351,68 @@ it.each([
   })
   await expect(c.pollH3(h3Task)).rejects.toEqual(Error(code))
 })
+
+it('recovers H3 with the original key across restart, account change and disconnect', async () => {
+  const { open } = fixture()
+  const profile = { profileId: 'workbench', origin: 'https://vip.aittco.com' }
+  const urls: string[] = []
+  const request = async (url: string, init: RequestInit) => {
+    expect(init).toMatchObject({
+      method: 'GET',
+      redirect: url.endsWith('/content') ? 'manual' : 'error',
+      credentials: 'omit',
+      headers: { Authorization: 'Bearer ' + key },
+    })
+    urls.push(url)
+    return url.endsWith('/content')
+      ? new Response(new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]))
+      : Response.json({ status: 'completed' })
+  }
+  const first = open()
+  first.save({ ...profile, apiKey: key })
+  const manual = createConnection({ vault: first, request, revoke() {} })
+  await manual.pollH3(h3Task)
+  manual.close()
+  const vault = open()
+  vault.save({ ...profile, apiKey: 'different-key' })
+  const c = createConnection({ vault, request, revoke() {} })
+  await expect(c.resumeH3({ ...h3Task, apiKey: 'different-key' })).rejects.toThrow('PROFILE_MISMATCH')
+  await expect(c.resumeH3(h3Task)).resolves.toMatchObject({ status: 'succeeded' })
+  c.disconnect()
+  const file = await c.downloadH3(h3Task)
+  expect(file.mime).toBe('video/mp4')
+  expect(file.bytes.byteLength).toBe(12)
+  expect(c.status()).toBeNull()
+  const url = profile.origin + '/v1/videos/video_123'
+  expect(urls).toEqual([url, url, url + '/content'])
+})
+
+it.each([
+  [() => Response.redirect('https://external.invalid/file'), 'VIDEO_REDIRECT'],
+  [() => new Response('private', { headers: { 'content-type': 'video/mp4' } }), 'BAD_CONTENT'],
+  [() => new Response('private', { headers: { 'content-length': '999999999' } }), 'VIDEO_TOO_LARGE'],
+  [() => new Response('private', { status: 401 }), 'UNAUTHORIZED'],
+  [() => new Response('private', { status: 404 }), 'VIDEO_NOT_FOUND'],
+])('rejects unsafe downloads without exposing response data (%s)', async (request, code) => {
+  const c = createConnection({ vault: fixture().open(), request, revoke() {} })
+  await expect(c.downloadH3(h3Task)).rejects.toEqual(Error(code))
+})
+
+it('cancels oversized streamed H3 downloads even without a content length', async () => {
+  let canceled = false
+  const block = new Uint8Array(1024 * 1024)
+  const request = async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.enqueue(block)
+        },
+        cancel() {
+          canceled = true
+        },
+      }),
+    )
+  const c = createConnection({ vault: fixture().open(), request, revoke() {} })
+  await expect(c.downloadH3(h3Task)).rejects.toThrow('VIDEO_TOO_LARGE')
+  expect(canceled).toBe(true)
+})

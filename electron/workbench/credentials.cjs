@@ -92,6 +92,24 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
     return record
   }
 
+  // The source index alone is not proof of ownership. Check the encrypted binding too.
+  function frozen(scope, sourceId) {
+    checkScope(scope)
+    if (!valid(sourceId, 512)) throw Error('CREDENTIAL_REQUIRED')
+    if (!db && !existsSync(filename)) return null
+    try {
+      const hash = createHash('sha256').update(sourceId).digest('hex')
+      const binding = database().prepare('SELECT ref FROM frozen_sources WHERE source_hash=?').get(hash)
+      if (!binding) return null
+      if (!canPersist(safeStorage, platform)) throw Error()
+      const record = read(scope, binding.ref)
+      if (record?.sourceId !== sourceId) throw Error()
+      return record.apiKey
+    } catch {
+      throw Error('CREDENTIAL_UNAVAILABLE')
+    }
+  }
+
   function freeze({ profileId, origin, apiKey, sourceId }) {
     checkScope({ profileId, origin })
     if (!valid(sourceId, 512) || !valid(apiKey, 8192)) throw new Error('CREDENTIAL_REQUIRED')
@@ -213,7 +231,7 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
     if (db?.isOpen) db.close()
   }
 
-  return { save, freeze, latest, resolve, forget, close }
+  return { save, freeze, frozen, latest, resolve, forget, close }
 }
 
 module.exports = { snapshot, openVault }

@@ -1,11 +1,25 @@
-const { origin, fetchModels, fetchH3, validH3 } = require('./transport.cjs')
+const { origin, fetchModels, fetchH3, fetchH3Content, validH3 } = require('./transport.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 
 const scope = { origin, profileId: 'workbench' }
 const display = item => item && ({ mask: item.mask, persistent: item.persistent })
 
+function sourceFor(task) {
+  const binding = JSON.stringify([task.profileId, task.localId, task.remoteId])
+  return 'h3:' + require('node:crypto').createHash('sha256').update(binding).digest('hex')
+}
+
 // Never infer protocols from model names. Populate verified only after gateway qualification.
 function createConnection({ vault, request = globalThis.fetch, verified = [], revoke }) {
+  // Legacy video recovery is independent of the workbench login. Never substitute
+  // the active login for the original task key or persist new keys on auto-resume.
+  const recovery = new AbortController()
+  function legacyKey(task) {
+    if (!validH3(task) || task.profileId === 'portal-managed') throw Error('BAD_REQUEST')
+    const frozen = vault.frozen(scope, sourceFor(task))
+    if (frozen !== null && frozen !== task.apiKey) throw Error('PROFILE_MISMATCH')
+    return frozen ?? task.apiKey
+  }
   let controller = new AbortController()
   let seed = null
   let authorized = 0
@@ -64,6 +78,12 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         if (!signal.aborted) seed = null
       }
     },
+    async resumeH3(task) {
+      return fetchH3(task.remoteId, legacyKey(task), request, recovery.signal)
+    },
+    async downloadH3(task) {
+      return fetchH3Content(task.remoteId, legacyKey(task), request, recovery.signal)
+    },
     async pollH3(task) {
       if (!validH3(task)) throw Error('BAD_REQUEST')
       const active = current()
@@ -71,8 +91,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
       const apiKey = vault.resolve({ ...scope, credentialRef: active.credentialRef })
       if (apiKey !== task.apiKey) throw Error('PROFILE_MISMATCH')
-      const binding = JSON.stringify([task.profileId, task.localId, task.remoteId])
-      const sourceId = 'h3:' + require('node:crypto').createHash('sha256').update(binding).digest('hex')
+      const sourceId = sourceFor(task)
       const { credentialRef } = vault.freeze({ ...scope, apiKey, sourceId })
       const signal = controller.signal
       const key = vault.resolve({ ...scope, credentialRef })
@@ -89,6 +108,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     },
     invalidate,
     close() {
+      recovery.abort()
       invalidate()
       vault.close()
     },
