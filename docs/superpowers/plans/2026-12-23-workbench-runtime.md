@@ -246,7 +246,8 @@ S0 第十七批完成离线沙箱预检。审批队列默认保留 60 秒，沙�
 - [x] 第十八批增加 `windows-evidence.mjs` 只读摘要。Windows x64 使用系统 .NET Framework 编译器运行 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs`，4 项报告测试与 1 项实机测试通过。普通进程前后连接成功，受限进程 3 秒超时。仅检查临时项目及相邻哨兵文件。报告不能用于发放沙箱授权。
 - [x] 第十九批 `node --test scripts/workbench/windows-snapshot.integration.mjs` 在 Windows x64 普通进程中验证固定临时项目的 12 个场景。模拟审批等待后逐级打开项目、子目录与目标，检查卷号、文件索引、创建时间、重解析属性、链接数和同一句柄上的 SHA-256。覆盖目录与文件替换、联接点、硬链接、原地改写、文件消失、写入占用、类型变化和超出实验上限 64 KiB。匹配时验证持有句柄期间不能改名或写入，释放后恢复。只回传状态，未接入生产工具。
 - [x] 第二十批 `node --test scripts/workbench/windows-review.integration.mjs` 在临时 AppContainer 内联测只读项目、文件身份与内容复核、审批撤销和进程回收。9 个场景通过。使用实际 `authorization.cjs` 和审批队列，租约、项目版本映射、账户和窗口事件由测试提供。受限进程先验证不能创建项目文件，只在独立控制目录写状态。停止、切账户、切项目、窗口销毁均触发关闭作业并释放句柄。单次决策后由测试显式撤权。未向模型返回文件内容。
-- [ ] 下一步验证诊断主控断开、等待超时与异常结束的回收，覆盖项目上层目录、更多重解析类型、并发替换、网络限制、安装包和 macOS 隔离。路径预检结果不能作为打开文件的授权。
+- [x] 第二十一批 `node --test scripts/workbench/windows-review.integration.mjs` 在等待审批及持有句柄时分别测试断线、指令截断后断线、无输入超时、半条指令超时、非法指令和主控异常退出。诊断协议只接受有换行的短指令。超时测试缩短为 1.5 秒，不修改产品审批时限。崩溃测试由独立监护进程强制结束持有作业的测试主控，等待受限进程退出并清理临时配置。12 个新增场景均确认文件能再次写入和改名。未模拟整个桌面应用崩溃或断电。
+- [ ] 下一步覆盖项目上层目录替换、并发改名、更多重解析类型，继续验证网络限制、安装包和 macOS 隔离。路径预检结果不能作为打开文件的授权。
 
 - [x] 编写 `src/workbench/runtime/policy.test.ts`，运行 `npx vitest run src/workbench/runtime/policy.test.ts`，预期首次缺模块。
 
