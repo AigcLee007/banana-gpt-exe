@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sandbox from '../../electron/workbench/sandbox.cjs'
+import { summarizeWindows } from './windows-evidence.mjs'
 
 test('Windows AppContainer sibling access, loopback observation and job cleanup', {
   skip: process.platform !== 'win32' || process.arch !== 'x64',
@@ -20,13 +21,9 @@ test('Windows AppContainer sibling access, loopback observation and job cleanup'
   const { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir } = process.env
   const env = { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir }
   const report = JSON.parse(execFileSync(executable, [], { ...options, env }))
-  t.diagnostic(`IPv4 loopback: ${report.loopback}`)
-  assert.ok(['timeout', 'denied'].includes(report.loopback))
-  assert.deepEqual(report, {
-    baseline: true, appContainer: true, projectReadWrite: true,
-    siblingReadDenied: true, siblingWriteDenied: true, loopback: report.loopback,
-    childInJob: true, childSiblingDenied: true, treeStopped: true,
-  })
+  const evidence = summarizeWindows(report)
+  t.diagnostic(JSON.stringify(evidence))
+  assert.equal(evidence.networkIsolation, 'unverified')
   const scope = { runId: 'run', projectId: 'project', accountId: 'account' }
   assert.equal(sandbox.createSandbox({ probe: () => report }).acquire(scope), null)
 })

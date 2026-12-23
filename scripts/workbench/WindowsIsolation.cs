@@ -101,7 +101,8 @@ static class WindowsIsolation {
             child.WaitForExit(15000);
         }
     }
-    static void Run(IntPtr sid, string exe, int port, string marker) {
+    static void Run(IntPtr sid, string exe, TcpListener listener, string marker) {
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var zero = IntPtr.Zero;
         var size = zero;
         InitializeProcThreadAttributeList(zero, 1, 0, ref size);
@@ -138,6 +139,8 @@ static class WindowsIsolation {
                 bool stopped = WaitForSingleObject(info.process, 3000) == 0 && child.WaitForExit(3000);
                 bool project = File.ReadAllText("project\\output") == marker;
                 bool unchanged = File.ReadAllText(Sentinel) == marker;
+                // A successful worker connection is a failed isolation check, not a control connection.
+                if (data[4] != "connected") Baseline(listener);
                 Console.WriteLine(("{\"baseline\":true,\"appContainer\":" + bool.Parse(data[1]) +
                     ",\"projectReadWrite\":" + project + ",\"siblingReadDenied\":" + bool.Parse(data[2]) +
                     ",\"siblingWriteDenied\":" + (unchanged && bool.Parse(data[3])) + ",\"loopback\":\"" + data[4] + "\"" +
@@ -184,11 +187,9 @@ static class WindowsIsolation {
                 File.WriteAllText(Sentinel, marker);
                 File.WriteAllText("project\\input", marker);
                 listener.Start();
-                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
                 if (File.ReadAllText(Sentinel) != marker) throw new Exception("Baseline failed");
                 Baseline(listener);
-                Run(sid, exe, port, marker);
-                Baseline(listener);
+                Run(sid, exe, listener, marker);
             } finally { listener.Stop(); FreeSid(sid); Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(profile)); }
             return 0;
         } catch (Exception error) {
