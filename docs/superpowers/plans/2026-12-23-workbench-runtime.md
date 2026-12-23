@@ -242,7 +242,9 @@ S0 第十六批已将项目预检、策略和审批组合为主进程离线授�
 S0 第十七批完成离线沙箱预检。审批队列默认保留 60 秒，沙箱授权最多有效 10 秒，两者都有效才能通过。探针必须保持原到期时间，重新申请授权不能沿用已失效的审批。当前没有生产探针，未通过实机验证的平台一律禁用。
 
 - [x] `src/workbench/runtime/sandbox.test.ts` 用模拟 Windows 和 macOS 报告验证任务、项目及账户绑定，缺少进程树、文件或网络隔离证据时拒绝授权。联测预检和审批回复，覆盖时钟回退、到期、探针更新与撤销。运行 `npx vitest run src/workbench/runtime/sandbox.test.ts`，23 项通过。
-- [ ] 实现平台探针诊断，先验证 Windows 隔离目录、子进程回收和网络限制，再补 macOS 实机验证。接入实际文件操作前需要平台文件句柄与重解析点验证、内容指纹、目录竞态和沙箱测试。路径预检结果不能作为打开文件的授权。
+- [x] 在 Windows x64 临时 AppContainer 和作业对象中验证项目读写、兄弟目录拒绝、子进程继承边界与关闭作业回收进程。脚本 `scripts/workbench/windows-isolation.integration.mjs` 通过 1 项。回环连接只观察到超时，未作为网络隔离证据。
+- [x] 第十八批增加 `windows-evidence.mjs` 只读摘要。Windows x64 使用系统 .NET Framework 编译器运行 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs`，4 项报告测试与 1 项实机测试通过。普通进程前后连接成功，受限进程 3 秒超时。仅检查临时项目及相邻哨兵文件。报告不能用于发放沙箱授权。
+- [ ] 下一步对 Windows 文件句柄身份、重解析点和目录替换做实机测试。继续验证内容指纹、网络限制、安装包和 macOS 隔离。路径预检结果不能作为打开文件的授权。
 
 - [x] 编写 `src/workbench/runtime/policy.test.ts`，运行 `npx vitest run src/workbench/runtime/policy.test.ts`，预期首次缺模块。
 
