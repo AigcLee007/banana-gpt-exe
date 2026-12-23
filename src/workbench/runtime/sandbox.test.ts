@@ -6,16 +6,16 @@ const scope = { runId: 'run', projectId: 'project', accountId: 'account' }
 const windows = ['restrictedToken', 'jobObject', 'filesystemBoundary', 'networkDenied']
 const mac = ['seatbelt', 'processTree', 'filesystemBoundary', 'networkDenied']
 
-function fixture(platform = 'win32') {
+function fixture(platform: string = 'win32') {
   let now = 1_000
   const expiresAt = now + 2_000
   const fields = platform === 'win32' ? windows : mac
-  const probe = vi.fn(input => Object.fromEntries([
+  const probe = vi.fn((input: Record<string, string>) => Object.fromEntries([
     ...Object.entries(input), ['expiresAt', expiresAt],
     ...fields.map(key => [key, true]),
   ]))
   const sandbox = createSandbox({ platform, now: () => now, probe })
-  return { sandbox, probe, advance: value => { now += value }, fields }
+  return { sandbox, probe, advance: (value: number) => { now += value }, fields }
 }
 
 it('fails closed when no verified host probe is registered', () => {
@@ -45,7 +45,7 @@ it.each(['win32', 'darwin'] as const)('rejects every missing %s isolation capabi
   for (const missing of fields) {
     const denied = createSandbox({
       platform, now: () => 1_000,
-      probe: input => ({
+      probe: (input: Record<string, string>) => ({
         ...input, expiresAt: 2_000,
         ...Object.fromEntries(fields.map(key => [key, key !== missing])),
       }),
@@ -67,7 +67,9 @@ it.each([
   const { sandbox, fields } = fixture()
   const lease = createSandbox({
     platform: 'win32', now: () => 1_000,
-    probe: input => ({ ...input, expiresAt: 2_000, ...Object.fromEntries(fields.map(key => [key, true])), ...alter() }),
+    probe: (input: Record<string, string>) => ({
+      ...input, expiresAt: 2_000, ...Object.fromEntries(fields.map(key => [key, true])), ...alter(),
+    }),
   })
   expect(lease.acquire(scope)).toBeNull()
   expect(sandbox.acquire(scope)).toBeTruthy()
