@@ -22,10 +22,10 @@ vi.mock('./lib/videoApi', () => ({
 }))
 vi.mock('./store', () => ({ useStore: { getState: () => clientState } }))
 
-import { getVideoTask, replaceH3Key, getMedia, putVideoTask, uploadMediaFile } from './lib/videoDb'
+import { getAllVideoTasks, getVideoTask, replaceH3Key, getMedia, putVideoTask, uploadMediaFile } from './lib/videoDb'
 import { downloadVideoContent, pollVideoTask, submitVideoTask } from './lib/videoApi'
 import { sdAdapter } from './lib/videoAdapters/sd'
-import { encryptVideoTask, reauthorizeVideoTask, useVideoStore } from './videoStore'
+import { retryH3Save, linkH3Task, encryptVideoTask, reauthorizeVideoTask, useVideoStore } from './videoStore'
 
 beforeEach(() => {
   vi.mocked(getMedia).mockReset().mockResolvedValue(undefined)
@@ -485,6 +485,46 @@ describe('new native H3 task credentials', () => {
     expect(JSON.stringify(vi.mocked(putVideoTask).mock.calls)).not.toContain('mock-user-video-key')
     expect(useVideoStore.getState().tasks[0].apiProfile).toMatchObject({ apiKey: '', sealedH3: 'v1:AAAA' })
   })
+  it('keeps an uncertain submission out of polling and never sends it twice', async () => {
+    desktop()
+    vi.mocked(submitVideoTask).mockRejectedValueOnce(Error('H3_RESULT_UNKNOWN'))
+    await useVideoStore.getState().generateVideo()
+    expect(useVideoStore.getState().tasks[0]).toMatchObject({ status: 'queued', submissionUncertain: true })
+    useVideoStore.getState().recoverTasks()
+    expect(submitVideoTask).toHaveBeenCalledOnce()
+    expect(pollVideoTask).not.toHaveBeenCalled()
+  })
+  it('retries a local write after receiving the remote id without a second POST', async () => {
+    desktop()
+    vi.mocked(putVideoTask).mockResolvedValueOnce('initial').mockRejectedValueOnce(Error('aborted'))
+    await useVideoStore.getState().generateVideo()
+    expect(useVideoStore.getState().tasks[0]).toMatchObject({
+      status: 'running',
+      remoteTaskId: 'job-123',
+      apiProfile: { sealedH3: 'v1:AAAA' },
+    })
+    expect(submitVideoTask).toHaveBeenCalledOnce()
+    expect(pollVideoTask).toHaveBeenCalledOnce()
+  })
+  it('keeps a known ID visible until the user retries only the failed local save', async () => {
+    desktop()
+    vi.mocked(putVideoTask).mockImplementation(async (task) => {
+      if (task.remoteTaskId === 'job-123') throw Error('disk full')
+      return task.id
+    })
+    try {
+      await useVideoStore.getState().generateVideo()
+      const current = useVideoStore.getState().tasks[0]
+      expect(current).toMatchObject({ receiptUnsaved: true, remoteTaskId: 'job-123' })
+      vi.mocked(putVideoTask).mockResolvedValue('ok')
+      await retryH3Save(current.id)
+      expect(useVideoStore.getState().tasks[0].receiptUnsaved).toBeFalsy()
+      expect(vi.mocked(putVideoTask).mock.calls.at(-1)![0].apiProfile?.needsH3Auth).toBe(true)
+      expect(submitVideoTask).toHaveBeenCalledOnce()
+    } finally {
+      vi.mocked(putVideoTask).mockResolvedValue('ok')
+    }
+  })
   it('stops before a billable request if system storage fails', async () => {
     desktop().mockRejectedValueOnce(Error('secret'))
     await useVideoStore.getState().generateVideo()
@@ -534,5 +574,41 @@ it('requires a fresh authorization after a 401 and only replaces the encrypted t
     profileId: 'original',
   })
   expect(useVideoStore.getState().tasks[0].apiProfile).toEqual({ ...task.apiProfile, sealedH3: 'v1:BBBB' })
+  expect(submitVideoTask).not.toHaveBeenCalled()
+})
+
+it('recovers a cold local H3 row only by verified remote ID and keeps other providers intact', async () => {
+  vi.stubGlobal('window', { workbench: {} })
+  const task = {
+    id: 'crash-row',
+    adapter: 'h3',
+    status: 'queued',
+    model: 'MiniMax-H3',
+    createdAt: 5,
+    apiProfile: { profileId: 'old', apiKey: '', baseUrl: 'https://vip.aittco.com' },
+  } as import('./lib/videoTypes').VideoTaskRecord
+  const other = {
+    ...task,
+    id: 'other-row',
+    apiProfile: { ...task.apiProfile!, baseUrl: 'https://other.invalid' },
+  }
+  vi.mocked(getAllVideoTasks).mockResolvedValueOnce([task, other])
+  vi.mocked(pollVideoTask).mockReset().mockResolvedValue({ status: 'queued' })
+  await useVideoStore.getState().loadTasks()
+  useVideoStore.getState().recoverTasks()
+  expect(useVideoStore.getState().tasks[0].submissionUncertain).toBe(true)
+  expect(useVideoStore.getState().tasks[1]).toEqual(other)
+  expect(pollVideoTask).not.toHaveBeenCalled()
+  const bridge = { reauthorizeH3: vi.fn(async () => 'v1:AAAA').mockRejectedValueOnce(Error('FORBIDDEN')) }
+  await expect(linkH3Task(task.id, '../wrong', bridge)).rejects.toThrow()
+  expect(bridge.reauthorizeH3).not.toHaveBeenCalled()
+  await expect(linkH3Task(task.id, 'job-1', bridge)).rejects.toThrow('FORBIDDEN')
+  expect(useVideoStore.getState().tasks[0].remoteTaskId).toBeUndefined()
+  await linkH3Task(task.id, 'job-1', bridge)
+  expect(useVideoStore.getState().tasks[0]).toMatchObject({
+    remoteTaskId: 'job-1',
+    apiProfile: { apiKey: '', sealedH3: 'v1:AAAA' },
+  })
+  expect(pollVideoTask).toHaveBeenCalledOnce()
   expect(submitVideoTask).not.toHaveBeenCalled()
 })

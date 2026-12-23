@@ -1,6 +1,7 @@
 // 视频数据库存储层
 
 import type { VideoTaskRecord, MediaRecord, MediaPosterRecord } from './videoTypes'
+import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import { dbTransaction } from './db'
 import { createLocalId } from './localId'
 import { withDesktopWork } from './desktopWorkActivity'
@@ -27,8 +28,9 @@ export function putVideoTask(task: VideoTaskRecord): Promise<IDBValidKey> {
 }
 
 // Compare and replace in a single transaction, preserving unrelated edits to the row.
-export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string): Promise<void> {
+export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string, attachId?: string): Promise<void> {
   let replaced = false
+  let duplicate = false
   await dbTransaction([STORE_VIDEO_TASKS], 'readwrite', ([store]) => {
     const read = store.get(original.id)
     read.onsuccess = () => {
@@ -41,10 +43,31 @@ export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string):
           profile.sealedH3 !== original.apiProfile.sealedH3 || profile.needsH3Auth !== original.apiProfile.needsH3Auth) return
       const updated = { ...profile, apiKey: '', sealedH3 }
       delete updated.needsH3Auth
-      store.put({ ...row, apiProfile: updated })
-      replaced = true
+      if (!attachId) {
+        store.put({ ...row, apiProfile: updated })
+        replaced = true
+        return
+      }
+      if (row.remoteTaskId || row.status !== 'queued' || profile.apiKey || profile.sealedH3) return
+      // The lookup and attachment share the write transaction, including simultaneous repairs.
+      const cursor = store.openCursor()
+      cursor.onsuccess = () => {
+        const entry = cursor.result
+        if (!entry) {
+          store.put({ ...row, apiProfile: updated, remoteTaskId: attachId, submissionUncertain: false, recoverable: true, error: null })
+          replaced = true
+          return
+        }
+        const other = entry.value as VideoTaskRecord
+        if (other.adapter === 'h3' && other.remoteTaskId === attachId && isSiteUrl(other.apiProfile?.baseUrl)) {
+          duplicate = true
+          return
+        }
+        entry.continue()
+      }
     }
   })
+  if (duplicate) throw Error('DUPLICATE_VIDEO')
   if (!replaced) throw Error('TASK_CHANGED')
 }
 

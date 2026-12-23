@@ -34,6 +34,8 @@ export interface VideoTaskRecord {
   processing?: boolean
   adapter: VideoAdapterId
   remoteTaskId?: string
+  submissionUncertain?: boolean
+  receiptUnsaved?: boolean
   recoverable?: boolean
   outputVideoId?: string
   posterImageId?: string

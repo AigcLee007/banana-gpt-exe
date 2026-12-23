@@ -143,6 +143,36 @@ function releaseFinishedKey(task: VideoTaskRecord): VideoTaskRecord {
   return { ...task, apiProfile: profile }
 }
 
+function unconfirmedH3(task: VideoTaskRecord) {
+  const profile = task.apiProfile
+  return task.adapter === 'h3' && task.status === 'queued' && !task.remoteTaskId &&
+    task.recoverable !== false && profile?.apiKey === '' && !profile.sealedH3 &&
+    profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
+}
+
+export async function linkH3Task(id: string, remoteId: string, bridge: Pick<WorkbenchBridge, 'reauthorizeH3'>) {
+  const original = useVideoStore.getState().tasks.find(item => item.id === id)
+  if (!original?.submissionUncertain || !unconfirmedH3(original)) throw Error('TASK_CHANGED')
+  const candidate = { ...original, remoteTaskId: remoteId, apiProfile: { ...original.apiProfile!, needsH3Auth: true } }
+  const ids = h3AuthorizationTarget(candidate)
+  if (!ids) throw Error('BAD_VIDEO_ID')
+  const sealedH3 = await bridge.reauthorizeH3(ids)
+  const apiProfile = { ...original.apiProfile!, sealedH3 }
+  if (!eligibleH3({ ...candidate, apiProfile })) throw Error('CREDENTIAL_UNAVAILABLE')
+  await queueTaskWrite(id, async () => {
+    const current = useVideoStore.getState().tasks.find(item => item.id === id)
+    if (!current?.submissionUncertain || !unconfirmedH3(current) || deletedTaskIds.has(id)) throw Error('TASK_CHANGED')
+    await replaceH3Key(original, sealedH3, remoteId)
+    useVideoStore.setState(state => ({
+      tasks: state.tasks.map(item => item.id === id && unconfirmedH3(item)
+        ? { ...item, apiProfile, remoteTaskId: remoteId, submissionUncertain: false, recoverable: true, error: null }
+        : item),
+    }))
+  })
+  const linked = useVideoStore.getState().tasks.find(item => item.id === id)
+  if (linked?.status === 'queued' && linked.remoteTaskId === remoteId) startPolling(id)
+}
+
 export async function encryptVideoTask(id: string, bridge: Pick<WorkbenchBridge, 'sealH3'>) {
   const original = await getVideoTask(id)
   const request = eligibleH3(original)
@@ -182,11 +212,28 @@ async function installH3Key(original: VideoTaskRecord, sealedH3: string) {
   })
 }
 
+export async function retryH3Save(id: string) {
+  const task = useVideoStore.getState().tasks.find(item => item.id === id)
+  if (!task?.receiptUnsaved || !task.remoteTaskId || task.adapter !== 'h3') throw Error('TASK_CHANGED')
+  await persistLatestTask(id)
+  const current = useVideoStore.getState().tasks.find(item => item.id === id)
+  if (current?.receiptUnsaved && current.remoteTaskId === task.remoteTaskId) {
+    useVideoStore.setState(state => ({
+      tasks: state.tasks.map(item => item.id === id ? { ...item, receiptUnsaved: false } : item),
+    }))
+    if (current.apiProfile?.sealedH3 && !current.apiProfile.needsH3Auth) startPolling(id)
+  }
+}
+
 function persistLatestTask(taskId: string): Promise<void> {
   return queueTaskWrite(taskId, async () => {
     if (deletedTaskIds.has(taskId)) return
     const task = useVideoStore.getState().tasks.find((item) => item.id === taskId)
-    if (task) await putVideoTask(task)
+    if (task) {
+      const stored = { ...task }
+      delete stored.receiptUnsaved
+      await putVideoTask(stored)
+    }
   })
 }
 
@@ -195,7 +242,13 @@ async function updateActiveTask(taskId: string, generation: number, patch: Parti
   useVideoStore.setState((s) => ({
     tasks: s.tasks.map((task) => task.id === taskId ? releaseFinishedKey({ ...task, ...patch }) : task),
   }))
-  await persistLatestTask(taskId)
+  try {
+    await persistLatestTask(taskId)
+  } catch (error) {
+    // Retry only the local receipt, never the paid request.
+    if (!patch.remoteTaskId || !patch.apiProfile?.needsH3Auth || !getActiveTask(taskId, generation)) throw error
+    await persistLatestTask(taskId)
+  }
   return !!getActiveTask(taskId, generation)
 }
 
@@ -503,6 +556,8 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       }
       const submissionFailures: string[] = []
       let paused = 0
+      let uncertain = 0
+      let unsaved = 0
       await Promise.all(tasks.map((task) => queueTaskWrite(task.id, async () => {
         if (!deletedTaskIds.has(task.id)) await putVideoTask(task)
       })))
@@ -538,6 +593,17 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
         } catch (error) {
           if (!getActiveTask(task.id, generation)) return
           const detail = error instanceof Error ? error.message : String(error)
+          if (bridge && detail === 'H3_RESULT_UNKNOWN') {
+            uncertain++
+            // The original queued row is sufficient for cold recovery if storage is full.
+            await updateActiveTask(task.id, generation, { submissionUncertain: true }).catch(() => {})
+            return
+          }
+          if (bridge && getActiveTask(task.id, generation)?.remoteTaskId) {
+            unsaved++
+            set(state => ({ tasks: state.tasks.map(item => item.id === task.id ? { ...item, receiptUnsaved: true } : item) }))
+            return
+          }
           const message = formatVideoTaskError(bridge ? detail.replaceAll(profileSnapshot.apiKey, '***') : detail, undefined, task.model)
           submissionFailures.push(message)
           await updateActiveTask(task.id, generation, { status: 'error', error: message, recoverable: false, finishedAt: Date.now(), elapsed: Date.now() - task.createdAt })
@@ -545,12 +611,18 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
           if (submissionControllers.get(task.id) === controller) submissionControllers.delete(task.id)
         }
       }))
+      if (unsaved) {
+        useStore.getState().showToast('视频已提交，本机保存失败。请打开详情记录任务 ID，释放空间后重试保存。', 'error')
+      }
+      if (uncertain) {
+        useStore.getState().showToast(`${uncertain} 个视频提交结果待确认，请先核对本站记录，避免重复计费。`, 'info')
+      }
       if (paused) {
         useStore.getState().showToast(`${paused} 个视频已提交，需在工作台连接中重新授权，请勿重复提交。`, 'info')
       }
       if (submissionFailures.length) {
         useStore.getState().showToast(`视频任务提交失败：${submissionFailures[0]}`, 'error')
-      } else if (!paused) {
+      } else if (!paused && !uncertain && !unsaved) {
         useStore.getState().showToast(`已提交 ${tasks.length} 个视频任务`, 'success')
       }
     } catch (error) {
@@ -566,7 +638,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     if (!task || (task.status !== 'queued' && task.status !== 'running')) return
     invalidateTask(id)
     set((s) => ({
-      tasks: s.tasks.map((t) => t.id === id ? releaseFinishedKey({ ...t, status: 'canceled', finishedAt: Date.now() }) : t),
+      tasks: s.tasks.map((t) => t.id === id ? releaseFinishedKey({ ...t, submissionUncertain: false, receiptUnsaved: false, status: 'canceled', finishedAt: Date.now() }) : t),
     }))
     void persistLatestTask(id).catch(console.error)
   },
@@ -651,7 +723,8 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
   loadTasks: async () => {
     const tasks = await getAllVideoTasks()
     set({ tasks: tasks.filter((task) => !deletedTaskIds.has(task.id)).map((task) =>
-      get().tasks.find((current) => current.id === task.id) ?? task,
+      get().tasks.find((current) => current.id === task.id) ??
+        (unconfirmedH3(task) ? { ...task, submissionUncertain: true } : task),
     ).sort((a, b) => b.createdAt - a.createdAt) })
   },
 
@@ -665,7 +738,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       useStore.getState().showToast('视频任务已暂停，请在工作台连接 → 检查旧版数据中重新授权。', 'info')
     }
     const recoverableTasks = tasks.filter(
-      (t) => (t.status === 'queued' || t.status === 'running') && t.remoteTaskId && t.recoverable !== false && t.apiProfile && !t.apiProfile.needsH3Auth && (!t.apiProfile.sealedH3 || canResumeEncrypted),
+      (t) => (t.status === 'queued' || t.status === 'running') && t.remoteTaskId && !t.receiptUnsaved && t.recoverable !== false && t.apiProfile && !t.apiProfile.needsH3Auth && (!t.apiProfile.sealedH3 || canResumeEncrypted),
     )
     for (const task of recoverableTasks) {
       startPolling(task.id)
