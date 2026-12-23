@@ -154,6 +154,10 @@ CREATE TABLE IF NOT EXISTS effects(
 
 - [x] 注册固定本站 H3 进度查询，只允许 GET，禁止重定向，丢弃原始响应和错误正文。连接窗口支持选择待处理任务，密钥不匹配时不联网，授权失败提示重新验证。模拟重启仅复用同一快照，不提交生成任务。
 
+第六批接入原生工作台的 H3 自动续查。旧任务记录仍需原 Key，尚未迁移或删除。真实站点的下载响应和跳转方式未核验。
+
+- [x] 打开视频创作页时复用已有恢复循环，本站普通 H3 任务通过主进程 GET 查询和下载。已有快照时校验来源、任务和原密钥，工作台断开后仍用旧任务原密钥，不自动保存新凭据。下载只接收本站直接返回的 MP4 或 WebM 文件头，拒绝重定向，限制 128 MiB 和 120 秒。其他适配器和网页保持原请求路径。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。

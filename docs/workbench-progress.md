@@ -8,11 +8,11 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第五批。本站 H3 只读查询与加密快照绑定 `5ac3f65`，待处理任务筛选和查询前复核 `57d5f3c`，连接窗口手动查询与桌面测试 `b0b2a9b` |
-| 停在这里 | **S0 进行中**。原生桌面「工作台连接」支持复用当前本站配置。在「检查旧版数据」中选择本站 H3 排队或运行中的任务，点「查询 H3 进度」。仅支持已加密保存且与旧任务匹配的 Key。主进程校验后冻结版本，返回状态和进度，断开时删除工作台凭据和快照。未改写旧视频记录，未自动轮询、下载或重提。旧版图视频与经典 Agent 仍按原方式请求。工作台未开放未核验模型，输入仍转交经典 Agent，未接入文件、命令或电脑操作 |
-| 已有测试 | Windows x64，`npm test` 131 文件、2,009 项通过、3 项跳过。生产构建成功，工作台 Playwright 14/14 通过。使用模拟站点响应和测试密钥，无真实额度消耗。三家真实协议报告均缺。构建仍提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
-| 界面记录 | `b0b2a9b`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。连接弹窗和指标已复核，截图及差异见本地 `output/workbench/h3-suite/`。离线场景通过不代表 U6 或真实任务通过 |
-| 打包复验 | Windows x64 调试目录 `output/workbench/r1-h3/win-unpacked/`，app.asar 内 electron 与 dist 共 111 个文件逐一比对一致。直接运行打包 EXE，connection、legacy、recovery 和 runtime 场景 5/5 通过。上轮 checkpoint 中间包已标记无效，不可使用 |
+| 已完成 | S0 第六批。主进程任务凭据校验和限量下载 `31c03d7`，桌面视频创作页自动续查和保存 `29ffada`，视频恢复桌面测试 `1fb99cd` |
+| 停在这里 | **S0 进行中**。原生桌面「工作台连接」支持复用当前本站配置及手动查询历史 H3。进入「视频创作」时已有轮询循环通过主进程恢复本站普通 H3 任务，已有冻结版本时比对原 Key。工作台切换账号不会替换任务凭据，断开后用原任务记录继续。限制直接返回的 MP4 / WebM 文件头、128 MiB、120 秒，禁止跳转。旧 Key 仍保存在原记录中，未迁移。工作台未开放未核验模型，输入仍转交经典 Agent，未接入文件、命令或电脑操作 |
+| 已有测试 | Windows x64，`npm test` 131 文件、2,023 项通过、3 项跳过。生产构建成功，工作台 Playwright 15/15 通过。用本地两帧 WebM 验证宽高、大小、文件名及重开后不重发。使用模拟站点响应和测试密钥，无真实额度消耗。三家真实协议报告均缺。构建仍提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
+| 界面记录 | `1fb99cd`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。截图及差异见本地 `output/workbench/automatic-suite/`。离线场景通过不代表 U6 或真实任务通过 |
+| 打包复验 | Windows x64 调试目录 `output/workbench/r1-recovery/win-unpacked/`，app.asar 内 electron 与 dist 共 111 个文件逐一比对一致。直接运行打包 EXE，connection、legacy、recovery、runtime 和 video-recovery 场景 6/6 通过。上轮 checkpoint 中间包已标记无效，不可使用 |
 | 备份 | 按每轮规则推送开发分支。交接文件自身的提交与远端同步状态以 Git 核对为准 |
 | 续接规则 | 每个独立任务单独提交。阶段结束或每轮开发收尾时更新进度并推送到同一开发分支，核实远端。原目录有 4 份更早的未跟踪计划，与工作台无关，不纳入本次备份 |
 | 上线状态 | 仅备份开发代码和资料，未合入 `main`、未部署服务器、已构建 Windows 免安装调试目录，未构建或发布正式安装包、未切换下载站清单 |
@@ -20,7 +20,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。优先补齐本站 H3 内容下载和自动续查的凭据引用通道。当前手动查询仍需旧记录的 Key 作为匹配凭证，不能直接清除。先实现主进程持久任务绑定和独立于工作台断开的恢复策略，覆盖跨账号、失效、断电、跨域不携带凭据和大文件限制，再逐步迁移旧记录。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。先核对获授权的本站 H3 真实响应格式、下载大小和是否跳转。离线可继续做独立于工作台断开的加密任务绑定、删除回收、幂等恢复和断电测试。当前自动续查仍依赖旧记录的 Key，不可提前清理。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
