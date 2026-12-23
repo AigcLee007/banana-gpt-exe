@@ -60,6 +60,9 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
       connection.exec(`CREATE TABLE IF NOT EXISTS frozen_sources(
         source_hash TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL REFERENCES credentials(ref) ON DELETE CASCADE
       )`)
+      connection.exec(`CREATE TABLE IF NOT EXISTS h3_submissions(
+        local_hash TEXT PRIMARY KEY, created INTEGER NOT NULL, receipt BLOB
+      )`)
       db = connection
       return db
     } catch (error) {
@@ -260,7 +263,39 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
     if (db?.isOpen) db.close()
   }
 
-  return { save, freeze, frozen, sealTask, openTask, latest, resolve, forget, close }
+  // Keep only a non-reversible local ID marker after the recovery window.
+  const receiptWindow = 7 * 24 * 60 * 60 * 1000
+  function localHash(localId) {
+    if (closed) throw Error('CREDENTIAL_UNAVAILABLE')
+    return createHash('sha256').update('h3:' + localId).digest('hex')
+  }
+  function reserveH3(localId) {
+    const hash = localHash(localId)
+    const store = database()
+    store.prepare('UPDATE h3_submissions SET receipt=NULL WHERE receipt IS NOT NULL AND created < ?')
+      .run(Date.now() - receiptWindow)
+    return store.prepare('INSERT INTO h3_submissions(local_hash, created) VALUES (?,?) ON CONFLICT DO NOTHING')
+      .run(hash, Date.now()).changes === 1
+  }
+  function saveReceipt({ localId, profileId }, remoteId) {
+    const hash = localHash(localId)
+    if (!canPersist(safeStorage, platform)) throw Error('CREDENTIAL_UNAVAILABLE')
+    const bytes = safeStorage.encryptString(JSON.stringify({ kind:'h3-receipt-v1', localId, profileId, remoteId }))
+    if (!Buffer.isBuffer(bytes) || bytes.includes('"remoteId":')) throw Error('CREDENTIAL_UNAVAILABLE')
+    database().prepare('UPDATE h3_submissions SET receipt=? WHERE local_hash=?').run(bytes, hash)
+  }
+  function h3Receipt({ localId, profileId }) {
+    const hash = localHash(localId)
+    if (!existsSync(filename) || !canPersist(safeStorage, platform)) return null
+    const row = database().prepare('SELECT receipt FROM h3_submissions WHERE local_hash=? AND created >= ?')
+      .get(hash, Date.now() - receiptWindow)
+    if (!row?.receipt) return null
+    const record = JSON.parse(safeStorage.decryptString(Buffer.from(row.receipt)))
+    return record.kind === 'h3-receipt-v1' && record.localId === localId && record.profileId === profileId &&
+      typeof record.remoteId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(record.remoteId) ? record.remoteId : null
+  }
+
+  return { reserveH3, saveReceipt, h3Receipt, save, freeze, frozen, sealTask, openTask, latest, resolve, forget, close }
 }
 
 module.exports = { snapshot, openVault }

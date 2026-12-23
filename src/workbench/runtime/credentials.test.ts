@@ -520,3 +520,104 @@ it('only reauthorizes the exact task after an authenticated GET and rejects stal
   reply = Response.json({ id: ids.remoteId, status: 'completed' })
   await expect(c.resumeH3({ ...ids, sealedH3 })).resolves.toMatchObject({ status: 'succeeded' })
 })
+
+const post = {
+  localId: h3Task.localId, profileId: h3Task.profileId, apiKey: key,
+  payload: { model: 'MiniMax-H3', prompt: 'private scene', seconds: 6, metadata: { resolution: '768P', ratio: '16:9' } },
+}
+const lookup = { localId: post.localId, profileId: post.profileId }
+
+it('reserves H3 before dispatch and restores only the bound encrypted receipt across restarts', async () => {
+  const { open, filename } = fixture()
+  let calls = 0
+  const request = async (url: string, init: RequestInit) => {
+    calls++
+    expect(url).toBe('https://vip.aittco.com/v1/videos')
+    expect(init).toMatchObject({ method:'POST', redirect:'error', credentials:'omit', headers:{Authorization:'Bearer '+key} })
+    expect(JSON.parse(String(init.body))).toEqual(post.payload)
+    return Response.json({id:'remote-123',status:'in_progress', secret:'ignored'})
+  }
+  const c = createConnection({ vault:open(), request, revoke() {} })
+  const result = c.submitH3(post)
+  await expect(c.submitH3(post)).rejects.toThrow('H3_RESULT_UNKNOWN')
+  expect(await result).toEqual({remoteTaskId:'remote-123',status:'running'})
+  c.close()
+  const c2 = createConnection({ vault:open(), request, revoke() {} })
+  expect(await c2.h3Receipt(lookup)).toBe('remote-123')
+  expect(await c2.h3Receipt({...lookup,profileId:'another'})).toBeNull()
+  await expect(c2.submitH3(post)).rejects.toThrow('H3_RESULT_UNKNOWN')
+  expect(calls).toBe(1)
+  for (const value of [key, 'private scene', 'remote-123']) expect(readFileSync(filename).includes(value)).toBe(false)
+})
+
+it.each([408,502,400,200,302,0])('classifies H3 status %i without leaking or retrying', async status => {
+  const { open } = fixture()
+  let calls = 0
+  const c = createConnection({ vault:open(), revoke() {}, request:async () => {
+    calls++
+    if (!status) throw Error(key)
+    return Response.json({id:'../unsafe',error:key},{status})
+  } })
+  const result = c.submitH3(post)
+  if (status === 400) expect(await result).toEqual({rejected:400})
+  else await expect(result).rejects.toThrow('H3_RESULT_UNKNOWN')
+  await expect(c.submitH3(post)).rejects.toThrow('H3_RESULT_UNKNOWN')
+  expect(calls).toBe(1)
+})
+
+it('rejects arbitrary targets and malformed media, rebuilds multipart and aborts only the selected upload', async () => {
+  const { open } = fixture()
+  const file = { field:'reference_video', name:'item.mp4', mime:'video/mp4', bytes:new Uint8Array([1,2]) }
+  let signal: AbortSignal | undefined
+  let form: FormData | undefined
+  const c = createConnection({ vault:open(), revoke() {}, request:async (_:string, init:RequestInit) => {
+    signal = init.signal!
+    form = init.body as FormData
+    return new Promise((_,reject) => signal!.addEventListener('abort',()=>reject(Error(key))))
+  } })
+  for (const bad of [{url:'https://other.test'}, {files:[{...file, field:'model'}]}, {payload:{...post.payload,model:'other'}},
+    {payload:{...post.payload,metadata:{...post.payload.metadata,content:[{type:'image_url',image_url:{url:'https://other.test'}}]}}}]) {
+    await expect(c.submitH3({...post,...bad})).rejects.toThrow('BAD_REQUEST')
+  }
+  expect(signal).toBeUndefined()
+  const pending = c.submitH3({...post, files:[file]})
+  expect(form?.get('seconds')).toBe('6')
+  expect(form?.get('reference_video')).toMatchObject({name:'item.mp4',size:2})
+  c.cancelH3('other')
+  expect(signal?.aborted).toBe(false)
+  c.cancelH3(post.localId)
+  expect(signal?.aborted).toBe(true)
+  await expect(pending).rejects.toThrow('H3_RESULT_UNKNOWN')
+})
+
+it('fails closed before dispatch on a full disk, but returns an accepted ID if receipt storage fails', async () => {
+  const { open } = fixture()
+  let calls = 0
+  const vault = open()
+  const c = createConnection({ vault, revoke() {}, request:async () => {
+    calls++
+    return Response.json({id:'accepted'})
+  } })
+  const reserve = vault.reserveH3
+  vault.reserveH3 = () => { throw Error('disk full') }
+  await expect(c.submitH3(post)).rejects.toThrow('H3_STORAGE_FAILED')
+  expect(calls).toBe(0)
+  vault.reserveH3 = reserve
+  vault.saveReceipt = () => { throw Error('disk full') }
+  expect(await c.submitH3(post)).toMatchObject({remoteTaskId:'accepted'})
+  expect(calls).toBe(1)
+})
+
+it('expires encrypted H3 receipts without releasing the local submission guard', () => {
+  const { open, filename } = fixture()
+  const vault = open()
+  vault.reserveH3(post.localId)
+  vault.saveReceipt(lookup,'job-2')
+  const db = new DatabaseSync(filename)
+  try {
+    db.exec('UPDATE h3_submissions SET created=0')
+    expect(vault.h3Receipt(lookup)).toBeNull()
+    expect(vault.reserveH3(post.localId)).toBe(false)
+    expect(db.prepare('SELECT receipt FROM h3_submissions').get()?.receipt).toBeNull()
+  } finally { db.close() }
+})

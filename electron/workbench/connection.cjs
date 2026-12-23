@@ -1,4 +1,5 @@
 const { origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
+const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 
 const scope = { origin, profileId: 'workbench' }
@@ -88,6 +89,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         if (!signal.aborted) seed = null
       }
     },
+    ...createSubmissions(vault, request, recovery.signal, sourceFor),
     async protectH3(task) {
       if (!validH3Submission(task)) throw Error('BAD_REQUEST')
       // Probe encryption before the billable request. A probe never issues a usable credential.

@@ -1,4 +1,4 @@
-// Fixed site GET requests only. No URL, method or headers from the renderer.
+// Fixed site requests only. No URL, method or headers from the renderer.
 const origin = 'https://vip.aittco.com'
 const maxBytes = 1024 * 1024
 
@@ -27,6 +27,10 @@ async function siteGet(path, key, request, signal, deadline, content = false) {
 async function readSite(path, key, request, signal, invalid) {
   const deadline = AbortSignal.timeout(15000)
   const response = await siteGet(path, key, request, signal, deadline)
+  return readJson(response, deadline, invalid)
+}
+
+async function readJson(response, deadline, invalid) {
   try {
     const chunks = []
     let length = 0
@@ -119,4 +123,4 @@ async function fetchH3Content(remoteId, key, request, signal) {
   throw Error('BAD_CONTENT')
 }
 
-module.exports = { origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission }
+module.exports = { readJson, origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission }
