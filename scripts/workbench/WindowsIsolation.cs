@@ -1,4 +1,4 @@
-// Standalone x64 experiment. Only run via windows-isolation.integration.mjs in a fresh temp directory.
+// Standalone x64 experiment for the isolation and review tests in fresh temp directories.
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -101,8 +101,35 @@ static class WindowsIsolation {
             child.WaitForExit(15000);
         }
     }
+    static void AwaitReviewFile(IntPtr process, string name) {
+        var watch = Stopwatch.StartNew();
+        while (!File.Exists(name)) {
+            if (WaitForSingleObject(process, 20) != 258 || watch.ElapsedMilliseconds > 5000)
+                throw new Exception("Missing review evidence");
+        }
+    }
+    static void ReviewHost(IntPtr process, ref IntPtr job) {
+        AwaitReviewFile(process, @"control\ready");
+        Console.WriteLine("ready");
+        var action = Console.ReadLine();
+        if (action == "check") {
+            File.WriteAllText(@"project\check", "");
+            AwaitReviewFile(process, @"control\status");
+            var status = File.ReadAllText(@"control\status");
+            if (status != "match" && status != "file" && status != "content")
+                throw new Exception("Unexpected review status");
+            Console.WriteLine(status);
+            action = Console.ReadLine();
+        }
+        if (action != "stop" || WaitForSingleObject(process, 0) != 258)
+            throw new Exception("Missing live cancellation");
+        Check(CloseHandle(job));
+        job = IntPtr.Zero;
+        if (WaitForSingleObject(process, 3000) != 0) throw new Exception("Worker still running");
+        Console.WriteLine("stopped");
+    }
     static void Run(IntPtr sid, string exe, TcpListener listener, string marker) {
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string command = listener == null ? "review-worker" : "worker " + ((IPEndPoint)listener.LocalEndpoint).Port;
         var zero = IntPtr.Zero;
         var size = zero;
         InitializeProcThreadAttributeList(zero, 1, 0, ref size);
@@ -118,12 +145,16 @@ static class WindowsIsolation {
             initialized = true;
             var caps = new Capabilities { sid = sid }; // no network capabilities
             Check(UpdateProcThreadAttribute(startup.attributes, 0, (IntPtr)0x20009, ref caps, (IntPtr)Marshal.SizeOf(caps), zero, zero));
-            var cmd = new System.Text.StringBuilder("\"" + exe + "\" worker " + port);
+            var cmd = new System.Text.StringBuilder("\"" + exe + "\" " + command);
             // EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED
             Check(CreateProcess(exe, cmd, zero, zero, false, 0x08080004, zero, Directory.GetCurrentDirectory(), ref startup, out info));
             Check(AssignProcessToJobObject(job, info.process));
             assigned = true;
             Check(ResumeThread(info.thread) != uint.MaxValue);
+            if (listener == null) {
+                ReviewHost(info.process, ref job);
+                return;
+            }
             var watch = Stopwatch.StartNew();
             while (!File.Exists(Result)) {
                 if (WaitForSingleObject(info.process, 25) != 258 || watch.ElapsedMilliseconds > 10000)
@@ -171,7 +202,19 @@ static class WindowsIsolation {
                 Worker(int.Parse(args[1]));
                 return 0;
             }
-            if (args.Length != 0 || !Path.GetFileName(Directory.GetCurrentDirectory()).StartsWith("aittco-r2-") || Directory.GetDirectories(".").Length != 0) return 2;
+            if (!Path.GetFileName(Directory.GetCurrentDirectory()).StartsWith("aittco-r2-")) return 2;
+            if (args.Length == 1 && args[0] == "review-worker") {
+                int container, used;
+                using (var identity = WindowsIdentity.GetCurrent())
+                    Check(GetTokenInformation(identity.Token, 29, out container, 4, out used));
+                if (container != 1) return 2;
+                try { File.WriteAllText(@"project\forbidden", ""); return 2; }
+                catch (UnauthorizedAccessException) { }
+                WindowsSnapshot.Review();
+                return 0;
+            }
+            bool review = args.Length == 1 && args[0] == "review";
+            if ((!review && args.Length != 0) || Directory.GetDirectories(".").Length != 0) return 2;
             IntPtr sid;
             string marker = Guid.NewGuid().ToString("N");
             string profile = "Aittco.R2." + marker;
@@ -180,9 +223,16 @@ static class WindowsIsolation {
             try {
                 var identity = new SecurityIdentifier(sid);
                 Grant("bin", identity, FileSystemRights.ReadAndExecute);
-                Grant(Project, identity, FileSystemRights.Modify);
+                Grant(Project, identity, review ? FileSystemRights.Read : FileSystemRights.Modify);
                 var exe = Path.GetFullPath("bin\\Worker.exe");
                 File.Copy(typeof(WindowsIsolation).Assembly.Location, exe);
+                if (review) {
+                    Grant("control", identity, FileSystemRights.Modify);
+                    Directory.CreateDirectory(@"project\sub");
+                    File.WriteAllText(@"project\sub\item.txt", "initial");
+                    Run(sid, exe, null, null);
+                    return 0;
+                }
                 Directory.CreateDirectory("sibling");
                 File.WriteAllText(Sentinel, marker);
                 File.WriteAllText("project\\input", marker);

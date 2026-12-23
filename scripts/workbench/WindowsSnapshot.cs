@@ -48,7 +48,7 @@ static class WindowsSnapshot {
     }
 
     // Keep every checked component open until the caller finishes its lock checks.
-    static string Capture(Snapshot previous, Snapshot current) {
+    static string Capture(Snapshot previous, Snapshot current, Action locked = null) {
         using (var project = Open("project", true)) {
             var reason = Inspect(project, true, out current.project);
             if (reason != null) return reason;
@@ -67,12 +67,34 @@ static class WindowsSnapshot {
                         if (stream.Position != current.file.sizeLow) return "size";
                         if (previous == null) return "initial";
                         if (previous.digest != current.digest) return "content";
+                        if (locked != null) {
+                            locked();
+                            return "released";
+                        }
                         Console.WriteLine("match");
                         return Console.ReadLine() == "release" ? "released" : "error";
                     }
                 }
             }
         }
+    }
+
+    public static void Review() {
+        var first = new Snapshot();
+        if (Capture(null, first) != "initial") throw new IOException();
+        File.WriteAllText(@"control\ready", "");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (!File.Exists(@"project\check")) {
+            if (timer.ElapsedMilliseconds > 12000) throw new TimeoutException();
+            System.Threading.Thread.Sleep(20);
+        }
+        Action<string> publish = status => {
+            File.WriteAllText(@"control\status.tmp", status);
+            File.Move(@"control\status.tmp", @"control\status");
+            System.Threading.Thread.Sleep(15000);
+        };
+        string result = Capture(first, new Snapshot(), () => publish("match"));
+        if (result != "released") publish(result);
     }
 
     static int Main() {

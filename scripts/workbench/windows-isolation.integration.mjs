@@ -17,7 +17,8 @@ test('Windows AppContainer sibling access, loopback observation and job cleanup'
   const source = fileURLToPath(new URL('WindowsIsolation.cs', import.meta.url))
   const executable = join(root, 'Diagnostic.exe')
   const options = { cwd: root, windowsHide: true, timeout: 30000, encoding: 'utf8' }
-  execFileSync(compiler, ['/nologo', '/platform:x64', `/out:${executable}`, source], options)
+  const snapshot = fileURLToPath(new URL('WindowsSnapshot.cs', import.meta.url))
+  execFileSync(compiler, ['/nologo', '/platform:x64', '/main:WindowsIsolation', `/out:${executable}`, source, snapshot], options)
   const { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir } = process.env
   const env = { SystemRoot, TEMP, TMP, USERPROFILE, LOCALAPPDATA, APPDATA, windir }
   const report = JSON.parse(execFileSync(executable, [], { ...options, env }))
