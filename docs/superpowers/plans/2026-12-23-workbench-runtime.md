@@ -235,7 +235,11 @@ module.exports = { snapshot }
 
 **新建** `electron/workbench/projects.cjs`、`electron/workbench/policy.cjs`、`electron/workbench/sandbox.cjs`、`electron/workbench/approval.cjs`，由 `runtime.cjs` 统一调用。
 
-- [ ] 编写 `src/workbench/runtime/policy.test.ts`，运行 `npx vitest run src/workbench/runtime/policy.test.ts`，预期首次缺模块。
+S0 第十五批完成离线预检。策略、审批、目录模块各自首次运行均因缺模块失败，随后共 30 项通过。目录测试使用模拟系统对话框和本机临时目录。仅检查已有文件元数据，审批队列仅在内存中存在，默认 60 秒过期。尚未接入运行时、IPC 或真实工具。
+
+下一步在离线运行上下文中从主进程状态生成授权检查和操作快照，验证窗口导航、关窗、停机、换账户和切项目撤权。接入实际文件操作前需要平台文件句柄与重解析点验证、内容指纹、目录竞态和沙箱测试。路径预检结果不能作为打开文件的授权。
+
+- [x] 编写 `src/workbench/runtime/policy.test.ts`，运行 `npx vitest run src/workbench/runtime/policy.test.ts`，预期首次缺模块。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -250,7 +254,7 @@ it('拒绝越界，计划模式不产生文件，审批不能提高授权上限'
 })
 ```
 
-- [ ] 给 `policy.cjs` 增加最小决策函数并复跑。此处 `allowed` 必须由主进程综合项目、工作区、账户、模型、系统权限、预算和沙箱状态计算，IPC/模型不能提供。
+- [x] 给 `policy.cjs` 增加最小决策函数并复跑。此处 `allowed` 必须由主进程综合项目、工作区、账户、模型、系统权限、预算和沙箱状态计算，IPC/模型不能提供。
 
 ```js
 function verdict({ mode, permission, tool, allowed }) {
