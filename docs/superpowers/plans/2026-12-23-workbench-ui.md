@@ -142,6 +142,9 @@ export function resolveScreen(desktop: boolean, managed: boolean, enabled: boole
 
 ## U2 · 单 Key 引导、项目与会话（3–5 人日）
 
+- [x] 第三十三批 `97ff111` 新版三栏桌面在本地工作区列出纯文本任务，直接选模型、多轮发送、停止和重载后重开。模型菜单支持勾选、键盘和焦点恢复。右栏预览最近成功回复的首个代码块，不写入文件。Windows Electron 模拟测试见 `e2e/workbench/text-chat.spec.ts`。
+- [ ] 对照图一继续补齐真实项目目录、账户隔离、独立草稿、工具与素材事件、文件差异。固定场景浅色、深色、模型菜单像素差异分别为 0.628%、0.635%、0.767%，仅作布局回归，完整产品仍需实测。
+
 2026-12-23 已实现同窗口刷新恢复。本地新任务使用配置、项目和线程组合键，切换配置或凭据时清除。识别到的密钥不写入会话存储。完整的跨重启项目、授权和恢复仍需联调。
 
 - [x] 在 `src/workbench/workspaceStore.test.ts` 写跨项目隔离测试，运行 `npm test -- src/workbench/workspaceStore.test.ts`，预期缺少实现。

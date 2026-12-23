@@ -8,9 +8,12 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第三十二批 R1，`efcf17b` 经典 Agent 工作台纯文本对话恢复后显示中断提示，保持文本输入模式，重新选择账户前禁用发送。涉及 `AgentWorkspace.tsx`、`InputBar.tsx`、`nativeAgent.ts`、`store.ts` 和 `agent-recovery.spec.ts` |
-| 本批验证 | `npm test` 139 文件、2,217 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron 模拟网关 `agent-account.spec.ts`、`agent-recovery.spec.ts`、`connection.spec.ts` 3 项通过。新增滚动位置检查后单独复跑恢复用例通过，已复核截图。未跑完整界面套件、未打包、未发布、未部署，下载站仍为 `0.4.6-banana.28` |
-| 联测边界 | 同一测试目录验证页面重载取消旧请求，退出重启保留成功对话、已写入的部分文字，空回复也标记中断。不自动重发，不在对话中保存账户引用，重新选择后仅发送成功历史与新问题。未测断电、Mac、真实网关和上游计费。真实本机工具仍关闭 |
+| 已完成 | 第三十三批，S0 未整体验收。R1 `bb06efa` 旧配置显式导入强制系统加密和回读。U2–U5 `97ff111` 新版工作台在三栏界面内直接选模型、对话、停止、重开和只读预览代码。关键文件为 `credentials.cjs`、`connection.cjs`、`DesktopWorkbench.tsx`、`TextChat.tsx`、`Workbench.tsx`、`store.ts` |
+| 本批验证 | 凭据等定向 115 项通过。`npm test` 139 文件、2,220 项通过、3 跳过。`npm run build` 成功，浏览器数据和包体积仍有警告。桌面启动在并行测试时一次超过 5 秒，独立复跑 10 项全过（Windows Electron 7 项及三张固定场景）。已复核 `output/workbench/r33-final/text-chat-new-workspace-se-9ba9f-and-restores-without-replay/workbench.png`。未打包、未发布、未部署，下载站 `0.4.6-banana.28` |
+| 联测边界 | Windows 模拟网关，未测真实线路、计费、Mac、断电或全部界面。仅开放已授权的两种 GPT 纯文本选项，仍沿用本地 Agent 历史，未完成跨账户历史隔离。旧配置因已有请求仍依赖而保留。首个代码块按文本预览，不执行、不写盘。项目目录、真实变更、创作卡片、Claude/Gemini 文本与本机工具仍待接入 |
+| 第三十二批完成 | S0 第三十二批 R1，`efcf17b` 经典 Agent 工作台纯文本对话恢复后显示中断提示，保持文本输入模式，重新选择账户前禁用发送。涉及 `AgentWorkspace.tsx`、`InputBar.tsx`、`nativeAgent.ts`、`store.ts` 和 `agent-recovery.spec.ts` |
+| 第三十二批验证 | `npm test` 139 文件、2,217 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron 模拟网关 `agent-account.spec.ts`、`agent-recovery.spec.ts`、`connection.spec.ts` 3 项通过。新增滚动位置检查后单独复跑恢复用例通过，已复核截图。未跑完整界面套件、未打包、未发布、未部署，下载站仍为 `0.4.6-banana.28` |
+| 第三十二批联测 | 同一测试目录验证页面重载取消旧请求，退出重启保留成功对话、已写入的部分文字，空回复也标记中断。不自动重发，不在对话中保存账户引用，重新选择后仅发送成功历史与新问题。未测断电、Mac、真实网关和上游计费。真实本机工具仍关闭 |
 | 第三十一批完成 | S0 第三十一批 R1，`f37d1cd` 主进程解析经典 Agent 工作台纯文本流，`9860294` 按请求向原窗口逐段显示正文，处理停止与切换账户 |
 | 第三十一批验证 | Agent、连接和 IPC 52 项通过。`npm test` 139 文件、2,213 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron 模拟网关 3 项通过（经典 Agent、余额、图库 GPT-Image-2），已复核生成中截图。未跑完整界面套件、未打包、未调用真实网关、未测 Mac。下载站仍为 `0.4.6-banana.28` |
 | 第三十一批联测 | 第一轮分段显示，第二轮兼容 JSON，第三轮停止后保留已显示正文并从后续请求排除，第四轮换号清除未完成正文。停止和换号后的迟到文字均未追加。SSE 需完整完成事件，缺失或正文不一致则报错，不自动重提。仅验证模拟网关，无法据此确认上游停止或计费。仍限纯文本，未开放本机工具 |
@@ -71,7 +74,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步核对 R1 旧桌面 API 配置迁移入口与剩余依赖，先补模拟凭据迁移的重启、失败回退和重复执行测试，保留网页及托管配置。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步并行推进[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md) 与 R1。优先做本地任务按账户隔离、独立草稿和同尾号换号重启验证，核对旧 Key 剩余依赖。验收使用新版工作台截图，经典 Agent 仅作兼容回归。复跑 `npm run build` 和 `npx playwright test -c e2e/workbench/playwright.config.ts text-chat.spec.ts connection.spec.ts legacy.spec.ts visual.spec.ts`。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
