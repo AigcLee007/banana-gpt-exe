@@ -244,7 +244,8 @@ S0 第十七批完成离线沙箱预检。审批队列默认保留 60 秒，沙�
 - [x] `src/workbench/runtime/sandbox.test.ts` 用模拟 Windows 和 macOS 报告验证任务、项目及账户绑定，缺少进程树、文件或网络隔离证据时拒绝授权。联测预检和审批回复，覆盖时钟回退、到期、探针更新与撤销。运行 `npx vitest run src/workbench/runtime/sandbox.test.ts`，23 项通过。
 - [x] 在 Windows x64 临时 AppContainer 和作业对象中验证项目读写、兄弟目录拒绝、子进程继承边界与关闭作业回收进程。脚本 `scripts/workbench/windows-isolation.integration.mjs` 通过 1 项。回环连接只观察到超时，未作为网络隔离证据。
 - [x] 第十八批增加 `windows-evidence.mjs` 只读摘要。Windows x64 使用系统 .NET Framework 编译器运行 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs`，4 项报告测试与 1 项实机测试通过。普通进程前后连接成功，受限进程 3 秒超时。仅检查临时项目及相邻哨兵文件。报告不能用于发放沙箱授权。
-- [ ] 下一步对 Windows 文件句柄身份、重解析点和目录替换做实机测试。继续验证内容指纹、网络限制、安装包和 macOS 隔离。路径预检结果不能作为打开文件的授权。
+- [x] 第十九批 `node --test scripts/workbench/windows-snapshot.integration.mjs` 在 Windows x64 普通进程中验证固定临时项目的 12 个场景。模拟审批等待后逐级打开项目、子目录与目标，检查卷号、文件索引、创建时间、重解析属性、链接数和同一句柄上的 SHA-256。覆盖目录与文件替换、联接点、硬链接、原地改写、文件消失、写入占用、类型变化和超出实验上限 64 KiB。匹配时验证持有句柄期间不能改名或写入，释放后恢复。只回传状态，未接入生产工具。
+- [ ] 下一步在临时 AppContainer 内联测文件身份复核、审批撤销和进程回收。仍需覆盖项目上层目录、更多重解析类型、并发替换、网络限制、安装包和 macOS 隔离。路径预检结果不能作为打开文件的授权。
 
 - [x] 编写 `src/workbench/runtime/policy.test.ts`，运行 `npx vitest run src/workbench/runtime/policy.test.ts`，预期首次缺模块。
 
