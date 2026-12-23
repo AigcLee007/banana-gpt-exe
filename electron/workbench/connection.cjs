@@ -1,4 +1,5 @@
 const { createImages } = require('./imageSubmit.cjs')
+const { createAgentText } = require('./agentText.cjs')
 const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
@@ -143,6 +144,8 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     },
     h3Account: () => selectAccount('h3'),
     imageAccount: () => selectAccount('image'),
+    agentAccount: () => selectAccount('agent'),
+    ...createAgentText(request, id => selectedKey('agent', id), () => controller.signal),
     ...createImages(request, recovery.signal, id => selectedKey('image', id)),
     ...createSubmissions(vault, request, recovery.signal, sourceFor, id => selectedKey('h3', id)),
     async protectH3(task) {

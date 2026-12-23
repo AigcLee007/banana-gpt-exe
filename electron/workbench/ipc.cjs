@@ -41,7 +41,8 @@ function register(ipc, getMain, getRuntime) {
   }
 }
 const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
-  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE'])
+  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE',
+  'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_RESULT_UNKNOWN'])
 
 function registerConnection(ipc, getMain, getConnection) {
   const empty = args => args.length === 0
@@ -50,6 +51,9 @@ function registerConnection(ipc, getMain, getConnection) {
     submitH3: ['submitH3', args => args.length === 1 && validLocalId(args[0]?.localId)],
     cancelH3: ['cancelH3', args => args.length === 1 && validLocalId(args[0])],
     imageAccount: ['imageAccount', empty],
+    agentAccount: ['agentAccount', empty],
+    submitAgentText: ['submitAgentText', args => args.length === 1 && validLocalId(args[0]?.localId)],
+    cancelAgentText: ['cancelAgentText', args => args.length === 1 && validLocalId(args[0])],
     submitImage: ['submitImage', args => args.length === 1 && validLocalId(args[0]?.localId)],
     nextImage: ['nextImage', args => args.length === 1 && validLocalId(args[0])],
     cancelImage: ['cancelImage', args => args.length === 1 && validLocalId(args[0])],

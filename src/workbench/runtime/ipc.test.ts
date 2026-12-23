@@ -145,6 +145,8 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
   })
   const api = globals.get('workbench')!
   expect(Object.keys(api).sort()).toEqual([
+    'agentAccount',
+    'cancelAgentText',
     'cancelH3',
     'cancelImage',
     'chooseProject',
@@ -169,6 +171,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     'sealH3',
     'start',
     'stop',
+    'submitAgentText',
     'submitH3',
     'submitImage',
   ])
@@ -220,6 +223,9 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   )
   const list = handlers.get('workbench:listModels')
   const balance = handlers.get('workbench:queryBalance')
+  await expect(handlers.get('workbench:agentAccount')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(handlers.get('workbench:submitAgentText')({ ...event, senderFrame: {} }, { localId: 'turn' })).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(handlers.get('workbench:cancelAgentText')(event, '../bad')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(balance(event, { apiKey: 'other' })).rejects.toThrow('WORKBENCH_DENIED')
   await expect(balance({ ...event, senderFrame: {} })).rejects.toThrow('WORKBENCH_DENIED')
   for (const req of [

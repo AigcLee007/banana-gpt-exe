@@ -43,6 +43,14 @@ export type ImagePost = {
 export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export interface WorkbenchBridge {
   imageAccount(): Promise<{accountId:string; mask:string}>
+  agentAccount(): Promise<{accountId:string; mask:string}>
+  submitAgentText(job: {
+    localId: string
+    accountId: string
+    model: string
+    input: { role: 'user' | 'assistant'; content: string }[]
+  }): Promise<{ text: string }>
+  cancelAgentText(id: string): Promise<void>
   submitImage(job: ImagePost): Promise<ImageFrame | {rejected:number} |
     {partial:false; images:{mime:'image/png'|'image/jpeg'|'image/webp'; b64:string}[]}>
   nextImage(localId:string): Promise<ImageFrame>
