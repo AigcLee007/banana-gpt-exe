@@ -735,3 +735,74 @@ it('cancels only the selected image, never replays an ambiguous POST or forwards
   await expect(c.submitImage({...job,localId:'other'})).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
   expect(calls).toBe(2)
 })
+
+function geminiJob(model:string, accountId:string, imageSize='4K') {
+  const payload = {
+    contents:[{parts:[{text:'river'},{inlineData:{mimeType:'image/png',data:'YWJj'}}]}],
+    generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio:'16:9',imageSize}},
+  }
+  return {localId:'gemini-'+imageSize, accountId, fields:{model,payload}}
+}
+
+it.each([
+  ['gemini-3-pro-image-preview','/v1beta/models/gemini-3-pro-image-preview:generateContent'],
+  ['nano-banana-2.1-L','/v1beta/models/gemini-nano-banana-2.1:generateContent'],
+  ['gemini-nano-banana-3-offical','/nano-banana/v1beta/models/gemini-nano-banana-3-offical:generateContent'],
+  ['gemini-nano-banana-3','/routek-banana3/v1beta/models/gemini-nano-banana-3:generateContent'],
+])('locks native %s to its registered site path, preserves image types and never forwards secrets',async (model,path)=>{
+  const {open}=fixture()
+  const sent: {url:string;init:RequestInit}[]=[]
+  const c=createConnection({vault:open(),revoke(){},request:async(url:string,init:RequestInit)=>{
+    if(url.endsWith('/models')) return Response.json({data:[]})
+    sent.push({url,init})
+    return Response.json({secret:key,candidates:[{content:{parts:[
+      {text:key},{inlineData:{mimeType:'image/png',data:'YWJj'}},
+      {inline_data:{mime_type:'image/jpeg',data:'ZGVm'}},
+    ]}}]})
+  }})
+  await c.connect(key)
+  const {accountId}=await c.imageAccount()
+  const plugin=model.startsWith('gemini-nano-banana-3')
+  for (const size of plugin ? ['1K','2K','4K','8K'] : ['1K','2K','4K']) {
+    const job=geminiJob(model,accountId,size)
+    if(plugin) {
+      Object.assign(job.fields.payload.generationConfig,{thinkingConfig:{thinkingLevel:'minimal'}})
+      Object.assign(job.fields.payload,{tools:[{googleSearch:{}}],transparentBackground:true,background:'transparent'})
+      if(size!=='8K') Object.assign(job.fields.payload,{layer_decomposition:true,layer_decomposition_options:{}})
+    }
+    expect(await c.submitImage(job)).toEqual({images:[{mime:'image/png',b64:'YWJj'},{mime:'image/jpeg',b64:'ZGVm'}],partial:false})
+    const req=sent.at(-1)!
+    expect(req.url).toBe('https://vip.aittco.com'+path)
+    expect(req.init).toMatchObject({method:'POST',redirect:'error',credentials:'omit'})
+    expect(new Headers(req.init.headers).get('authorization')).toBe('Bearer '+key)
+    expect(JSON.parse(String(req.init.body))).toEqual(job.fields.payload)
+  }
+})
+
+it('rejects unsupported Gemini fields, remote references, stale accounts and untrusted responses',async()=>{
+  const {open}=fixture()
+  let count=0
+  const c=createConnection({vault:open(),revoke(){},request:async (url:string)=>{
+    if(url.endsWith('/models')) return Response.json({data:[]})
+    count++
+    return Response.json({error:key,candidates:[{content:{parts:[{inlineData:{data:'https://other.invalid',mimeType:'image/png'}}]}}]})
+  }})
+  await c.connect(key)
+  const {accountId}=await c.imageAccount()
+  const job=geminiJob('gemini-3-pro-image-preview',accountId)
+  const payload=job.fields.payload
+  for(const extra of [{tools:[{googleSearch:{}}]}, {apiKey:key}, {contents:[{parts:[{text:'x'},{fileData:{fileUri:'https://other.invalid'}}]}]},
+    {generationConfig:{...payload.generationConfig,thinkingConfig:{thinkingLevel:'high'}}}]) {
+    await expect(c.submitImage({...job,fields:{...job.fields,payload:{...payload,...extra}}})).rejects.toThrow('BAD_REQUEST')
+  }
+  await expect(c.submitImage(geminiJob(job.fields.model,accountId,'8K'))).rejects.toThrow('BAD_REQUEST')
+  const layered=geminiJob('gemini-nano-banana-3',accountId,'8K')
+  Object.assign(layered.fields.payload,{layer_decomposition:true,layer_decomposition_options:{}})
+  await expect(c.submitImage(layered)).rejects.toThrow('BAD_REQUEST')
+  expect(count).toBe(0)
+  await expect(c.submitImage(job)).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  await expect(c.submitImage(job)).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
+  c.disconnect()
+  await expect(c.submitImage({...job,localId:'new'})).rejects.toThrow('STALE_PROFILE')
+  expect(count).toBe(1)
+})

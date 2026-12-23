@@ -1,3 +1,4 @@
+const { geminiPath, validGemini, geminiResult } = require('./geminiImage.cjs')
 const { origin } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const limit = 128 * 1024 * 1024
@@ -8,6 +9,7 @@ const only = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj
 function valid(job) {
   if (!only(job,['localId','accountId','fields','files']) || !validLocalId(job.localId) || !validLocalId(job.accountId)) return false
   const f = job.fields
+  if (geminiPath(f?.model)) return !Object.hasOwn(job,'files') && validGemini(f,limit)
   if (!only(f,['model','prompt','size','quality','output_format','moderation','response_format']) ||
       !models.includes(f.model) || typeof f.prompt !== 'string' || !f.prompt.trim() || f.prompt.length > 65536 ||
       typeof f.size !== 'string' || !/^(auto|[1-9]\d{1,4}x[1-9]\d{1,4})$/.test(f.size) ||
@@ -34,8 +36,9 @@ function image(item, partial = false) {
 }
 
 // Consume one preview at a time. Never expose service errors, headers or remote URLs.
-async function* results(response) {
+async function* results(response, gemini) {
   const stream = response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')
+  if (stream && gemini) throw Error()
   let text = '', total = 0
   const decoder = new TextDecoder()
   for await (const chunk of response.body) {
@@ -57,7 +60,8 @@ async function* results(response) {
     }
   }
   if (stream) throw Error()
-  yield image(JSON.parse(text + decoder.decode()).data?.[0])
+  const payload = JSON.parse(text + decoder.decode())
+  yield gemini ? geminiResult(payload) : image(payload.data?.[0])
 }
 
 function createImages(request, lifetime, selectedKey) {
@@ -93,7 +97,8 @@ function createImages(request, lifetime, selectedKey) {
     const {localId:id,files} = job
     if (seen.has(id)) throw Error('IMAGE_RESULT_UNKNOWN')
     const headers = {Authorization:'Bearer ' + selectedKey(job.accountId)}
-    const fields = {...job.fields,response_format:'b64_json'}
+    const path = geminiPath(job.fields.model)
+    const fields = path ? job.fields.payload : {...job.fields,response_format:'b64_json'}
     let body
     if (files) {
       body = new FormData()
@@ -111,7 +116,7 @@ function createImages(request, lifetime, selectedKey) {
     active.set(id,state)
     seen.add(id)
     try {
-      const response = await request(origin + '/v1/images/' + (files ? 'edits' : 'generations'), {
+      const response = await request(origin + (path ?? (files ? '/v1/images/edits' : '/v1/images/generations')), {
         method:'POST', redirect:'error', credentials:'omit', headers, body, signal:controller.signal,
       })
       if (controller.signal.aborted || response.redirected) throw Error()
@@ -120,7 +125,7 @@ function createImages(request, lifetime, selectedKey) {
         if (response.status >= 400 && response.status < 500 && response.status !== 408) return {rejected:response.status}
         throw Error()
       }
-      state.reader = results(response)
+      state.reader = results(response, Boolean(path))
       return await nextImage(id)
     } catch {
       cancelImage(id)
