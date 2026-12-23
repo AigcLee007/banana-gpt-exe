@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { createInterface } from 'node:readline'
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,7 +24,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
     for (const fault of ['disconnect', 'truncated', 'timeout', 'partial', 'invalid', 'crash']) {
       await t.test(`${stage} ${fault}`, async () => {
         const cwd = mkdtempSync(join(root, 'aittco-r2-'))
-        const file = join(cwd, 'workspace', 'project', 'sub', 'item.txt')
+        const ancestor = join(cwd, 'workspace')
+        const file = join(ancestor, 'project', 'sub', 'item.txt')
         const mode = fault === 'crash' ? `crash-${stage}` : 'review-short'
         const host = spawn(exe, [mode], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
         const done = once(host, 'close')
@@ -35,6 +36,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             host.stdin.write('check\n')
             assert.equal((await lines.next()).value, 'match')
             assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
+            assert.throws(() => renameSync(ancestor, ancestor + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           }
           const start = performance.now()
           if (fault === 'disconnect') host.stdin.end()
@@ -50,6 +52,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           assert.deepEqual(await done, [0, null])
           writeFileSync(file, 'released')
           renameSync(file, file + '.released')
+          renameSync(ancestor, ancestor + '.released')
         } finally {
           if (!host.stdin.writableEnded) host.stdin.end()
           await done
@@ -57,7 +60,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
     }
   }
-  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited', 'ancestor']) {
+  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
       const ancestor = join(cwd, 'workspace')
@@ -81,6 +84,10 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
       try {
         assert.equal((await lines.next()).value, 'ready')
+        if (scenario === 'private') {
+          assert.equal(readFileSync(join(ancestor, 'private.txt'), 'utf8'), 'outside')
+          assert.equal(readFileSync(join(cwd, 'control', 'boundary'), 'utf8'), 'list-denied,read-denied,write-denied')
+        }
         const call = { toolCallId: 'call', tool: 'read', path: 'sub/item.txt' }
         const { approvalId } = auth.check(call)
         assert.ok(approvalId)
@@ -92,18 +99,24 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             renameSync(join(cwd, 'alternate'), ancestor)
             renameSync(join(ancestor + '.old', 'project'), join(ancestor, 'project'))
           }
+          if (scenario === 'junction' || scenario === 'missing') {
+            renameSync(ancestor, ancestor + '.old')
+            if (scenario === 'junction') symlinkSync(ancestor + '.old', ancestor, 'junction')
+          }
           if (scenario === 'replaced') renameSync(file, file + '.old')
           if (scenario === 'replaced' || scenario === 'edited') writeFileSync(file, 'changed')
           host.stdin.write('check\n')
           const status = (await lines.next()).value
-          assert.equal(status, ({ replaced: 'file', edited: 'content', ancestor: 'ancestor' })[scenario] ?? 'match')
+          assert.equal(status, ({ replaced: 'file', edited: 'content', ancestor: 'ancestor', junction: 'ancestor', missing: 'ancestor' })[scenario] ?? 'match')
+          if (status === 'ancestor') assert.equal(existsSync(join(cwd, 'request', 'check')), false)
           if (status === 'match') {
             version = 'initial'
             assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
+            assert.throws(() => renameSync(ancestor, ancestor + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           }
-          if (['accepted', 'rejected', 'replaced', 'edited', 'ancestor'].includes(scenario)) {
+          if (['accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private'].includes(scenario)) {
             const decision = scenario === 'rejected' ? 'reject' : 'accept'
-            assert.equal(auth.resolve({ ...reply, decision }, call), scenario === 'accepted')
+            assert.equal(auth.resolve({ ...reply, decision }, call), scenario === 'accepted' || scenario === 'private')
             // Even a later matching snapshot cannot revive a consumed approval.
             version = 'initial'
             assert.equal(auth.resolve(reply, call), false)
@@ -118,8 +131,11 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         assert.equal(auth.resolve(reply, call), false)
         assert.equal((await lines.next()).value, 'stopped')
         assert.deepEqual(await done, [0, null])
+        if (scenario === 'junction') unlinkSync(ancestor)
+        if (scenario === 'junction' || scenario === 'missing') renameSync(ancestor + '.old', ancestor)
         writeFileSync(file, 'released')
         renameSync(file, file + '.released')
+        renameSync(ancestor, ancestor + '.released')
       } finally {
         if (host.exitCode === null && !host.stdin.writableEnded) run.abort()
         await done

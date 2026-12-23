@@ -140,16 +140,20 @@ static class WindowsIsolation {
             default: return "invalid";
         }
     }
-    static void ReviewHost(IntPtr process, ref IntPtr job, int timeout) {
+    static void ReviewHost(IntPtr process, ref IntPtr job, int timeout, WindowsSnapshot.WorkspaceGuard guard) {
         AwaitReviewFile(process, @"control\ready");
+        guard.ReleaseForReview();
         Console.WriteLine("ready");
         var action = ReadCommand(timeout);
         if (action == "check") {
-            File.WriteAllText(@"request\check", "");
-            AwaitReviewFile(process, @"control\status");
-            var status = File.ReadAllText(@"control\status");
-            if (status != "match" && status != "file" && status != "content" && status != "ancestor")
-                throw new Exception("Unexpected review status");
+            string status = "ancestor";
+            if (guard.Recheck()) {
+                File.WriteAllText(@"request\check", "");
+                AwaitReviewFile(process, @"control\status");
+                status = File.ReadAllText(@"control\status");
+                if (status != "match" && status != "file" && status != "content")
+                    throw new Exception("Unexpected review status");
+            }
             Console.WriteLine(status);
             action = ReadCommand(timeout);
         }
@@ -199,6 +203,7 @@ static class WindowsIsolation {
         var startup = new StartupEx { size = Marshal.SizeOf(typeof(StartupEx)), attributes = Marshal.AllocHGlobal(size) };
         var info = new ProcessInfo();
         var job = CreateJobObject(zero, null);
+        WindowsSnapshot.WorkspaceGuard guard = null;
         bool initialized = false, assigned = false;
         try {
             Check(job != zero);
@@ -213,10 +218,11 @@ static class WindowsIsolation {
             Check(CreateProcess(exe, cmd, zero, zero, false, 0x08080004, zero, Directory.GetCurrentDirectory(), ref startup, out info));
             Check(AssignProcessToJobObject(job, info.process));
             assigned = true;
+            if (listener == null) guard = new WindowsSnapshot.WorkspaceGuard();
             Check(ResumeThread(info.thread) != uint.MaxValue);
             if (listener == null) {
                 if (supervised) Console.WriteLine(info.pid);
-                ReviewHost(info.process, ref job, timeout);
+                ReviewHost(info.process, ref job, timeout, guard);
                 return;
             }
             var watch = Stopwatch.StartNew();
@@ -246,6 +252,7 @@ static class WindowsIsolation {
             if (job != zero) CloseHandle(job);
             if (info.thread != zero) CloseHandle(info.thread);
             if (info.process != zero) { WaitForSingleObject(info.process, 3000); CloseHandle(info.process); }
+            if (guard != null) guard.Dispose();
             if (initialized) DeleteProcThreadAttributeList(startup.attributes);
             Marshal.FreeHGlobal(startup.attributes);
         }
@@ -272,8 +279,13 @@ static class WindowsIsolation {
                 using (var identity = WindowsIdentity.GetCurrent())
                     Check(GetTokenInformation(identity.Token, 29, out container, 4, out used));
                 if (container != 1) return 2;
+                try { Directory.GetFileSystemEntries("workspace"); return 2; }
+                catch (UnauthorizedAccessException) { }
+                try { File.ReadAllBytes(@"workspace\private.txt"); return 2; }
+                catch (UnauthorizedAccessException) { }
                 try { File.WriteAllText(@"workspace\project\forbidden", ""); return 2; }
                 catch (UnauthorizedAccessException) { }
+                File.WriteAllText(@"control\boundary", "list-denied,read-denied,write-denied");
                 WindowsSnapshot.Review();
                 return 0;
             }
@@ -302,8 +314,9 @@ static class WindowsIsolation {
                 if (review) {
                     Grant("control", identity, FileSystemRights.Modify);
                     Grant("request", identity, FileSystemRights.Read);
-                    Grant("workspace", identity, FileSystemRights.Read);
-                    Grant("alternate", identity, FileSystemRights.Read);
+                    Grant(@"workspace\project", identity, FileSystemRights.Read);
+                    Directory.CreateDirectory("alternate");
+                    File.WriteAllText(@"workspace\private.txt", "outside");
                     Directory.CreateDirectory(@"workspace\project\sub");
                     File.WriteAllText(@"workspace\project\sub\item.txt", "initial");
                     if (crash) SuperviseCrash(marker, mode == "crash-locked");

@@ -48,6 +48,39 @@ static class WindowsSnapshot {
         public string digest;
     }
 
+    // Only the job owner opens the ancestor. The worker never receives this handle.
+    public sealed class WorkspaceGuard : IDisposable {
+        SafeFileHandle held;
+        FileInfoByHandle original;
+
+        public WorkspaceGuard() {
+            held = Open("workspace", true);
+            if (Inspect(held, true, out original) != null) {
+                Dispose();
+                throw new IOException();
+            }
+        }
+
+        public void ReleaseForReview() {
+            held.Dispose();
+            held = null;
+        }
+
+        public bool Recheck() {
+            if (held != null) throw new InvalidOperationException();
+            try {
+                held = Open("workspace", true);
+                FileInfoByHandle current;
+                return Inspect(held, true, out current) == null && Same(original, current);
+            } catch (IOException) { return false; }
+              catch (UnauthorizedAccessException) { return false; }
+        }
+
+        public void Dispose() {
+            if (held != null) held.Dispose();
+        }
+    }
+
     // Keep every checked component open until the caller finishes its lock checks.
     static string Capture(Snapshot previous, Snapshot current, Action locked = null, bool pause = false) {
         using (var ancestor = Open("workspace", true)) {
@@ -95,7 +128,7 @@ static class WindowsSnapshot {
 
     public static void Review() {
         var first = new Snapshot();
-        if (Capture(null, first) != "initial") throw new IOException();
+        if (CaptureProject(null, first, null) != "initial") throw new IOException();
         File.WriteAllText(@"control\ready", "");
         var timer = System.Diagnostics.Stopwatch.StartNew();
         while (!File.Exists(@"request\check")) {
@@ -107,7 +140,7 @@ static class WindowsSnapshot {
             File.Move(@"control\status.tmp", @"control\status");
             System.Threading.Thread.Sleep(15000);
         };
-        string result = Capture(first, new Snapshot(), () => publish("match"));
+        string result = CaptureProject(first, new Snapshot(), () => publish("match"));
         if (result != "released") publish(result);
     }
 
