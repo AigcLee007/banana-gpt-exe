@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +38,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             host.stdin.write('check\n')
             assert.equal((await lines.next()).value, 'match')
             if (stage === 'delivered') {
-              host.stdin.write('read\n')
+              host.stdin.write('read 10000\n')
               assert.equal((await lines.next()).value, 'delivered')
               assert.ok(existsSync(join(cwd, 'control', 'received')))
             }
@@ -46,7 +47,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           }
           const start = performance.now()
           if (fault === 'disconnect') host.stdin.end()
-          if (fault === 'truncated') host.stdin.end(({ pending: 'check', locked: 'read', delivered: 'consume' })[stage])
+          if (fault === 'truncated') host.stdin.end(({ pending: 'check', locked: 'read 1000', delivered: 'consume' })[stage])
           if (fault === 'partial') host.stdin.write(stage === 'delivered' ? 'consume' : 'stop')
           if (fault === 'invalid') host.stdin.write(({ pending: 'unexpected', locked: 'consume', delivered: 'read' })[stage] + '\n')
           if (fault === 'crash') host.stdin.write('crash\n')
@@ -73,7 +74,11 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
   }
   const revokeAfter = ['delivered-run', 'delivered-account', 'delivered-project', 'delivered-window']
   const denyBefore = ['expired', 'elapsed', 'lease-closed', 'run-stopped', 'job-lost', 'network-unknown', 'expired-in-inspect']
-  for (const scenario of [...denyBefore, 'expired-in-review', ...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
+  const invalidFrames = new Map([
+    ['unbounded', 'read'], ['zero', 'read 0'], ['negative', 'read -1'], ['extended', 'read 10001'],
+    ['overflow', 'read 4294967296'], ['leading-zero', 'read 010'], ['suffix', 'read 50x'],
+  ])
+  for (const scenario of ['in-transit', ...invalidFrames.keys(), ...denyBefore, 'expired-in-review', ...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
     'ancestor', 'junction', 'missing', 'private', 'singleFile', 'early', 'repeat', 'gone', 'busy', 'retarget']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
@@ -91,6 +96,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       let stopped = 'stopped'
       const consume = ['accepted', 'private', 'singleFile', 'repeat'].includes(scenario)
       const permitted = consume || revokeAfter.includes(scenario)
+      const approved = permitted || scenario === 'in-transit' || invalidFrames.has(scenario)
       // Offline capabilities only. Never derive network isolation from a loopback timeout.
       const scope = { runId: 'run', projectId: 'project', accountId: 'account' }
       const capabilities = { restrictedToken: true, jobObject: true, filesystemBoundary: true, networkDenied: true }
@@ -137,7 +143,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         version = null
         const reply = { runId: 'run', approvalId, decision: 'accept' }
         if (scenario === 'early') {
-          host.stdin.write('read\n')
+          host.stdin.write('read 1000\n')
           stopped = 'stopped-invalid'
         } else if (scenario !== 'pending') {
           if (scenario === 'ancestor') {
@@ -169,7 +175,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             const target = scenario === 'retarget' ? { ...call, path: 'sub/neighbor.txt' } : call
             if (scenario === 'expired-in-review') wall = 3000
             const take = auth.prepareRead({ ...reply, decision }, target)
-            assert.equal(typeof take === 'function', permitted || denyBefore.includes(scenario))
+            assert.equal(typeof take === 'function', approved || denyBefore.includes(scenario))
+            if (scenario === 'in-transit') ticks = 1900
             if (scenario === 'expired') wall = 3000
             if (scenario === 'elapsed') ticks = 2000
             if (scenario === 'lease-closed') lease.close()
@@ -178,13 +185,20 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             if (scenario === 'network-unknown') capabilities.networkDenied = false
             if (scenario === 'expired-in-inspect') expireInInspect = true
             const accepted = take?.() ?? false
-            assert.equal(accepted, permitted)
+            assert.equal(accepted, approved)
             if (denyBefore.includes(scenario) || scenario === 'expired-in-review') {
               assert.equal(host.stdin.writableEnded, true)
               assert.equal(lease.authorize(scope, 'read'), false)
             }
             if (accepted) {
-              host.stdin.write('read\n')
+              const budget = lease.readBudgetMs(scope)
+              assert.equal(budget, scenario === 'in-transit' ? 100 : 2000)
+              host.stdin.write(invalidFrames.get(scenario) ?? `read ${budget}`)
+              if (scenario === 'in-transit') await delay(200)
+              host.stdin.write('\n')
+              if (!permitted) stopped = scenario === 'in-transit' ? 'stopped-expired' : 'stopped-invalid'
+            }
+            if (permitted) {
               assert.equal((await lines.next()).value, 'delivered')
               assert.ok(existsSync(join(cwd, 'control', 'received')))
               assert.equal(existsSync(join(cwd, 'control', 'reading')), false)
@@ -194,7 +208,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
               }
               assert.equal(readFileSync(file, 'utf8'), 'initial')
               if (scenario === 'repeat') {
-                host.stdin.write('read\n')
+                host.stdin.write('read 2000\n')
                 stopped = 'stopped-invalid'
               }
             }
@@ -204,7 +218,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             assert.equal(auth.resolve(reply, call), false)
           }
         }
-        if (stopped === 'stopped-invalid') {
+        if (stopped !== 'stopped') {
           host.stdin.end()
           auth.revoke()
         } else if (scenario === 'account' || scenario === 'delivered-account') account.abort()
@@ -217,6 +231,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         assert.equal((await lines.next()).value, stopped)
         assert.deepEqual(await done, [0, null])
         assert.equal(existsSync(join(cwd, 'request', 'handle')), permitted)
+        assert.equal(existsSync(join(cwd, 'control', 'received')), permitted)
         assert.equal(existsSync(join(cwd, 'request', 'consume')), consume)
         assert.equal(existsSync(join(cwd, 'control', 'reading')), consume)
         assert.equal(existsSync(join(cwd, 'control', 'read-only')), consume)

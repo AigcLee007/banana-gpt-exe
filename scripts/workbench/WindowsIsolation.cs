@@ -129,6 +129,11 @@ static class WindowsIsolation {
         return input.Result;
     }
     static string ReadCommand(int timeout) {
+        int ignored;
+        return ReadCommand(timeout, out ignored);
+    }
+    static string ReadCommand(int timeout, out int budget) {
+        budget = 0;
         string command;
         try { command = ReadFrame(Console.In, timeout); }
         catch (TimeoutException) { return "timeout"; }
@@ -136,8 +141,16 @@ static class WindowsIsolation {
             if (e.InnerException is IOException) return "disconnect";
             throw;
         }
+        if (command.StartsWith("read ", StringComparison.Ordinal)) {
+            if (command.Length < 6 || command.Length > 10 || command[5] == '0') return "invalid";
+            for (int i = 5; i < command.Length; i++) {
+                if (command[i] < '0' || command[i] > '9') return "invalid";
+                budget = budget * 10 + (command[i] - '0');
+            }
+            return budget <= 10000 ? "read" : "invalid";
+        }
         switch (command) {
-            case "check": case "stop": case "crash": case "read": case "consume": return command;
+            case "check": case "stop": case "crash": case "consume": return command;
             default: return "invalid";
         }
     }
@@ -148,14 +161,20 @@ static class WindowsIsolation {
         uint count, out uint written, IntPtr overlapped);
     [DllImport(Kernel, SetLastError=true)] static extern bool GetFileSizeEx(SafeFileHandle handle, out long size);
 
-    static void SendFile(IntPtr process, FileStream stream) {
+    static bool SendFile(IntPtr process, FileStream stream, DateTime start, Stopwatch timer, int budget) {
         IntPtr copy;
+        var source = GetCurrentProcess();
+        var file = stream.SafeFileHandle;
+        var elapsed = DateTime.UtcNow - start;
+        if (elapsed < TimeSpan.Zero || elapsed.TotalMilliseconds >= budget || timer.ElapsedMilliseconds >= budget)
+            return false;
         // DUPLICATE_SAME_ACCESS preserves the read-only access of the original handle.
-        Check(DuplicateHandle(GetCurrentProcess(), stream.SafeFileHandle, process, out copy, 0, false, 2));
+        Check(DuplicateHandle(source, file, process, out copy, 0, false, 2));
         File.WriteAllText(@"request\handle.tmp", copy.ToInt64().ToString());
         File.Move(@"request\handle.tmp", @"request\handle");
         AwaitReviewFile(process, @"control\received");
         Console.WriteLine("delivered");
+        return true;
     }
 
     static void ConsumeFile(IntPtr process) {
@@ -220,10 +239,18 @@ static class WindowsIsolation {
         var action = ReadCommand(timeout);
         if (action == "check") {
             var status = guard.Recheck(stream => {
+                // Start before Node can sample the remaining lease. Conservatively charge
+                // the whole round trip, including partial frames and supervisor forwarding.
+                var timer = Stopwatch.StartNew();
+                var start = DateTime.UtcNow;
                 Console.WriteLine("match");
-                action = ReadCommand(timeout);
+                int budget;
+                action = ReadCommand(timeout, out budget);
                 if (action == "read") {
-                    SendFile(process, stream);
+                    if (!SendFile(process, stream, start, timer, budget)) {
+                        action = "expired";
+                        return;
+                    }
                     action = ReadCommand(timeout);
                     if (action == "consume") {
                         ConsumeFile(process);
@@ -236,7 +263,7 @@ static class WindowsIsolation {
                 action = ReadCommand(timeout);
             }
         }
-        if (action != "stop" && action != "disconnect" && action != "timeout") action = "invalid";
+        if (action != "stop" && action != "disconnect" && action != "timeout" && action != "expired") action = "invalid";
         if (WaitForSingleObject(process, 0) != 258)
             throw new Exception("Missing live cancellation");
         Check(CloseHandle(job));
@@ -264,8 +291,9 @@ static class WindowsIsolation {
                         Console.WriteLine("match");
                     }
                     if (mode == "crash-delivered") {
-                        if (ReadCommand(3000) != "read") throw new IOException();
-                        owner.StandardInput.WriteLine("read");
+                        int budget;
+                        if (ReadCommand(3000, out budget) != "read") throw new IOException();
+                        owner.StandardInput.WriteLine("read " + budget.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         if (ReadFrame(owner.StandardOutput, 6000) != "delivered") throw new IOException();
                         Console.WriteLine("delivered");
                     }
