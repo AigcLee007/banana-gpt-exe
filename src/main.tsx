@@ -16,6 +16,10 @@ async function bootstrap() {
   }
   let storage: Storage | undefined
   try { storage = window.localStorage } catch { /* Storage is optional. */ }
+  if (window.workbench && !window.__AAP__?.baseUrl) {
+    const { preflightCredentials } = await import('./workbench/runtime/migrateCredentials')
+    preflightCredentials(storage)
+  }
   await Promise.all([loadImageLineCatalog(window.location, storage), loadImageModelCatalog(window.location, storage)])
   await import('./startApp')
 }
