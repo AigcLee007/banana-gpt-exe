@@ -12,14 +12,26 @@ function createRuntime(journal, notify, principal = () => 'local') {
 
   function finish(run, kind, payload) {
     if (current !== run) return
-    const event = journal.append(run.id, kind, payload)
     clearTimeout(run.timer)
+    run.controller.abort()
+    const event = journal.append(run.id, kind, payload)
     current = null
     publish(event)
   }
 
+  function cancel(run) {
+    if (!run || run.controller.signal.aborted) return
+    try {
+      finish(run, 'run.cancelled', { summary: '已停止' })
+    } catch (error) {
+      current = null
+      offline = true
+      throw error
+    }
+  }
+
   function verify(run) {
-    if (current !== run) return
+    if (current !== run || run.controller.signal.aborted) return
     try {
       const events = journal.replay(run.id, 0)
       if (events.length !== run.expected || events.some((e, i) => e.runId !== run.id || e.seq !== i + 1)) {
@@ -44,22 +56,26 @@ function createRuntime(journal, notify, principal = () => 'local') {
 
   return {
     active: () => current !== null,
+    runSignal(id) {
+      return current && current.id === id && !current.controller.signal.aborted
+        ? current.controller.signal : null
+    },
     start(request) {
       if (offline || current) throw new Error('unavailable')
       const started = journal.start({ ...request, profileId: principal() }, {
         threadId: request.threadId, modelId: request.modelId, engine: 'local',
       })
-      const run = { id: request.runId, expected: 1 }
+      const run = { id: request.runId, expected: 1, controller: new AbortController() }
       current = run
       run.timer = setTimeout(() => verify(run), 900)
       publish(started)
       return { runId: run.id }
     },
     stop(id) {
-      if (current?.id === id) finish(current, 'run.cancelled', { summary: '已停止' })
+      if (current?.id === id) cancel(current)
     },
     cancelActive() {
-      if (current) finish(current, 'run.cancelled', { summary: '已停止' })
+      cancel(current)
     },
     replay(id, after) {
       if (offline) throw new Error('offline')

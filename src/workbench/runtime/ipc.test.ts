@@ -18,6 +18,37 @@ const request = {
   input: '',
   runId: crypto.randomUUID(),
 }
+it.each(['stop', 'cancel', 'complete', 'error'])('ends the main-only run lifetime on %s', reason => {
+  vi.useFakeTimers()
+  try {
+    const journal = {
+      start: () => ({ kind: 'run.started' }),
+      replay: () => Array.from({ length: journal.append.mock.calls.length + 1 },
+        (_, i) => ({ seq: i + 1, runId: request.runId })),
+      append: vi.fn((_id: string, kind: string) => {
+        if (reason === 'error') throw new Error('disk full')
+        return { kind }
+      }),
+    }
+    const runtime = createRuntime(journal, vi.fn())
+    runtime.start(request)
+    const signal = runtime.runSignal(request.runId)
+    expect(runtime.runSignal('other')).toBeNull()
+    runtime.stop('other')
+    expect(signal.aborted).toBe(false)
+    if (reason === 'stop') runtime.stop(request.runId)
+    else if (reason === 'cancel') runtime.cancelActive()
+    else if (reason === 'error') expect(() => runtime.cancelActive()).toThrow('disk full')
+    else vi.runAllTimers()
+    expect(signal.aborted).toBe(true)
+    expect(runtime.runSignal(request.runId)).toBeNull()
+    expect(runtime.active()).toBe(false)
+    if (reason === 'error') expect(() => runtime.start(request)).toThrow()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it.each([true, false])(
   'handles terminal commit failure without broadcasting phantom success, transient=%s',
   (transient) => {
