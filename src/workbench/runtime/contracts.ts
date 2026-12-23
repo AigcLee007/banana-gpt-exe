@@ -42,7 +42,8 @@ export type ImagePost = {
 export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export interface WorkbenchBridge {
   imageAccount(): Promise<{accountId:string; mask:string}>
-  submitImage(job: ImagePost): Promise<ImageFrame | {rejected:number}>
+  submitImage(job: ImagePost): Promise<ImageFrame | {rejected:number} |
+    {partial:false; images:{mime:'image/png'|'image/jpeg'|'image/webp'; b64:string}[]}>
   nextImage(localId:string): Promise<ImageFrame>
   cancelImage(localId:string): Promise<void>
   h3Account(): Promise<H3Account>

@@ -5,10 +5,15 @@ import type { CallApiOptions, CallApiResult } from './imageApiShared'
 
 export type NativeImage = {localId:string; accountId:string; signal:AbortSignal}
 
+export function isWorkbenchGemini(model:string) {
+  return ['gemini-3-pro-image-preview','nano-banana-2.1-L','gemini-nano-banana-3-offical','gemini-nano-banana-3'].includes(model)
+}
+
 export function canUseImageAccount(profile: ApiProfile) {
   return typeof window !== 'undefined' && !!window.workbench && !window.__AAP__?.baseUrl &&
     profile.id !== 'portal-managed' && profile.provider === 'openai' && profile.apiMode === 'images' &&
-    isSiteUrl(profile.baseUrl) && ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K'].includes(profile.model)
+    isSiteUrl(profile.baseUrl) && (isWorkbenchGemini(profile.model) ||
+      ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K'].includes(profile.model))
 }
 
 export async function sendNativeImage(
@@ -32,6 +37,10 @@ export async function sendNativeImage(
   try {
     let frame = await bridge.submitImage(job)
     if ('rejected' in frame) throw Error('HTTP ' + frame.rejected)
+    if ('images' in frame) {
+      signal.throwIfAborted()
+      return { images: frame.images.map(({mime,b64}) => 'data:' + mime + ';base64,' + b64) }
+    }
     while (frame.partial) {
       signal.throwIfAborted()
       onPartial?.({image:'data:image/png;base64,' + frame.b64, partialImageIndex:frame.index})

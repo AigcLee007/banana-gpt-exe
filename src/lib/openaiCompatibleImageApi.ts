@@ -1,4 +1,4 @@
-import { sendNativeImage } from './nativeImage'
+import { isWorkbenchGemini, sendNativeImage } from './nativeImage'
 import { DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type CustomProviderDefinition, type CustomProviderPollMapping, type CustomProviderResultMapping, type CustomProviderSubmitMapping, type ImageApiResponse, type ImageResponseItem, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { dataUrlToBlob, imageDataUrlToPngBlob, maskDataUrlToPngBlob } from './canvasImage'
 import { getBananaModelRoute, getBananaRequestModel, getGeminiPluginPrefix, isBananaT3ImagesModel, isGeminiNativeModel, isNanoBanana3Model, isVisionaryImagesModel, normalizeBananaModelId } from './bananaModels'
@@ -981,6 +981,24 @@ async function parseResponsesApiStreamResponse(
 export async function callOpenAICompatibleImageApi(opts: CallApiOptions, profile: ApiProfile, customProvider?: CustomProviderDefinition | null): Promise<CallApiResult> {
   const resolvedModel = customProvider ? profile.model : normalizeBananaModelId(profile.model)
   const resolvedProfile = { ...profile, model: resolvedModel, ...(isVectorOrAnimatedFormat(opts.params.output_format) ? { streamImages: false } : {}) }
+
+  if (opts.nativeImage && isWorkbenchGemini(profile.model)) {
+    if (opts.maskDataUrl) throw Error('工作台 Gemini 生图不支持遮罩编辑，请改用参考图。')
+    if (customProvider || !isGeminiNativeModel(profile.model) || profile.model !== resolvedModel) {
+      throw Error('工作台 Gemini 线路已变更，未提交。')
+    }
+    assertImageInputPayloadSize(opts.inputImageDataUrls.reduce((sum, url) => sum + getDataUrlEncodedByteSize(url), 0))
+    if (opts.inputImageDataUrls.some(url => !/^data:image\/(png|jpeg|webp);base64,/i.test(url))) {
+      throw Error('请使用 PNG、JPEG 或 WebP 参考图。')
+    }
+    const spec = resolveGeminiRequestSpec(opts.params)
+    const result = await sendNativeImage(opts.nativeImage, {
+      model: profile.model,
+      payload: buildGeminiGenerateContentPayload(opts, profile),
+    })
+    const actualParams = {geminiAspectRatio:spec.aspectRatio, geminiImageSize:spec.imageSize, geminiOutputPixels:spec.outputPixels}
+    return {...result, actualParams, actualParamsList:result.images.map(() => actualParams)}
+  }
 
   if (customProvider) {
     const submit = opts.inputImageDataUrls.length && customProvider.editSubmit ? customProvider.editSubmit : customProvider.submit

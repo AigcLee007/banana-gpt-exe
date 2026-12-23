@@ -1,4 +1,4 @@
-import { canUseImageAccount } from './lib/nativeImage'
+import { canUseImageAccount, isWorkbenchGemini } from './lib/nativeImage'
 import type { GalleryFilters } from './lib/galleryPresentation'
 import { create } from 'zustand'
 import { withDesktopWork } from './lib/desktopWorkActivity'
@@ -2290,6 +2290,10 @@ export async function submitTask(options: { imageAccount?: {accountId:string; mo
 
   const choice = options.imageAccount
   if (choice) {
+    if (maskDraft && isWorkbenchGemini(activeProfile.model)) {
+      showToast('工作台 Gemini 生图不支持遮罩编辑，请改用参考图。', 'error')
+      return
+    }
     if (appMode !== 'gallery' || !canUseImageAccount(activeProfile) || !choice.accountId ||
         choice.model !== activeProfile.model || settings.activeProfileId === 'portal-managed' ||
         (await window.workbench!.imageAccount().catch(() => null))?.accountId !== choice.accountId) {

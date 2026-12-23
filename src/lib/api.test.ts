@@ -2212,3 +2212,44 @@ describe('bananaModels', () => {
     expect(normalizeBananaModelId('nano-banana-pro-official-t3')).toBe('nano-banana-pro-official-t3')
   })
 })
+
+describe('native Gemini image account', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+  const nativeImage = {localId:'gallery-task',accountId:'login',signal:new AbortController().signal}
+  it.each(['gemini-3-pro-image-preview','nano-banana-2.1-L','gemini-nano-banana-3-offical','gemini-nano-banana-3'])(
+    'routes %s through IPC without old keys and preserves all output formats',async model=>{
+      const submitImage = vi.fn(async (_job:unknown)=>({partial:false,images:[
+        {mime:'image/png',b64:'YQ=='},{mime:'image/webp',b64:'Yg=='},
+      ]}))
+      vi.stubGlobal('window',{workbench:{submitImage}})
+      const fetchMock = vi.spyOn(globalThis,'fetch').mockRejectedValue(Error('renderer request'))
+      const result = await callImageApi({
+        settings:createGeminiSettings(model,{baseUrl:'https://vip.aittco.com/v1'}),nativeImage,sourceMode:'gallery',
+        prompt:'river',inputImageDataUrls:['data:image/png;base64,aW5wdXQ='],
+        params:{...DEFAULT_PARAMS,n:1,geminiAspectRatio:'16:9',geminiImageSize:'4K',
+          nanoBanana3GoogleSearch:true,nanoBanana3ThinkingLevel:'LOW',nanoBanana3LayerDecomposition:true},
+      })
+      expect(fetchMock).not.toHaveBeenCalled()
+      const job=submitImage.mock.calls[0][0]
+      expect(JSON.stringify(job)).not.toContain('test-key')
+      expect(job).toMatchObject({localId:'gallery-task',accountId:'login',fields:{model,payload:{
+        contents:[{parts:[{text:'river'},{inlineData:{mimeType:'image/png',data:'aW5wdXQ='}}]}],
+        generationConfig:{imageConfig:{aspectRatio:'16:9',imageSize:'4K'}},
+      }}})
+      if(model.startsWith('gemini-nano-banana-3')) expect(job).toMatchObject({fields:{payload:{
+        tools:[{googleSearch:{}}],layer_decomposition:true,generationConfig:{thinkingConfig:{thinkingLevel:'minimal'}},
+      }}})
+      else expect(JSON.stringify(job)).not.toContain('googleSearch')
+      expect(result.images).toEqual(['data:image/png;base64,YQ==','data:image/webp;base64,Yg=='])
+      expect(result.actualParamsList).toHaveLength(2)
+      expect(result.actualParams).toMatchObject({geminiImageSize:'4K',geminiOutputPixels:'5504x3072'})
+    })
+  it('does not silently discard a mask or fall back to a renderer call',async()=>{
+    const submitImage=vi.fn()
+    vi.stubGlobal('window',{workbench:{submitImage}})
+    await expect(callImageApi({settings:createGeminiSettings('gemini-3-pro-image-preview',{baseUrl:'https://vip.aittco.com'}),
+      nativeImage,sourceMode:'gallery',prompt:'river',inputImageDataUrls:[],maskDataUrl:'data:image/png;base64,YQ==',
+      params:{...DEFAULT_PARAMS,n:1}})).rejects.toThrow(/遮罩/)
+    expect(submitImage).not.toHaveBeenCalled()
+  })
+})
