@@ -12,8 +12,23 @@ test('reuse the current site profile only by explicit request and keep historica
   })
   try {
     await app.evaluate(() => {
+      let queries = 0
       globalThis.fetch = async (url, init) => {
-        if (url !== 'https://vip.aittco.com/v1/models' || init?.redirect !== 'error') throw Error('unexpected')
+        if (
+          url === 'https://vip.aittco.com/v1/videos/remote-ok' &&
+          init?.method === 'GET' &&
+          init.redirect === 'error' &&
+          new Headers(init.headers).get('Authorization') === 'Bearer offline-existing-key'
+        ) {
+          if (++queries > 1) return new Response('offline-expired', { status: 401 })
+          return Response.json({
+            status: 'in_progress',
+            progress: 42,
+            error: 'offline-hidden',
+          })
+        }
+        if (url !== 'https://vip.aittco.com/v1/models' || init?.redirect !== 'error')
+          throw Error('unexpected')
         if (new Headers(init.headers).get('Authorization') !== 'Bearer offline-existing-key') {
           return new Response(null, { status: 401 })
         }
@@ -38,7 +53,14 @@ test('reuse the current site profile only by explicit request and keep historica
             appMode: 'gallery',
             settings: {
               ...settings,
-              profiles: [{ ...settings, id: 'old', name: '测试配置', provider: 'openai' }],
+              profiles: [
+                {
+                  ...settings,
+                  id: 'old',
+                  name: '测试配置',
+                  provider: 'openai',
+                },
+              ],
             },
             dismissedCodexCliPrompts: [settings.baseUrl + '\n' + settings.apiKey],
           },
@@ -58,11 +80,25 @@ test('reuse the current site profile only by explicit request and keep historica
           const tx = db.transaction('videoTasks', 'readwrite')
           tx.objectStore('videoTasks').put({
             id: 'legacy-task',
+            adapter: 'h3',
+            createdAt: 1798000000000,
             status: 'running',
             remoteTaskId: 'remote-test',
             apiProfile: {
               profileId: 'old',
               apiKey: 'offline-previous-key',
+              baseUrl: 'https://vip.aittco.com',
+            },
+          })
+          tx.objectStore('videoTasks').put({
+            id: 'matched',
+            adapter: 'h3',
+            createdAt: 1798001000000,
+            status: 'running',
+            remoteTaskId: 'remote-ok',
+            apiProfile: {
+              profileId: 'old',
+              apiKey: 'offline-existing-key',
               baseUrl: 'https://vip.aittco.com',
             },
           })
@@ -76,12 +112,24 @@ test('reuse the current site profile only by explicit request and keep historica
     await open.click()
     await expect(page.getByRole('button', { name: '使用当前本站配置' })).toBeVisible()
     await page.getByText('检查旧版数据').click()
-    await expect(page.getByText(/1 个视频任务.*1 个仍在处理/)).toBeVisible()
+    await expect(page.getByText(/2 个视频任务.*2 个仍在处理/)).toBeVisible()
     await expect(page.getByText(/启动时.*1 个本站配置/)).toBeVisible()
     expect(await page.evaluate(() => window.workbench!.connectionStatus())).toBeNull()
     const reuse = page.getByRole('button', { name: '使用当前本站配置' })
     await reuse.click()
     await expect(page.getByText(/网关返回 1 个模型/)).toBeVisible()
+    const query = page.getByRole('button', { name: '查询 H3 进度' })
+    await query.click()
+    await expect(page.getByText('生成中 · 42%')).toBeVisible()
+    await page.getByText('生成中 · 42%').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath('progress.png') })
+    await query.click()
+    await expect(page.getByText(/授权失效或权限不足/)).toBeVisible()
+    await expect(page.getByRole('dialog')).not.toContainText('offline-')
+    await page.getByLabel('H3 视频任务').selectOption('legacy-task')
+    await query.click()
+    await expect(page.getByText(/当前密钥与任务不匹配/)).toBeVisible()
+    await page.screenshot({ path: info.outputPath('h3.png') })
     const principal = await page.evaluate(async () => {
       const id = crypto.randomUUID()
       await window.workbench!.start({

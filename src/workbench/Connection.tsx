@@ -117,7 +117,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           关闭
         </button>
       </header>
-      <p>仅向 vip.aittco.com 查询模型权限。经典 Agent 和图视频仍使用原有配置。</p>
+      <p>可向 vip.aittco.com 查询模型权限和 H3 视频进度。经典 Agent 和图视频仍使用原有配置。</p>
       {saved && (
         <p>
           已保存 {saved.mask} · {saved.persistent ? '系统加密存储' : '仅本次运行有效'}
@@ -188,7 +188,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           断开并移除密钥
         </button>
       )}
-      <LegacyAudit />
+      <LegacyAudit bridge={bridge} connected={!!saved?.persistent && !busy} />
     </dialog>
   )
 }

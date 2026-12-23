@@ -108,3 +108,26 @@
   margin-top: 12px;
   padding-left: 0;
 }
+
+.wb-connection .wb-h3 {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wb-h3 small,
+.wb-h3 p {
+  width: 100%;
+}
+.wb-connection .wb-h3 select {
+  background: transparent;
+  color: inherit;
+  padding: 6px;
+  border: 1px solid #8886;
+  border-radius: 6px;
+  max-width: 100%;
+}
+.wb-connection .wb-h3 button {
+  color: light-dark(#5536c5, #bfacff);
+}
