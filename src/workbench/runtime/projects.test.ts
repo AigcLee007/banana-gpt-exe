@@ -138,6 +138,35 @@ it('rechecks the file, its parent and the selected directory before use', async 
   expect(scope.inspect('a.txt')).toBeNull()
 })
 
+it('previews only ordinary top-level names and types, excluding private and linked entries', async () => {
+  mkdirSync(join(root, '源码'))
+  writeFileSync(join(root, '源码', 'nested.txt'), 'private')
+  for (const name of ['.env', '.private', 'credentials.json', 'secret.pem', 'fake\u202etxt']) {
+    writeFileSync(join(root, name), 'private')
+  }
+  symlinkSync(sibling, join(root, 'external'), 'junction')
+  linkSync(join(sibling, 'a.txt'), join(root, 'linked.txt'))
+  const scope = await select()
+  expect(await scope.preview()).toEqual({ truncated: false, entries: [
+    { name: '源码', kind: 'folder' }, { name: 'a.txt', kind: 'file' },
+  ] })
+  for (let i = 0; i < 50; i++) writeFileSync(join(root, `item${i}`), '')
+  const result = await scope.preview()
+  expect(result.entries).toHaveLength(50)
+  expect(result.truncated).toBe(true)
+})
+
+it('rejects a swapped root and never reuses the revoked preview', async () => {
+  const scope = await select()
+  const moved = join(base, 'moved')
+  renameSync(root, moved)
+  renameSync(sibling, root)
+  await expect(scope.preview()).rejects.toThrow('PROJECT_UNAVAILABLE')
+  renameSync(root, sibling)
+  renameSync(moved, root)
+  await expect(scope.preview()).rejects.toThrow('PROJECT_UNAVAILABLE')
+})
+
 it('revokes the scope permanently if the project disappears even temporarily', async () => {
   const scope = await select()
   const moved = join(base, 'moved')
@@ -208,6 +237,13 @@ it.each(['release', 'leave', 'invalidate', 'close'])('folder picker returns only
   await expect(connection.chooseProject(session, 'b')).rejects.toThrow('STALE_PROFILE')
   expect(dialog.showOpenDialog).not.toHaveBeenCalled()
   expect(await connection.chooseProject(session, 'a')).toEqual({ label: 'project' })
+  await expect(connection.previewProject(session, 'b')).rejects.toThrow('STALE_PROFILE')
+  expect((await connection.previewProject(session, 'a')).entries).toEqual([{ name: 'a.txt', kind: 'file' }])
+  const preview = connection.previewProject(session, 'a')
+  connection.releaseProject(session, 'a')
+  await expect(preview).rejects.toThrow('PROJECT_UNAVAILABLE')
+  await expect(connection.previewProject(session, 'a')).rejects.toThrow('PROJECT_UNAVAILABLE')
+  await connection.chooseProject(session, 'a')
   dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
   expect(await connection.chooseProject(session, 'a')).toBeNull()
   dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [userData] })

@@ -91,6 +91,10 @@ export interface WorkbenchBridge {
   decide(answer: Decision): Promise<void>
   replay(runId: string, afterSeq: number): Promise<WorkbenchEvent[]>
   chooseProject(session: string, task: string): Promise<{ label: string } | null>
+  previewProject(session: string, task: string): Promise<{
+    entries: { name: string; kind: 'folder' | 'file' }[]
+    truncated: boolean
+  }>
   releaseProject(session: string, task: string): Promise<void>
   leaveWorkspace(session: string): Promise<void>
   onEvent(listener: (event: WorkbenchEvent) => void): () => void

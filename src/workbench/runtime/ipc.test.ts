@@ -164,6 +164,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'onEvent',
     'openWorkspace',
     'pollH3',
+    'previewProject',
     'protectH3',
     'queryBalance',
     'reauthorizeH3',
@@ -256,7 +257,7 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   )
   const list = handlers.get('workbench:listModels')
   const balance = handlers.get('workbench:queryBalance')
-  for (const method of ['chooseProject', 'releaseProject']) {
+  for (const method of ['chooseProject', 'previewProject', 'releaseProject']) {
     const run = handlers.get('workbench:' + method)
     await expect(run(event)).rejects.toThrow('WORKBENCH_DENIED')
     await expect(run(event, request.runId, '../outside')).rejects.toThrow('WORKBENCH_DENIED')

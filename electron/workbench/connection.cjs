@@ -85,6 +85,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     const previous = owner.selection
     owner.selection = null
     owner.picker = null
+    owner.previewing = null
     previous?.close()
   }
   function setTask(owner, data) {
@@ -152,7 +153,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       activeStorage(session)
       const owner = workspace
       if (!task || task !== owner.task) throw Error('STALE_PROFILE')
-      if (!folder || owner.pending) throw Error('PROJECT_UNAVAILABLE')
+      if (!folder || owner.pending || owner.previewing) throw Error('PROJECT_UNAVAILABLE')
       if (!owner.picker) {
         const dialog = { showOpenDialog: async options => {
           const result = await folder.dialog.showOpenDialog(options)
@@ -173,6 +174,25 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         return chosen ? { label: chosen.project.label } : null
       } finally {
         owner.pending = false
+      }
+    },
+    async previewProject(session, task) {
+      activeStorage(session)
+      const owner = workspace
+      if (owner.task !== task) throw Error('STALE_PROFILE')
+      const picker = owner.picker
+      if (!picker || owner.pending || owner.previewing) throw Error('PROJECT_UNAVAILABLE')
+      owner.previewing = picker
+      try {
+        const result = await picker.preview()
+        activeStorage(session)
+        if (owner.picker !== picker || owner.task !== task) throw Error('STALE_PROFILE')
+        return result
+      } catch (error) {
+        if (owner.picker === picker) release(owner)
+        throw error
+      } finally {
+        if (owner.previewing === picker) owner.previewing = null
       }
     },
     releaseProject(session, task) {

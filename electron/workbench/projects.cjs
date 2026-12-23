@@ -61,6 +61,42 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
     const projectId = randomUUID()
     let revoked = false
 
+    // Local display only. Never return paths, follow links, recurse or open files.
+    async function preview() {
+      try {
+        if (revoked || directoryChain(root) !== original) throw Error()
+        const before = fs.lstatSync(root, { bigint: true })
+        const entries = []
+        let scanned = 0, truncated = false
+        const dir = await fs.promises.opendir(root, { bufferSize: 16 })
+        try {
+          while (!revoked) {
+            const item = await dir.read()
+            if (!item || revoked) break
+            if (++scanned > 200) { truncated = true; break }
+            const name = item.name
+            if (!validPart(name) || /^[.$ ]|[\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufffd]/u.test(name) ||
+                /^(?:node_modules|desktop\.ini|thumbs\.db)$/i.test(name) || item.isSymbolicLink()) continue
+            const folder = item.isDirectory()
+            if (!folder && !item.isFile()) continue
+            if (directoryChain(root) !== original) throw Error()
+            if (!identity(path.join(root, name), folder)) continue
+            if (entries.length === 50) { truncated = true; break }
+            entries.push({ name, kind: folder ? 'folder' : 'file' })
+          }
+        } finally {
+          await dir.close()
+        }
+        if (revoked || directoryChain(root) !== original ||
+            fs.lstatSync(root, { bigint: true }).ctimeNs !== before.ctimeNs) throw Error()
+        entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, 'zh-CN') : a.kind === 'folder' ? -1 : 1)
+        return { entries, truncated }
+      } catch {
+        revoked = true
+        throw Error('PROJECT_UNAVAILABLE')
+      }
+    }
+
     function inspect(relative) {
       if (revoked || typeof relative !== 'string') return null
       const parts = relative.split(/[\\/]/)
@@ -90,7 +126,7 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
     }
 
     return {
-      projectId, inspect, label: path.basename(root),
+      projectId, inspect, preview, label: path.basename(root),
       matches: (relative, version) => typeof version === 'string' && inspect(relative) === version,
       revoke: () => { revoked = true },
     }
@@ -138,7 +174,14 @@ function createProjectSelection({ dialog, userData, runSignal, accountSignal }) 
     return { project, projectSignal: active.controller.signal }
   }
 
-  return { choose, close }
+  async function preview() {
+    const grant = active
+    if (!grant || closed) throw Error('PROJECT_UNAVAILABLE')
+    const result = await grant.project.preview()
+    if (active !== grant) throw Error('STALE_PROFILE')
+    return result
+  }
+  return { choose, close, preview }
 }
 
 module.exports = { chooseProject, createProjectSelection }

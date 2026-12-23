@@ -68,6 +68,7 @@ function registerConnection(ipc, getMain, getConnection) {
     connectionStatus: ['status', empty],
     openWorkspace: ['openWorkspace', empty],
     chooseProject: ['chooseProject', task],
+    previewProject: ['previewProject', task],
     releaseProject: ['releaseProject', task],
     leaveWorkspace: ['leaveWorkspace', args => args.length === 1 && validId(args[0])],
     saveWorkspace: ['saveWorkspace', args => args.length === 2 && validLocalId(args[0])],
