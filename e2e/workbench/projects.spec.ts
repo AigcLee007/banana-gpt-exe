@@ -1,5 +1,6 @@
 import { _electron, expect, test } from '@playwright/test'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type {} from '../../src/workbench/runtime/contracts'
 
 test('project tasks, drafts and interrupted replies stay with the original login across restart', async ({}, info) => {
@@ -113,6 +114,8 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await page.screenshot({path: info.outputPath('project.png')})
         const directory = info.outputPath('春茶官网')
         mkdirSync(directory)
+        for (const name of ['src', 'public']) mkdirSync(join(directory, name))
+        for (const name of ['.env', 'index.html', 'package.json', 'draft.css']) writeFileSync(join(directory, name), 'hidden-body')
         await app.evaluate(({ dialog, BrowserWindow }, root) => {
           let attempt = 0
           dialog.showOpenDialog = async (parent, options) => {
@@ -126,13 +129,39 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await button('选择文件夹').click()
         const heading = page.getByRole('heading', { name: '春茶官网', exact: true })
         await expect(heading).toBeVisible()
+        const files = page.getByRole('list', { name: '目录预览' })
+        await expect(files).toHaveCount(0)
+        await button('预览目录').click()
+        await expect(files.locator('li')).toHaveCount(5)
+        await expect(files).not.toContainText(/\.env|hidden-body/)
+        renameSync(join(directory, 'draft.css'), join(directory, 'theme.css'))
+        await button('刷新预览').click()
+        await expect(files.getByText('theme.css')).toBeVisible()
+        await expect(files.locator('li').filter({ hasText: 'draft.css' })).toContainText('移除')
+        await expect(files.locator('li').filter({ hasText: 'theme.css' })).toContainText('新增')
         await page.mouse.move(1, 1)
         await page.screenshot({ path: info.outputPath('folder.png') })
+        await button('只看变化').click()
+        await expect(files.locator('li')).toHaveCount(2)
+        await button('显示全部').click()
+        await expect(files.locator('li')).toHaveCount(6)
         await button('更换目录').click()
         await expect(button('更换目录')).toBeEnabled()
         await expect(heading).toBeVisible()
+        await expect(files.getByText('theme.css')).toBeVisible()
         await expect(page.locator('#atstudio')).not.toContainText(directory)
         await button('解除绑定').click()
+        await expect(files).toHaveCount(0)
+        await button('选择文件夹').click()
+        await expect(heading).toBeVisible()
+        await button('预览目录').click()
+        await expect(files.locator('li')).toHaveCount(5)
+        await expect(button('只看变化')).toHaveCount(0)
+        renameSync(directory, directory + '-old')
+        mkdirSync(directory)
+        await button('刷新预览').click()
+        await expect(files).toHaveCount(0)
+        await expect(page.getByText('目录已变化或无法访问，请重新选择。')).toBeVisible()
         await button('选择文件夹').click()
         await expect(heading).toBeVisible()
         await button('项目操作云岫茶社').click()

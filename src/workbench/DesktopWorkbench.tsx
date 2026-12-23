@@ -16,6 +16,40 @@ interface Props {
   onSettings: () => void
 }
 
+function FolderEntries({ preview, previous }: ReturnType<typeof useTextWorkspace>['folder']) {
+  const [changesOnly, setChangesOnly] = useState(false)
+  if (!preview) return null
+  const baseline = !preview.truncated && !previous?.truncated ? previous : undefined
+  const key = (entry: typeof preview.entries[number]) => `${entry.kind}:${entry.name}`
+  const before = new Set(baseline?.entries.map(key))
+  const now = new Set(preview.entries.map(key))
+  const removed = baseline?.entries.filter(entry => !now.has(key(entry))) ?? []
+  const added = baseline ? preview.entries.filter(entry => !before.has(key(entry))) : []
+  const changes = [...added, ...removed]
+  const filtered = changesOnly && changes.length > 0
+  return <div className="ats-dir">
+    <header aria-live="polite">
+      <strong>当前可见 {preview.entries.length} 项</strong>
+      {preview.truncated ? '仅显示部分条目' : baseline ? `新增 ${added.length} · 移除 ${removed.length}` : '本地只读'}
+      {changes.length > 0 && <button aria-pressed={filtered} onClick={() => setChangesOnly(!filtered)}>
+        {filtered ? '显示全部' : '只看变化'}
+      </button>}
+    </header>
+    {!now.size && !removed.length && <p>没有可显示的条目</p>}
+    <ul aria-label="目录预览">
+      {(filtered ? changes : [...changes, ...preview.entries.filter(entry => !added.includes(entry))]).map(entry =>
+        <li key={key(entry)}>
+          <Icon name={entry.kind} />
+          <bdi className="truncate" title={entry.name}>{entry.name}</bdi>
+          {removed.includes(entry) ? <small className="removed">移除</small> :
+            added.includes(entry) ? <small className="added">新增</small> :
+              <small>{entry.kind === 'folder' ? '文件夹' : '文件'}</small>}
+        </li>)}
+    </ul>
+    <footer>最多显示 50 项，过滤点开头的名称、链接及部分敏感条目。仅比较相邻两次完整预览的名称和类型。</footer>
+  </div>
+}
+
 export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setPrompt }: Props) {
   const theme = useStore((s) => s.settings.theme)
   const [connecting, setConnecting] = useState(false)
@@ -134,14 +168,18 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               <div><small>{project?.name} · 当前任务</small>
                 <h2>{folder.label || '选择项目目录'}</h2></div>
             </div>
-            <p>仅检查目录位置，不读取、修改或上传文件。切换任务、停止生成或离开工作台后会解除绑定。</p>
+            <p>预览仅在本机显示顶层名称和类型，不读取文件内容。切换任务、停止生成或离开工作台后解除绑定。</p>
             <div className="ats-folder-buttons">
+              {folder.label && <button disabled={folder.busy || !!warning} onClick={() => void workspace.previewFolder()}>
+                <Icon name={folder.preview ? 'refresh' : 'folder'} />{folder.preview ? '刷新预览' : '预览目录'}
+              </button>}
               <button disabled={folder.busy || !!warning} onClick={() => void workspace.changeFolder()}>
                 {folder.busy ? '处理中…' : folder.label ? '更换目录' : '选择文件夹'}
               </button>
               {folder.label && <button disabled={folder.busy} onClick={() => void workspace.changeFolder(true)}>解除绑定</button>}
             </div>
             {folder.error && <p role="alert">{folder.error}</p>}
+            {folder.preview && <FolderEntries {...folder} />}
           </section> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />,
           library: (

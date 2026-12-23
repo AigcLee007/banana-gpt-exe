@@ -44,6 +44,34 @@ async function mount() {
 }
 afterEach(() => { delete window.workbench })
 
+it('drops late previews, keeps names out of saves and clears the list on failure', async () => {
+  const { root, saveWorkspace, chooseProject } = await mount()
+  const result = { entries: [{ name: 'private.txt', kind: 'file' as const }], truncated: false }
+  const preview = vi.fn().mockResolvedValue(result)
+  window.workbench!.previewProject = preview
+  await act(async () => state.changeFolder())
+  await act(async () => state.previewFolder())
+  expect(state.folder.preview).toEqual(result)
+  chooseProject.mockResolvedValueOnce(null)
+  await act(async () => state.changeFolder())
+  expect(state.folder.preview).toEqual(result)
+  await act(async () => state.changeFolder())
+  expect(state.folder.preview).toBeUndefined()
+  preview.mockRejectedValueOnce(Error('PROJECT_UNAVAILABLE'))
+  await act(async () => state.previewFolder())
+  expect(state.folder.label).toBe('')
+  expect(state.folder.error).toContain('重新选择')
+  await act(async () => state.changeFolder())
+  let resolve!: (value: typeof result) => void
+  preview.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  await act(async () => { void state.previewFolder() })
+  await act(async () => state.create('local'))
+  await act(async () => resolve(result))
+  expect(state.folder.preview).toBeUndefined()
+  expect(JSON.stringify(saveWorkspace.mock.calls)).not.toContain('private.txt')
+  act(() => root.unmount())
+})
+
 it.each(['🌱春茶', '改写'])('saves skipped frames from the acknowledged offset or replaces revised text: %s', async text => {
   const { root, saveWorkspace, submitAgentText, saveReply } = await mount()
   vi.useFakeTimers()

@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { AGENT_INTERRUPTED_MESSAGE, sendTextInput } from '../lib/nativeAgent'
 import { beginDesktopWork } from '../lib/desktopWorkActivity'
 import { useStore } from '../store'
-import type { TextTask, TextTurn, WorkspaceData, StoredConnection } from './runtime/contracts'
+import type { TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
 import type { TextChoice } from './TextChat'
 import { canPersistDraft } from './workspaceStore'
 
 export type ProjectAction = 'pin' | 'archive' | 'restore'
+type Preview = Awaited<ReturnType<WorkbenchBridge['previewProject']>>
+type Folder = { label: string; busy: boolean; error: string; preview?: Preview; previous?: Preview }
+const emptyFolder: Folder = { label: '', busy: false, error: '' }
 
 function visible(data: WorkspaceData, project: string) {
   return data.projects.some(p => p.id === project && !p.archived)
@@ -53,11 +56,26 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   const [login, setLogin] = useState<StoredConnection | null>(null)
   const [snapshot, setSnapshot] = useState<WorkspaceData>()
   const [warning, setWarning] = useState('')
-  const [folder, setFolder] = useState({ label: '', busy: false, error: '' })
+  const [folder, setFolder] = useState<Folder>(emptyFolder)
   const folderRequest = useRef(0)
   function clearFolder() {
     folderRequest.current++
-    setFolder({ label: '', busy: false, error: '' })
+    setFolder(emptyFolder)
+  }
+  async function previewFolder() {
+    const owner = current.current
+    if (!owner || !folder.label || folder.busy) return
+    const ticket = ++folderRequest.current
+    setFolder(previous => ({ ...previous, busy: true, error: '' }))
+    try {
+      const preview = await window.workbench!.previewProject(owner.session, owner.data.active)
+      if (ticket !== folderRequest.current) return
+      setFolder(previous => ({ ...previous, busy: false, preview, previous: previous.preview }))
+    } catch {
+      if (ticket !== folderRequest.current) return
+      setFolder({ ...emptyFolder, error: '目录已变化或无法访问，请重新选择。' })
+      void window.workbench!.releaseProject(owner.session, owner.data.active).catch(() => {})
+    }
   }
   async function changeFolder(remove = false) {
     const owner = current.current
@@ -73,7 +91,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       }
       const selected = await window.workbench!.chooseProject(owner.session, task)
       if (ticket === folderRequest.current) {
-        setFolder(previous => ({ label: selected?.label ?? previous.label, busy: false, error: '' }))
+        setFolder(previous => selected ? { ...emptyFolder, label: selected.label } : { ...previous, busy: false })
       }
     } catch (error) {
       if (ticket !== folderRequest.current) return
@@ -290,7 +308,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     }
   }
   return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
-    folder, changeFolder,
+    folder, changeFolder, previewFolder,
     stop: () => {
       if (!active) return
       current.current?.runs.get(active.id)?.abort()

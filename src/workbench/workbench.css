@@ -1395,14 +1395,28 @@ html:has(#root > #atstudio) {
   }
 }
 #atstudio .ats-context .ats-folder-link { max-width: 42%; color: var(--ac); padding: 3px 6px; }
-#atstudio .ats-folder-panel { margin: 5%; border: 1px solid var(--line); padding: 5%; border-radius: 14px; background: var(--soft); }
+#atstudio .ats-folder-panel { margin: 3%; border: 1px solid var(--line); padding: 3.5%; border-radius: 14px; background: var(--soft); }
 #atstudio .ats-folder-heading, #atstudio .ats-folder-buttons { display: flex; align-items: center; gap: 12px; }
 #atstudio .ats-folder-heading i { color: var(--ac); background: var(--lav); width: 44px; height: 44px; padding: 10px; border-radius: 12px; }
 #atstudio .ats-folder-heading small, #atstudio .ats-folder-panel p { color: var(--sub); }
 #atstudio .ats-folder-heading { overflow-wrap: anywhere; }
 #atstudio .ats-folder-heading h2 { font-size: 1.18em; font-weight: 600; }
-#atstudio .ats-folder-panel p { margin: 16px 0; line-height: 1.8; }
+#atstudio .ats-folder-panel p { margin: 12px 0; line-height: 1.55; font-size: .9em; }
 #atstudio .ats-folder-panel p[role=alert] { color: var(--red); }
 #atstudio .ats-folder-buttons button { padding: 7px 14px; border: 1px solid var(--line); background: var(--bg); }
 #atstudio .ats-folder-buttons button:first-child { color: var(--ac); background: var(--lav); border-color: transparent; }
 #atstudio .ats-folder-buttons button:disabled { opacity: .6; }
+#atstudio .ats-folder-buttons { flex-wrap: wrap; gap: 8px; }
+#atstudio .ats-folder-buttons button { display: inline-flex; gap: 6px; align-items: center; }
+#atstudio .ats-dir { margin-top: 14px; border-top: 1px solid var(--line); }
+#atstudio .ats-dir header, #atstudio .ats-dir li { display: flex; align-items: center; gap: 10px; }
+#atstudio .ats-dir header, #atstudio .ats-dir footer, #atstudio .ats-dir small { color: var(--sub); font-size: .88em; }
+#atstudio .ats-dir header { padding: 10px 0 6px; flex-wrap: wrap; background: transparent; }
+#atstudio .ats-dir header button { color: var(--ac); padding: 4px 7px; background: var(--lav); }
+#atstudio .ats-dir strong { color: var(--text); margin-right: auto; font-size: 1.1em; }
+#atstudio .ats-dir li { padding: 5px 0; font-size: .94em; }
+#atstudio .ats-dir li i { color: var(--ac); }
+#atstudio .ats-dir .added { color: var(--green); }
+#atstudio .ats-dir .removed { color: var(--red); }
+#atstudio .ats-dir small { margin-left: auto; white-space: nowrap; font-size: .83em; }
+#atstudio .ats-dir footer { padding-top: 12px; line-height: 1.65; }
