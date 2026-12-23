@@ -60,6 +60,15 @@ it('rejects missing permissions before probing file metadata', () => {
   expect(project.inspect).not.toHaveBeenCalled()
 })
 
+it('does not let a positive project check override a replaced scope', () => {
+  const { state, project, ask, auth } = setup()
+  const reply = ask()
+  Object.assign(state.gates, { project: true })
+  project.projectId = 'different'
+  expect(auth.resolve(reply, patch)).toBe(false)
+  expect(project.revoke).toHaveBeenCalledOnce()
+})
+
 it.each(['run', 'account', 'selection'] as const)('revokes on %s abort and rejects stale creation', key => {
   const context = setup()
   const { auth, ask, contents, project, options } = context

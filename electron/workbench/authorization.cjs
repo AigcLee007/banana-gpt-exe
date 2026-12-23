@@ -51,13 +51,13 @@ function createAuthorization({ runId, contents, project, getState, runSignal, ac
     if (revoked || !validCall(call)) return null
     try {
       const state = getState()
-      if (contents.isDestroyed() || contents.id !== windowId ||
+      if (contents.isDestroyed() || contents.id !== windowId || project.projectId !== bound.projectId ||
           signals.some(signal => signal.aborted) || identity.some(key => bound[key] !== state[key])) {
         revoke()
         return null
       }
       const { toolCallId, tool, path, patch } = call
-      const gates = { project: project.projectId === bound.projectId, ...state.gates }
+      const gates = { project: true, ...state.gates }
       if (revoked || evaluate({ ...bound, tool }, gates) === 'deny') return null
       const targetVersion = project.inspect(path)
       if (!nonempty(targetVersion) || revoked) return null
