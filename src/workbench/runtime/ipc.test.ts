@@ -158,6 +158,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'h3Account',
     'h3Receipt',
     'imageAccount',
+    'importProfile',
     'listModels',
     'nextImage',
     'onEvent',
@@ -262,6 +263,7 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
     await expect(list(event, req)).rejects.toThrow('WORKBENCH_DENIED')
   }
   const save = handlers.get('workbench:connect')
+  await expect(handlers.get('workbench:importProfile')(event, 'key', 'target')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(save(event, 'key', 'target')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(save({ ...event, senderFrame: {} }, 'key')).rejects.toThrow('WORKBENCH_DENIED')
   expect(connect).not.toHaveBeenCalled()

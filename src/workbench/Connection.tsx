@@ -173,7 +173,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           <button type="button" disabled={busy} onClick={() => run('reuse')}>
             使用当前本站配置
           </button>
-          <small>验证并保存到工作台，无需再次输入。</small>
+          <small>验证后加密保存到工作台。旧版功能仍使用原配置，暂不删除原密钥。</small>
         </div>
       )}
       <form

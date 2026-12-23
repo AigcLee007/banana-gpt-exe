@@ -115,7 +115,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       if (signal.aborted || current()?.credentialRef !== active.credentialRef) throw Error('STALE_PROFILE')
       return result
     },
-    async connect(key) {
+    importProfile(key) {
+      return this.connect(key, true)
+    },
+    async connect(key, requirePersistent = false) {
       resetRequests()
       const signal = controller.signal
       const allowed = await fetchModels(key, request, signal)
@@ -124,12 +127,13 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       let unchanged = false
       try {
         previous = current()
-        unchanged = Boolean(previous && vault.resolve({ ...scope, credentialRef: previous.credentialRef }) === key)
+        unchanged = Boolean(previous && (!requirePersistent || previous.persistent) &&
+          vault.resolve({ ...scope, credentialRef: previous.credentialRef }) === key)
       } catch (error) {
         // A damaged prior version must not block saving a freshly verified replacement.
-        if (error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
+        if (requirePersistent || error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
       }
-      const item = unchanged ? previous : vault.save({ ...scope, apiKey: key })
+      const item = unchanged ? previous : vault.save({ ...scope, apiKey: key }, requirePersistent)
       if (!unchanged) {
         endAccountLifetime()
         revoke()

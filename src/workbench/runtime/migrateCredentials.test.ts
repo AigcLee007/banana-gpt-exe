@@ -52,7 +52,7 @@ it('only submits the selected site credential through the fixed bridge on explic
   const connect = vi.fn()
   expect(canReuseProfile(settings)).toBe(true)
   expect(connect).not.toHaveBeenCalled()
-  await reuseProfile(settings, { connect })
+  await reuseProfile(settings, { importProfile: connect })
   expect(connect).toHaveBeenCalledWith(apiKey)
 })
 it.each([
@@ -69,11 +69,13 @@ it.each([
   const candidate = { ...profile, ...patch }
   const input = { ...settings, apiKey: candidate.apiKey, baseUrl: candidate.baseUrl, profiles: [candidate] }
   const connect = vi.fn()
-  await expect(reuseProfile(input, { connect })).rejects.toThrow('PROFILE_UNAVAILABLE')
+  await expect(reuseProfile(input, { importProfile: connect })).rejects.toThrow('PROFILE_UNAVAILABLE')
   expect(connect).not.toHaveBeenCalled()
 })
 it('rejects duplicate or missing active identities and accepts the versioned site base', () => {
   expect(canReuseProfile({ ...settings, profiles: [profile, profile] })).toBe(false)
   expect(canReuseProfile({ ...settings, activeProfileId: 'missing' })).toBe(false)
+  expect(canReuseProfile({ ...settings, provider: 'custom' })).toBe(false)
+  expect(canReuseProfile({ ...settings, activeProfileId: 'portal-managed', profiles: [{ ...profile, id: 'portal-managed' }] })).toBe(false)
   expect(canReuseProfile({ ...settings, profiles: [{ ...profile, baseUrl: baseUrl + '/v1/' }] })).toBe(true)
 })

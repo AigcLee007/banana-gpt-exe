@@ -25,7 +25,8 @@ function eligible(profile: Candidate) {
   )
 }
 function selected(settings: Settings) {
-  if (settings.locked || !settings.activeProfileId || !isSiteUrl(settings.baseUrl)) return
+  if (settings.locked || !settings.activeProfileId || settings.activeProfileId === 'portal-managed' ||
+      (settings.provider && settings.provider !== 'openai') || !isSiteUrl(settings.baseUrl)) return
   const matches = settings.profiles?.filter((item) => item.id === settings.activeProfileId)
   if (matches?.length !== 1) return
   const profile = matches[0]
@@ -36,10 +37,10 @@ export function canReuseProfile(settings: Settings) {
   return Boolean(selected(settings))
 }
 
-export async function reuseProfile(settings: Settings, bridge: Pick<WorkbenchBridge, 'connect'>) {
+export async function reuseProfile(settings: Settings, bridge: Pick<WorkbenchBridge, 'importProfile'>) {
   const profile = selected(settings)
   if (!profile?.apiKey) throw Error('PROFILE_UNAVAILABLE')
-  return bridge.connect(profile.apiKey.trim())
+  return bridge.importProfile(profile.apiKey.trim())
 }
 
 function record(value: unknown): value is Record<string, unknown> {

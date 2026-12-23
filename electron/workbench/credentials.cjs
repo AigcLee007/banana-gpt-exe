@@ -183,12 +183,13 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
       .run(profileId, origin, credentialRef, encrypted)
   }
 
-  function save({ profileId, origin, apiKey }) {
+  function save({ profileId, origin, apiKey }, requirePersistent = false) {
     checkScope({ profileId, origin })
     if (!valid(apiKey, 8192)) throw new Error('CREDENTIAL_REQUIRED')
     const credentialRef = randomUUID()
     const record = { profileId, origin, credentialRef, apiKey }
     if (!canPersist(safeStorage, platform)) {
+      if (requirePersistent) throw new Error('CREDENTIAL_UNAVAILABLE')
       // Keep historical references valid for existing jobs, never reactivate the old account on restart.
       if (db || existsSync(filename)) {
         database().prepare(`INSERT OR IGNORE INTO superseded(ref)

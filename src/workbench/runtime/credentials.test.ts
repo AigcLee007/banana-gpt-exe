@@ -876,3 +876,32 @@ it('rejects injected Banana fields and untrusted result redirects without replay
   await expect(c.submitImage(job)).rejects.toThrow('IMAGE_RESULT_UNKNOWN')
   expect(sent).toHaveLength(2)
 })
+
+it('imports once across restarts and keeps the prior encrypted account when storage fails', async () => {
+  const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
+  const { open, filename, safeStorage } = fixture()
+  const login = { profileId: 'workbench', origin: 'https://vip.aittco.com' }
+  const connect = (vault: ReturnType<typeof open>) => createConnection({ vault, revoke() {},
+    request: async () => Response.json({ data: [{ id: 'gpt-6-astra' }] }),
+  })
+  const vault = open()
+  const first = connect(vault)
+  await expect(first.importProfile(key)).resolves.toMatchObject({ persistent: true })
+  const saved = vault.latest(login)
+  first.close()
+  expect(readFileSync(filename).includes(key)).toBe(false)
+  const reopened = open()
+  const second = connect(reopened)
+  await expect(second.importProfile(key)).resolves.toMatchObject({ persistent: true, unchanged: true })
+  expect(reopened.latest(login)).toEqual(saved)
+  safeStorage.isEncryptionAvailable = () => false
+  await expect(second.importProfile('replacement')).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
+  expect(second.status()).toBeNull()
+  safeStorage.isEncryptionAvailable = () => true
+  expect(reopened.latest(login)).toEqual(saved)
+  safeStorage.encryptString = () => Buffer.from('unreadable')
+  await expect(second.importProfile('replacement')).rejects.toThrow('CREDENTIAL_UNAVAILABLE')
+  expect(reopened.latest(login)).toEqual(saved)
+  second.close()
+  expect(open().latest(login)).toEqual(saved)
+})
