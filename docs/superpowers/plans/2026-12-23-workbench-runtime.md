@@ -214,7 +214,9 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 第三十七批 R1 `4e69d58` 经典 Agent 选工作台账户发纯文本时使用固定本站无 Key 配置，不复制旧线路和服务商请求头。保留原资格检查和旧配置，工具、视频等路径仍待迁移。
 - [x] 第三十七批 R1 `035accd` 区分重载中断、账户失效和用户停止。重载时即使旧页面先收到中断也保留部分回复，重启后标记中断且不自动重发。Windows 模拟回归后额外连续复跑 3 次通过。
 - [x] 第三十七批 R1 `7fa8b33` 通过 `saveReply` 只传末轮新增文字、状态和错误，核对工作区会话、任务、轮数、运行状态、字符偏移及容量。事务失败回滚，未确认、写入重叠或改写已存前缀时回退全量。已测 1 MiB 历史下两段正文间保存草稿和回读。
-- [ ] 工作区总量仍限 16 MiB。发送前、项目和任务元数据变更仍传完整工作区。增量传输后仍重新加密当前任务整段历史，后续优化正文写盘。后续验证多任务长历史、异常断电和 Mac 恢复。
+- [x] 第三十九批 R1 `09cc839` `workspaceStorage.cjs` 保留 v1/v2 读取。运行中使用 v3 加密索引和有序分段，校验账户、任务、父引用、轮数及偏移。最多保留 32 段，下一段或结束时事务合并，所有任务合并后写回 v2。旧客户端无法读未合并的 v3。单测覆盖两个 1 MiB 历史、草稿、重开、回滚、缺段拒绝。`3fe5dcc` Windows Electron 验证 1 MiB 历史下重开、续写和草稿一致。
+- [x] 第三十九批 R1 `cf55a1c` 经典 Agent 在新对话中可显式选择工作台账户供 `generate_image`、`generate_image_batch` 使用，复用支持的本站图库线路。工具配置不带旧 Key，对话只保存模式标记，切号或模型不匹配拒绝，结果异常中止后续循环，禁止直接重试。独立纯文本模式保持不变。模拟单测覆盖两类工具，Windows Electron 验证选择及互斥。
+- [ ] 工作区仍限 16 MiB，发送前和元数据变更仍传完整工作区。补充断电、Mac、分段写盘性能和旧版本降级验证。
 - [ ] 其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
 
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。

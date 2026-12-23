@@ -36,6 +36,8 @@ C1 已完成旧版数据基线和媒体投影契约测试，路由与运行时�
 | `export_asset` | `assetId, relativePath` | 仅向已授权工作区写入；返回相对路径、实际 MIME 与字节数 |
 | `read_document`、`write_document` | 读取用 `relativePath`；写入用 `relativePath, format, blocks` | 仅读写当前项目授权文件，向模型返回必要文本或输出路径 |
 
+- [x] 第三十九批兼容验证 `cf55a1c` 经典 Agent 单图和批量工具支持显式工作台生图账户。复用已支持的图库适配器，单测验证失效拒绝与失败不自动重发。新版工作台媒体工具注册和真实扣费仍待验证。
+
 四个媒体工具统一注册到受控工具集合。简易 Agent 仍使用自己已有的 `generate_image`、`generate_image_batch`、`continue_generation`。禁止把两个同名工具同时发给同一轮模型。工具参数按白名单拒绝额外字段。新旧工作区切换、模型改选及重启不得改变已提交任务所使用的 `credentialRef`。
 
 ## C1 · 固定旧入口和数据基线
