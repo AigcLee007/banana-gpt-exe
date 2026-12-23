@@ -29,6 +29,24 @@ function setup(request = vi.fn(async () => reply())) {
   const conn = createConnection({ vault, request, verified: [row], revoke })
   return { vault, conn, request, revoke }
 }
+it('retains the authorization lifetime for the same account and ends it on replacement or logout', async () => {
+  const { conn } = setup()
+  expect(conn.accountSignal()).toBeNull()
+  await conn.connect(key)
+  const first = conn.accountSignal()
+  await conn.connect(key)
+  expect(conn.accountSignal()).toBe(first)
+  expect(first.aborted).toBe(false)
+  await conn.connect('test-replacement')
+  expect(first.aborted).toBe(true)
+  const second = conn.accountSignal()
+  conn.invalidate()
+  expect(second.aborted).toBe(true)
+  const third = conn.accountSignal()
+  conn.disconnect()
+  expect(third.aborted).toBe(true)
+  expect(conn.accountSignal()).toBeNull()
+})
 it('revalidates a repeated import without rotating the principal or stopping a running task', async () => {
   const { conn, request, vault, revoke } = setup()
   await conn.connect(key)

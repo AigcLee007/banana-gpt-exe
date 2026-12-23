@@ -33,6 +33,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     return { active, apiKey }
   }
   let controller = new AbortController()
+  let account = new AbortController()
   let seed = null
   let authorized = 0
   const current = () => vault.latest(scope)
@@ -68,13 +69,23 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     return { accountId: selections.get(kind).accountId, mask: active.mask }
   }
 
-  function invalidate() {
+  function resetRequests() {
     selections.clear()
     controller.abort()
     controller = new AbortController()
     seed = null
     authorized = 0
     directory.clear(scope.profileId)
+  }
+
+  function endAccountLifetime() {
+    account.abort()
+    account = new AbortController()
+  }
+
+  function invalidate() {
+    endAccountLifetime()
+    resetRequests()
   }
 
   async function refresh() {
@@ -86,9 +97,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
 
   return {
     principal: () => current()?.credentialRef ?? 'local',
+    accountSignal: () => !recovery.signal.aborted && current() ? account.signal : null,
     status: () => display(current()),
     async connect(key) {
-      invalidate()
+      resetRequests()
       const signal = controller.signal
       const allowed = await fetchModels(key, request, signal)
       if (signal.aborted) throw Error('STALE_PROFILE')
@@ -102,7 +114,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
         if (error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
       }
       const item = unchanged ? previous : vault.save({ ...scope, apiKey: key })
-      if (!unchanged) revoke()
+      if (!unchanged) {
+        endAccountLifetime()
+        revoke()
+      }
       seed = { revision: item.credentialRef, allowed }
       try {
         const result = await refresh()
