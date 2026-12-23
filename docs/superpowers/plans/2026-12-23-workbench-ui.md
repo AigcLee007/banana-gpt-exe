@@ -1,0 +1,231 @@
+# 桌面工作台界面与会话 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 在 Electron 中实现三张确认稿的布局和操作，用同一套 React 组件完成离线验收和在线任务。
+
+**Architecture:** 在旧应用外加桌面视图层，旧模式和门户路由保持原有数据格式。组件通过窄接口订阅任务事件，预览、项目文件、审批、计费由主进程控制。
+
+**Tech Stack:** React 19、TypeScript、Zustand、Electron、Vitest、Playwright、pixelmatch。
+
+---
+
+[总计划](2026-12-23-workbench.md) · [三图和测量值](../specs/2026-12-23-workbench/README.md) · [模型](2026-12-23-workbench-models.md) · [执行](2026-12-23-workbench-runtime.md) · [创作](2026-12-23-workbench-media.md)
+
+预计 24–34 人日，含界面、状态、组件测试与视觉联调，不重复计算模型、主进程和跨平台总验收。U0–U2 可直接使用固定数据并行推进，禁止生产代码自动加载演示内容。
+
+## 文件归属
+
+| 区域 | 新建文件 | 对接现有位置 |
+| --- | --- | --- |
+| 覆盖原图的测试 | `e2e/workbench/visual.spec.ts`、`e2e/workbench/scene.ts`、`e2e/workbench/preview.html`、`e2e/workbench/playwright.config.ts` | `package.json`、`package-lock.json`，基准只读 |
+| 桌面外壳 | `src/workbench/Workbench.tsx`、`src/workbench/workbench.css`、`src/workbench/navigation.ts`、`src/workbench/Sidebar.tsx`、`src/workbench/TitleBar.tsx`、`src/workbench/brand.svg` | `src/App.tsx:46–80,208–239`、`src/components/Header.tsx`、`electron/main.cjs:27–44`、`electron/preload.cjs` |
+| 任务和项目 | `src/workbench/ProjectTree.tsx`、`src/workbench/workspaceStore.ts`、`electron/workbench/projects.cjs` | 复用运行时 R0 和 R9 的项目授权、事件库和重启恢复，禁止并存第二套日志 |
+| 中栏 | `src/workbench/Timeline.tsx`、`src/workbench/timeline.ts`、`src/workbench/Composer.tsx`、`src/workbench/ApprovalPanel.tsx` | `src/workbench/models/selection.ts`、`src/workbench/runtime/contracts.ts`，保留 `src/components/InputBar.tsx` 给已有页面 |
+| 右栏 | `src/workbench/Inspector.tsx`、`PreviewPane.tsx`、`ChangesPane.tsx`、`TerminalPane.tsx`、`AssetsPane.tsx` 均在 `src/workbench/` | R5 文件/终端、R6 预览、创作工具资产索引。使用当前稳定 ID 读取详情 |
+| 连接与设置 | `src/workbench/Connection.tsx`、`src/workbench/Skills.tsx` | `src/components/SettingsModal.tsx`、`src/lib/apiProfiles.ts`、`src/lib/settingsConnection.ts`；托管登录和桌面个人凭据分别处理 |
+
+## U0 · 建立对照环境（3–4 人日）
+
+- [ ] 先按[基准第 5 节](../specs/2026-12-23-workbench/README.md)校验七个文件。安装测试依赖，执行 `npm install -D --save-exact @playwright/test pixelmatch pngjs @types/pngjs` 和 `npx playwright install chromium`。锁文件记录真实版本。不要把 Playwright 测试放到 `src` 中，以免混入 Vitest。
+- [ ] 在 `e2e/workbench/playwright.config.ts` 使用下列配置。通过独立测试服务提供 `/e2e/workbench/` 的页面，仅在测试环境挂载与产品共用的 Workbench。禁止生产 URL 参数开启测试模式。
+
+```ts
+import { defineConfig } from '@playwright/test'
+export default defineConfig({
+  testDir: '.', workers: 1, retries: 0,
+  outputDir: '../../output/workbench/visual',
+  use: { baseURL: 'http://127.0.0.1:5198', deviceScaleFactor: 2, locale: 'zh-CN' },
+  webServer: {
+    command: 'npm run dev -- --host 127.0.0.1 --port 5198 --strictPort',
+    cwd: process.cwd(), url: 'http://127.0.0.1:5198', reuseExistingServer: false
+  }
+})
+```
+
+- [ ] 在 `e2e/workbench/visual.spec.ts` 放入对照测试。给[实测清单](../specs/2026-12-23-workbench/baseline.json)中各块添加 `data-wb` 属性，名称与 boxes 的键一致。测试直接读取用户确认稿，禁止首次运行生成期望图。
+
+```ts
+import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import pixelmatch from 'pixelmatch'
+import { PNG } from 'pngjs'
+
+const dir = 'docs/superpowers/specs/2026-12-23-workbench/'
+type Scene = {
+  file: string, theme: string, panel: string, openModels: boolean,
+  viewport: [number, number], boxes: Record<string, number[]>
+}
+const scenes: Scene[] = JSON.parse(readFileSync(dir+'baseline.json', 'utf8')).scenes
+for (const s of scenes) test(s.file, async ({ page }, info) => {
+  const [width, height] = s.viewport
+  await page.setViewportSize({ width, height })
+  await page.goto('/e2e/workbench/?theme='+s.theme)
+  await expect(page.locator('[data-wb="frame"]')).toBeVisible()
+  if (s.panel === 'changes') await page.getByRole('tab', {name:/变更/}).click()
+  if (s.openModels) await page.locator('[data-wb="model"]').click()
+  await expect(page.locator('[data-wb="frame"]')).toHaveAttribute('data-ready','true')
+  await page.evaluate(async () => { await document.fonts.ready })
+  await page.mouse.move(1, 1)
+  const received = await page.screenshot({animations:'disabled', caret:'hide'})
+  const reference = readFileSync(dir+s.file)
+  const a = PNG.sync.read(reference), b = PNG.sync.read(received)
+  await info.attach('reference', {body:reference, contentType:'image/png'})
+  await info.attach('actual', {body:received, contentType:'image/png'})
+  expect([b.width,b.height]).toEqual([a.width,a.height])
+  const d = new PNG({width:a.width,height:a.height})
+  const changed = pixelmatch(a.data,b.data,d.data,a.width,a.height,
+    {threshold:0.15,includeAA:false})
+  await info.attach('diff',{body:PNG.sync.write(d),contentType:'image/png'})
+  expect.soft(changed/(a.width*a.height)).toBeLessThanOrEqual(0.01)
+  for (const [key, ref] of Object.entries(s.boxes)) {
+    const scope = ['site','campaign','spring'].includes(key)
+      ? page.frameLocator('iframe[data-wb-preview]') : page
+    const rect = await scope.locator('[data-wb="'+key+'"]').boundingBox()
+    if (!rect) throw Error('Missing region '+key)
+    const actual = [rect.x,rect.y,rect.width,rect.height]
+    actual.forEach((v,i) => expect.soft(Math.abs(v-ref[i]),key+' / '+i).toBeLessThanOrEqual(2))
+  }
+})
+```
+
+- [ ] 用 `npx playwright test -c e2e/workbench/playwright.config.ts visual.spec.ts` 观察缺少 frame 的失败。配置文件内 cwd 要解析为仓库根目录，在 Windows 和 CI 上核对实际工作目录。若有无关进程占用 5198，改测试端口并保持两处一致，不停止用户的进程。
+- [ ] 新建 `e2e/workbench/index.html` 和 `e2e/workbench/scene.ts`。按基准第 3 节向测试专用数据源注入项目、模型、时间和事件。离线场景通过 `iframe[data-wb-preview]` 嵌入 `preview.html`，用两幅 SVG 和真实 DOM 排出云岫首页，第三幅 SVG 作视频封面。测试服务监听 5198，样例地址文本为 localhost:5173。真实客户端使用 R6 独立预览，另采集整窗截图。等必要素材加载、字体就绪、面板渲染、布局稳定再置 `data-ready`。正式构建扫描 `dist`，不得包含测试账号、测试任务、模拟服务。
+- [ ] U1–U5 每次重跑，逐块修正差异，U6 必须三态全部通过并逐图复核。差异报告留在 `output/workbench/visual`。建议提交 `test: compare workbench against approved desktop scenes`，只提交依赖和 `e2e/workbench/` 下的源文件。
+
+## U1 · 外壳、路由和窗口框架（4–5 人日）
+
+- [ ] 新建 `src/workbench/navigation.test.ts`，执行 `npm test -- src/workbench/navigation.test.ts`，预期找不到导航模块。
+
+```ts
+import { expect, it } from 'vitest'
+import { resolveScreen } from './navigation'
+it('门户和 Web 不能通过桌面选择取得执行入口', () => {
+  expect(resolveScreen(true, false, true, 'workbench', 'video')).toBe('workbench')
+  expect(resolveScreen(true, true, true, 'workbench', 'video')).toBe('video')
+  expect(resolveScreen(false, false, true, 'workbench', 'agent')).toBe('agent')
+  expect(resolveScreen(true, false, false, 'workbench', 'gallery')).toBe('gallery')
+  expect(resolveScreen(true, false, true, 'legacy', 'agent')).toBe('agent')
+})
+```
+
+- [ ] 新建 `src/workbench/navigation.ts`。视图只负责展示，主进程另行鉴权。
+
+```ts
+import type { AppMode } from '../types'
+export function resolveScreen(desktop: boolean, managed: boolean, enabled: boolean,
+  view: 'workbench'|'legacy', old: AppMode): AppMode|'workbench' {
+  return desktop && !managed && enabled && view === 'workbench' ? 'workbench' : old
+}
+```
+
+- [ ] 保持 `src/types.ts:6` 的三种 AppMode 和 `src/store.ts:680` 的旧持久化逻辑。`src/App.tsx` 在旧 Header、Workspace 和 InputBar 的共同父级分支选择整个工作台。设置、更新、图片查看、确认框和通知始终只有一个实例。桌面显示开关由本地构建配置和可信主进程决定，初始关闭，可一键回旧版。`?mode=agent|gallery|video` 仍先进入对应旧页面。工作台 Agent 模式菜单保留「打开经典 Agent」入口。
+- [ ] 在 `Workbench.tsx` 将顶层分成 aside 和 main，main 再分顶栏及左右工作区。使用独立 CSS 作用域，外层高度占满可用客户端、滚动留在内区。对照 `baseline.json` 逐块加注 `data-wb`。外壳布局起点如下。
+
+```css
+[data-wb="frame"] { display:grid; grid-template-columns:clamp(170px,16.2vw,254px) minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr);
+  height:100dvh; box-sizing:border-box; border:1px solid var(--wb-line); overflow:hidden }
+[data-wb="nav"] { grid-row:1/3; min-height:0; display:flex; flex-direction:column }
+[data-wb="top"] { height:clamp(50px,4.3vw,66px); grid-column:2 }
+[data-wb="work"] { display:grid; grid-template-columns:minmax(0,49.2fr) minmax(0,50.8fr);
+  grid-column:2; min-height:0; overflow:hidden }
+[data-wb="chat"] { min-height:0; display:flex; flex-direction:column; padding-inline:clamp(15px,2.2vw,38px) }
+[data-wb="timeline"] { flex:1; min-height:0; overflow:auto }
+[data-wb="compose"] { flex:none; border-radius:18px }
+```
+
+- [ ] 复制本次标志到 `src/workbench/brand.svg`。按基准表实现主题变量，复用已有系统／浅色／深色偏好。Windows 标题栏按钮接受信窗口的最小化、最大化/还原、关闭，保留双击和拖拽。macOS 适配系统交通灯。仅在桌面工作台开启时切换对应窗口样式，检查旧版没有双标题栏。关闭有任务的窗口时给出继续后台运行或停止的真实选择，不能静默重复提交。
+- [ ] 重跑导航测试和 `npm test -- src/components/Header.test.tsx src/components/AgentWorkspace.test.tsx src/store.workspaceHydration.test.ts`，预期全绿。检查旧入口互相切换、返回工作台、门户事件和刷新恢复。提交 `feat: gate desktop workbench without changing legacy modes`。
+
+## U2 · 单 Key 引导、项目与会话（3–5 人日）
+
+- [ ] 在 `src/workbench/workspaceStore.test.ts` 写跨项目隔离测试，运行 `npm test -- src/workbench/workspaceStore.test.ts`，预期缺少实现。
+
+```ts
+import { expect, it } from 'vitest'
+import { draftKey } from './workspaceStore'
+it('同名任务不会串草稿', () => {
+  expect(draftKey('a/b','c')).not.toEqual(draftKey('a','b/c'))
+  expect(draftKey('p','t1')).not.toEqual(draftKey('p','t2'))
+})
+```
+
+- [ ] 在 `workspaceStore.ts` 导出 `export const draftKey = (projectId:string, threadId:string) => JSON.stringify([projectId,threadId])`，按此键存储草稿和视图。正文、执行日志归主进程，已存在的图库和简易 Agent 数据按原 ID 引用，不批量改写历史。切换账户即隔离列表、输入、引用和审批。
+- [ ] 首次启动只显示本站 Key 输入和连接，粘贴后脱敏，内存清空明文，区分验证中、无授权、已撤销、余额不足、网络异常和无可用模型。只接主进程凭据接口及 `window.workbench.listModels({profileId})`。换 Key 强制刷新，旧任务中模型失效时明确提示重选。
+- [ ] 实现项目创建、选择授权目录、最近任务、重命名、归档、取消固定、重开与恢复。移除项目只撤销工作台引用，不删除本地目录。无目录时可普通对话、调用已授权的创作工具，文件写入前再请求选择目录。支持 Ctrl/Cmd+N、界面收展和键盘导航。新任务不能清空正在运行的其他项目。
+- [ ] 加入两项目同名文件、原目录被移动、快照跨账号、应用重启和无 Key 时能查看历史的回归场景。重跑本节测试，实际重启一次，确认原始草稿隔离。提交 `feat: connect credentials and restore project sessions`。
+
+## U3 · 中栏任务流与操作记录（4–6 人日）
+
+- [ ] 在 `src/workbench/timeline.test.ts` 先验证重播与断档。`npm test -- src/workbench/timeline.test.ts` 初次应报模块缺失。
+
+```ts
+import { expect, it } from 'vitest'
+import { acceptEvent } from './timeline'
+it('迟到、重复和错任务的事件不改变当前对话', () => {
+  expect(acceptEvent('r',4,{runId:'r',seq:4})).toBe('ignore')
+  expect(acceptEvent('r',4,{runId:'other',seq:5})).toBe('ignore')
+  expect(acceptEvent('r',4,{runId:'r',seq:7})).toBe('replay')
+  expect(acceptEvent('r',4,{runId:'r',seq:5})).toBe('append')
+})
+```
+
+- [ ] 在 `src/workbench/timeline.ts` 写第一层判定。各任务维护独立游标，从 0 开始，首个事件序号为 1。
+
+```ts
+export function acceptEvent(runId:string, last:number, event:{runId:string,seq:number}) {
+  if (event.runId !== runId || event.seq <= last) return 'ignore'
+  return event.seq === last + 1 ? 'append' : 'replay'
+}
+```
+
+- [ ] 使用 `onEvent` 订阅，卸载时退订。先订阅后读 `replay(runId,last)`，在补齐前缓存新事件并按序去重。流式文本增量按帧合并，仅跟随位于底部的滚动位置。用户查看旧消息时显示回到底部按钮。渲染 Markdown 和代码时禁用原始 HTML、自动外链和本地路径直接导航。
+- [ ] `tool.started / progress / completed / failed` 按 toolCallId 折叠。`media.updated` 通过 assetId 更新同一缩略图。`files.changed`、`terminal.output`、`preview.ready` 打开相应右栏。`usage.updated` 呈现已确认费用和未知项。仅从终态显示完成、失败或停止，用时由实际时间计算。断网、暂停、待批准和恢复中单独显示。
+- [ ] 复制只复制可见回答，点赞状态本地保存，重新生成创建子分支，涉及付费或写入重新走审批。点击工具条目能定位具体记录。测试重复订阅、掉线恢复、晚到的媒体结果、停止后仍有远端任务和跨窗口事件。重跑本节测试并提交 `feat: project ordered run events into workbench timeline`。
+
+## U4 · 输入、模型、权限和批准（4–6 人日）
+
+- [ ] 在 `src/workbench/Composer.test.tsx` 加模式断言。运行 `npm test -- src/workbench/Composer.test.tsx`，预期找不到映射。
+
+```ts
+import { it, expect } from 'vitest'
+import { needsTools } from './composerPolicy'
+it('对话仅使用文本，其他模式先验证工具能力', () => {
+  expect(['chat','plan','code','agent'].map(needsTools)).toEqual([false,true,true,true])
+})
+```
+
+- [ ] 新建 `src/workbench/composerPolicy.ts`，导出 `export const needsTools = (mode:string) => mode !== 'chat'`。调用 M4 的 `selectModel(rows,modelId,needsTools(mode))`。不可用时说明原因并禁用提交，不静默换模型或计费线路。当前任务运行中切换只影响新回合，跨供应商通过已公开的消息摘要和授权附件交接。
+- [ ] 实现「+」、`@` 引用、粘贴、拖入及移除。只传受控引用 ID，拒绝过大或越权引用。Enter 提交、Shift+Enter 换行，输入法组词时跳过提交；生成中显示停止。模式为对话、计划、编程、Agent。计划只读，展示执行清单后由用户启动实际操作。权限为默认、只读、每次询问，由主进程取更严格规则。
+- [ ] V3 模型菜单要有当前勾选、上下键、Esc 关闭和焦点返回。审批卡要呈现目录、操作对象、命令、外发内容范围、费用或未知价格、允许本次及拒绝。审批 ID 与任务绑定，重复点击只送一次决定。切换任务时保留待处理计数，界面重开由日志重建。
+- [ ] 验证无权限、网关撤权、拒绝、终止、中途变更项目、重复计费提示和未确认写入，测试信息需用固定合成数据。重跑 `npm test -- src/workbench/Composer.test.tsx src/workbench/models`，提交 `feat: wire composer modes attachments and approvals`。
+
+## U5 · 预览、变更、终端、素材和技能（4–5 人日）
+
+- [ ] 新建 `e2e/workbench/panels.spec.ts`，在同一个测试配置下跑 `npx playwright test -c e2e/workbench/playwright.config.ts panels.spec.ts`。先确认缺少真实标签和语义控件时失败。
+
+```ts
+import { expect, test } from '@playwright/test'
+test('切换四栏不销毁输入和选择', async ({page}) => {
+  await page.goto('/e2e/workbench/?theme=light')
+  const box = page.getByRole('textbox',{name:'任务输入'})
+  await box.fill('下一步只修改标题')
+  for (const name of [/变更/,/终端/,/素材/,/预览/]) {
+    const tab=page.getByRole('tab',{name})
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected','true')
+    await expect(box).toHaveValue('下一步只修改标题')
+  }
+})
+```
+
+- [ ] 预览使用 R6 的隔离浏览器。同步窗口位置、缩放和右栏实际矩形，弹出菜单、设置和全局审批时隐藏原生预览层，避免遮挡。切换桌面和手机视口、前进、后退、重载、展开均调用真实导航功能。禁止继承本站凭据、桌面 IPC 和用户日常浏览器登录态。
+- [ ] 变更面板支持按文件审阅增删行、查看冲突、仅撤销本轮安全修改；终端按进程显示命令、目录、输出、耗时、退出码，支持取消，日志可复制且已脱敏。素材面板用项目索引，支持预览、视频播放、导出和继续引用。技能中心实现列表、来源、权限、启停、失败说明及 MCP 状态。
+- [ ] 在真实安装包重跑切栏、原生预览遮挡、撤销、停止和播放。自动化测试全绿后提交 `feat: connect preview changes terminal assets and skills`。
+
+## U6 · 最终界面收口（2–3 人日）
+
+- [ ] 执行 `npm test -- src/workbench`、`npm run build`、`npx playwright test -c e2e/workbench/playwright.config.ts`。按三张原稿分别标注偏差。禁止更新期待截图来消除失败。
+- [ ] 具体走查 1024 × 700 小窗、1280 × 860 默认窗、两套基准窗、1920 × 1080、Windows 高 DPI、双 Mac、中文输入法、键盘、长模型名、长日志和双显示器。缩窄优先收起侧栏；输入框、停止和审批不得移出可用区域。
+- [ ] 在打包客户端断开全部测试夹具，核对真实会话、真实预览和三态布局。确认经典 Agent、图库、视频任务在切换后仍继续，屏幕图、活动日志和安装包不含测试 Key。报告纳入总计划验收表。按实际修改文件提交 `fix: align packaged workbench with approved scenes`。

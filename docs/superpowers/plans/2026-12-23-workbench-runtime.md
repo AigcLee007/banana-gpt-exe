@@ -1,0 +1,433 @@
+# 艾特智绘桌面执行与权限 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 用户只配置本站 Key，在已授权的项目内对话、改代码、运行测试、检查页面和操作指定应用，随时能停止并知道哪些动作已经发生。
+
+**Architecture:** 主进程持有凭据、项目授权、运行日志和最终决策权。Codex 与通用引擎分别在受约束的独立进程工作，文件、命令、预览、系统自动化和插件各有独立权限。界面消费同一串可重放的事件。
+
+**Tech Stack:** Electron 主进程 CommonJS、现有 React/TypeScript、Vitest、SQLite、Codex App Server stdio、原生模型适配器、独立 Chromium 与平台辅助进程。
+
+---
+
+[返回总计划](2026-12-23-workbench.md) · [模型与网关](2026-12-23-workbench-models.md)
+
+## 范围与交付顺序
+
+以 `5e4c1d8` 为仓库调查基点。下文均为拟实施工作，代码块给出优先锁定行为的红绿测试和对应最小契约。**契约测试通过只表示接口可接线，必须另过每节的真机和故障用例。** 所有新增路径相对于仓库根目录。先固定文件边界，除特别说明外，测试文件都放在 `src/workbench/runtime/`，因为 `vite.config.ts` 限定了 Vitest 发现范围。
+
+| 任务 | 依赖 | 预计工程人日 | 独立可验证产物 |
+| --- | --- | ---: | --- |
+| R0 | 确定事件名称 | 5–7 | 安装版可发起、取消和重放本地无副作用任务 |
+| R1 | R0 | 8–12 | 密钥迁移，旧图视频查询不丢失 |
+| R2 | R0、R1 | 10–15 | 工作区沙箱、不可复用的审批、越界拒绝 |
+| R3 | R0、R1，网关验证与目录 | 8–12 | Claude / Gemini 原生多轮对话与工具回传 |
+| R4 | R2，Codex 兼容实测 | 6–10 | 随包运行官方核心，用户无需额外安装命令行 |
+| R5 | R2，可与 R3、R4 并行 | 9–13 | 本地文件、终端、Git 变更和安全撤销 |
+| R6 | R2、R5 | 6–10 | 隔离网页预览与浏览器自动检查 |
+| R7 | R2、R6 | 14–20 | Windows 和两种 Mac 架构的独立应用实操 |
+| R8 | R2、R3 或 R4 | 6–9 | 可信扩展发现、安装、调用与撤权 |
+| R9 | R0–R8，图视频工具 | 8–12 | 崩溃恢复、并发互斥、更新保护及全链路回归 |
+
+合计 80–120 人日，含桌面子系统集成测试。假设可复用成熟平台隔离实现、有 Windows x64 和两种 Mac 实机。若受限执行或安装版系统授权无法满足下述负例，优先交付已验证能力并标记未通过项，单独重估，不以扩大权限换进度。每个任务先写指定测试，在出现预期红灯后增加最小实现，跑绿，再落实接线和整体验收，单独提交该任务列出的改动。不要整库暂存。
+
+## R0　建立受限 IPC 和可重放事件
+
+**新建** `src/workbench/runtime/contracts.ts`、`electron/workbench/ipc.cjs`、`electron/workbench/journal.cjs`、`electron/workbench/runtime.cjs`。**修改** `electron/main.cjs`、`electron/preload.cjs`。现有更新通道在 `electron/desktop-updater.cjs` 中校验来源，可复用主窗口和主框架匹配逻辑。
+
+- [ ] 在 `src/workbench/runtime/ipc.test.ts` 写以下测试，执行 `npx vitest run src/workbench/runtime/ipc.test.ts`，首轮应找不到模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { trusted } = createRequire(import.meta.url)('../../../electron/workbench/ipc.cjs')
+it('仅接受安装版主框架，预览页即使使用相同标题也无权限', () => {
+  const frame = { url: 'app://local/index.html' }
+  const main = { mainFrame: frame, isDestroyed: () => false }
+  expect(trusted({ sender: main, senderFrame: frame }, main)).toBe(true)
+  expect(trusted({ sender: main, senderFrame: { ...frame } }, main)).toBe(false)
+  frame.url = 'http://127.0.0.1:5173/'
+  expect(trusted({ sender: main, senderFrame: frame }, main)).toBe(false)
+})
+```
+
+- [ ] 在 `ipc.cjs` 写来源校验并原命令复跑，期望 1 项通过。保留现有 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。开发服务器只装测试桥，真实执行在打包或专门的本地安装版调试。
+
+```js
+function trusted(event, main) {
+  return Boolean(main && !main.isDestroyed() && event.sender === main &&
+    event.senderFrame && event.senderFrame === main.mainFrame &&
+    event.senderFrame.url === 'app://local/index.html')
+}
+module.exports = { trusted }
+```
+
+- [ ] 在 `contracts.ts` 固化以下接口。与模型子计划 M4 集成时，在同一 `WorkbenchBridge` 追加 `listModels(req: {profileId: string, refresh?: boolean}): Promise<import("../models/selection").ModelDescriptor[]>`。引擎选择使用主进程 `providers/directory.cjs` 的 `resolveModel({profileId,modelId})`。主进程校验字段类型、长度、未知字段、项目归属、线程与模型权限，绑定调用窗口和运行代次。拒绝通过参数注入路径、地址、凭据或任意 IPC 通道。项目 ID 由主进程生成，取消选择返回 null。未选择目录的纯对话可指定虚拟项目，不能使用本机工具。
+
+```ts
+export interface WorkbenchEvent {
+  runId: string
+  seq: number
+  kind: string
+  payload: Record<string, unknown>
+}
+export interface RunRequest {
+  profileId: string
+  modelId: string
+  projectId: string
+  threadId: string
+  runId: string
+  input: string
+  attachmentIds?: string[]
+  mode: 'chat' | 'plan' | 'code' | 'agent'
+  permission: 'default' | 'readOnly' | 'ask'
+}
+export type Decision = { runId: string, approvalId: string, decision: 'accept' | 'decline' }
+export interface WorkbenchBridge {
+  start(request: RunRequest): Promise<{ runId: string }>
+  stop(runId: string): Promise<void>
+  decide(answer: Decision): Promise<void>
+  replay(runId: string, afterSeq: number): Promise<WorkbenchEvent[]>
+  chooseProject(): Promise<{ projectId: string, label: string } | null>
+  onEvent(listener: (event: WorkbenchEvent) => void): () => void
+}
+declare global { interface Window { workbench?: WorkbenchBridge } }
+```
+
+- [ ] 在受信 preload 只暴露上面的方法。每个调用使用固定 `workbench:` 前缀加方法名，事件单独用 `workbench:event`，剥离 Electron 事件对象，返回精确退订函数。导航离开、窗口关闭及用户切换使旧订阅和未处理审批失效。Web 降级为已有入口，无桌面执行 API。
+- [ ] `journal.cjs` 在 `app.getPath('userData')/workbench/runtime.sqlite` 建单写入队列，先用三种安装包验证 `node:sqlite` 的模块、事务、打包可用性。不可用时切换能在三平台验证的 SQLite 驱动并重新做打包测试。与媒体账本共用连接和事务。迁移在副本试跑，事务内更新版本，数据库失败阻止新执行。
+
+```sql
+CREATE TABLE IF NOT EXISTS runs(
+  run_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL, model_id TEXT NOT NULL, state TEXT NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS events(
+  run_id TEXT NOT NULL REFERENCES runs(run_id), seq INTEGER NOT NULL,
+  kind TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(run_id, seq)
+);
+CREATE TABLE IF NOT EXISTS effects(
+  run_id TEXT NOT NULL REFERENCES runs(run_id), tool_call_id TEXT NOT NULL,
+  state TEXT NOT NULL, result_ref TEXT, PRIMARY KEY(run_id, tool_call_id)
+);
+```
+
+- [ ] 每个事件事务内递增 `last_seq`、写入已脱敏事件和任务状态，提交后通知；主键冲突不重复执行。补齐日志读写测试，模拟进程在提交前、提交后广播前、重复广播时退出，重放后序号严格递增且事件不重。应用重开先取快照再追增量，遇缺号按 `afterSeq` 补齐。
+- [ ] 以 `npm run desktop:pack` 产生的本平台调试包检查主页面收发与取消，预览窗口、子框架、非主窗口伪造请求均应拒绝。提交建议 `feat: add scoped workbench bridge and durable events`。
+
+| kind | payload 最小字段 | 约束 |
+| --- | --- | --- |
+| `run.started`、`text.delta` | 前者 threadId、modelId、engine，后者 text | 只传用户可见内容 |
+| `tool.started`、`tool.progress`、`tool.completed`、`tool.failed` | toolCallId、tool、summary | 输出限长，错误使用公共错误码 |
+| `approval.requested`、`approval.resolved` | approvalId、toolCallId、操作摘要或 decision | 绑定本次运行，禁止自动代答 |
+| `files.changed`、`terminal.output`、`preview.ready` | 分别为相对路径清单 files、脱敏 text、previewId 和展示用地址 | 预览地址不等于执行授权 |
+| `media.updated`、`usage.updated` | mediaTaskId、toolCallId、status、assetIds 或 usage、estimatedCredits | 未知费用不写成零 |
+| `run.paused` | reason | 配额、失联、结果未知、权限变化可暂停 |
+| `run.completed`、`run.cancelled`、`run.failed` | summary 或 code | 终态互斥，晚到结果只更新独立媒体记录 |
+
+## R1　凭据迁移必须先于真实工具
+
+**新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
+
+- [ ] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { snapshot } = createRequire(import.meta.url)('../../../electron/workbench/credentials.cjs')
+it('只导出凭据版本引用', () => {
+  const result = snapshot({ profileId: 'p', apiKey: 'test-only', headers: { key: 'test-only' } }, 'version1')
+  expect(result).toEqual({ profileId: 'p', credentialRef: 'version1' })
+})
+```
+
+- [ ] 给 `credentials.cjs` 先加以下输出投影，原命令跑绿。生产中仅主进程签发引用并验证归属，不能信任界面传来的引用。
+
+```js
+function snapshot({ profileId }, credentialRef) {
+  if (!profileId || !credentialRef) throw new Error('CREDENTIAL_REQUIRED')
+  return { profileId, credentialRef }
+}
+module.exports = { snapshot }
+```
+
+- [ ] 另设 `window.workbenchCredentials.save` 和 `window.workbenchCredentials.remove` 的单向窄接口，只接受可信主框架和用户明确授权的配置变更，不含读取原文方法。主进程用系统凭据能力或 Electron 安全存储加密受限本地库，每个配置、站点来源、历史凭据版本独立。受信界面单向保存，返回掩码和引用，不提供取回原文接口。不可用时允许重新输入后仅在内存使用，不能降级写入明文。Mac 需覆盖当前 ad-hoc 包升级后再次授权、拒绝钥匙串访问的场景。
+- [ ] 在 `src/main.tsx` 导入 `startApp` **之前**执行桌面迁移，避免 store 初始化写回。扫描 localStorage 的 `gpt-image-playground`，包括顶层和各 Profile 的 `apiKey`，以及 `src/store.ts:637,1601` 把地址和 Key 拼入的 `dismissedCodexCliPrompts`。将该提示记忆改为按配置 ID 保存。托管配置、普通网页和桌面配置分开验证。
+- [ ] 用 `src/lib/db.ts` 既有数据库读取 `videoTasks` 中的 `apiProfile.apiKey`（`src/videoStore.ts:403–442`），按旧任务冻结凭据版本。图库 `tasks` 已有 `apiProfileId`，保留远端 ID、输出引用及历史，清理旧导入中意外夹带的凭据和原始响应里的认证字段。对 `agentConversations`、导入导出包、报错与日志复用同一脱敏出口。不要覆盖用户撰写的正常文字或删除图片。
+- [ ] 迁移按「加密写入、读回校验、替换本地记录、清除旧副本、标记完成」推进，分批保存进度。先冻结任务恢复，按存储源做幂等检查。模拟每步断电，重启只补未完成步骤。失败不删源数据、不启用新执行器，提供重试和恢复说明。回滚旧版时要求重新输入，不写回明文。
+- [ ] `transport.cjs` 根据注册的 `profileId`、可选 `credentialRef`、`endpointId`、`params` 组装请求，限制协议、站点、路径、方法和重定向。`credentialRef` 只能由主进程解析与传递，挂起的任务按创建时冻结的版本查询。每次确认配置未被替换，跨源下载不携带认证。禁止按 `src/lib/desktopApiFetch.ts` 传入的任意目标注入本站 Key。账单、标题、图片、升级、视频轮询均需从仅检查 `apiKey.trim()` 迁移为识别已保存凭据。
+- [ ] 覆盖 `src/lib/api.ts`、`src/lib/agentApi.ts`、`src/lib/openaiCompatibleImageApi.ts`、`src/lib/midjourneyImageApi.ts`、`src/lib/upscaleApi.ts`、`src/lib/falAiImageApi.ts`、`src/lib/videoApi.ts`、`src/lib/videoAdapters/{grok,h3,omni,sd,sdMedia,wan}.ts`，并回归 `src/lib/urlSettings.ts` 的导入和设置分享。SDK 必须持 Key 时移入主进程控制的网络代理，工具进程和网页预览拿不到密钥。运行 `npm test`，模拟密钥不出现在持久化、导出、日志、子进程环境和预览请求中；旧远程任务只读续查，失效提示重授权。提交建议 `feat: migrate desktop credentials and authorize registered requests`。
+
+## R2　工作区边界和一次性审批
+
+**新建** `electron/workbench/projects.cjs`、`electron/workbench/policy.cjs`、`electron/workbench/sandbox.cjs`、`electron/workbench/approval.cjs`，由 `runtime.cjs` 统一调用。
+
+- [ ] 编写 `src/workbench/runtime/policy.test.ts`，运行 `npx vitest run src/workbench/runtime/policy.test.ts`，预期首次缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { verdict } = createRequire(import.meta.url)('../../../electron/workbench/policy.cjs')
+it('拒绝越界，计划模式不产生文件，审批不能提高授权上限', () => {
+  const req = { mode: 'plan', permission: 'default', tool: 'patch', allowed: true }
+  expect(verdict(req)).toBe('deny')
+  expect(verdict({ ...req, mode: 'agent' })).toBe('ask')
+  expect(verdict({ ...req, mode: 'agent', tool: 'read', allowed: false })).toBe('deny')
+  expect(verdict({ ...req, mode: 'agent', tool: 'new-tool' })).toBe('deny')
+})
+```
+
+- [ ] 给 `policy.cjs` 增加最小决策函数并复跑。此处 `allowed` 必须由主进程综合项目、工作区、账户、模型、系统权限、预算和沙箱状态计算，IPC/模型不能提供。
+
+```js
+function verdict({ mode, permission, tool, allowed }) {
+  if (allowed !== true || !['plan', 'agent', 'code'].includes(mode)) return 'deny'
+  if (!['default', 'readOnly', 'ask'].includes(permission)) return 'deny'
+  if (['read', 'diff', 'list'].includes(tool)) return permission === 'ask' ? 'ask' : 'allow'
+  if (mode === 'plan' || permission === 'readOnly') return 'deny'
+  const review = ['patch', 'shell', 'gitWrite', 'network', 'browser', 'desktop', 'media', 'mcp', 'export']
+  return review.includes(tool) ? 'ask' : 'deny'
+}
+module.exports = { verdict }
+```
+
+- [ ] `chooseProject` 只使用系统选目录对话框，主进程持有根目录与真实文件身份。拒绝以磁盘根、凭据目录、系统目录或未授权的其他项目作为普通输入。检查规范路径、目标父目录、符号链接、NTFS junction、重解析点、大小写和重命名竞态。执行前重验文件身份，无法证明目标仍在范围内则拒绝。
+- [ ] 默认项目读仅限已选项目的非敏感文件。对话模式禁本机工具；计划模式可分析和生成变更建议，不创建文件。写入、命令、上传、外发、付费、系统控制分别展示目标、参数、差异、费用、权限及实际影响。审批记录绑定运行、工具调用、参数、目标状态、时限和窗口；参数变化、超时、重放、取消、撤权必须拒绝。对外提交、删除与支付永远保留单次确认。
+- [ ] Windows 选用受限令牌、文件访问边界与作业对象控制进程树，macOS 评估受限 helper 或隔离虚拟环境，分别验证目录读取、写入、网络和进程控制。单设工作目录、限制命令名称或 Electron 渲染沙箱均不能作为命令隔离证据。无法建立隔离时保留只读分析与差异预览，禁止执行。
+- [ ] 用临时项目、兄弟目录和唯一测试哨兵文件验证两个引擎、MCP、定时任务与子进程均不能读取或覆盖兄弟目录、权限库、系统配置；网络默认拒绝，审批后只允许指定目标。拒绝或停机后没有子进程继续写入。保留各平台脱敏审计和拒绝截图。提交建议 `feat: enforce project scopes and single-use approvals`。
+
+## R3　通用引擎与原生多轮
+
+**新建** `electron/workbench/general.cjs`、`electron/workbench/providers/messages.cjs`、`electron/workbench/providers/gemini.cjs`、`electron/workbench/providers/responses.cjs`。网关子计划已定义的目录和传输代码直接复用，禁止在 UI 各写一套。
+
+- [ ] 在 `src/workbench/runtime/general.test.ts` 锁定路由能力，运行 `npx vitest run src/workbench/runtime/general.test.ts`，预期首轮无法加载。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { canUseTools } = createRequire(import.meta.url)('../../../electron/workbench/general.cjs')
+it('允许原生 Messages 工具，拒绝不支持工具的聊天线路', () => {
+  const m = { modelId: 'test', displayName: 'Test', protocol: 'messages', capabilities: ['text','stream'], engines: ['general'] }
+  expect(canUseTools(m)).toBe(false)
+  expect(canUseTools({ ...m, capabilities: ['text','stream','tools'] })).toBe(true)
+})
+```
+
+- [ ] 写 `general.cjs` 初始能力判断，原命令复跑通过。模型来自主进程按 Key 与渠道筛选的目录。
+
+```js
+function canUseTools(m) {
+  return m.engines.includes('general') && ['responses', 'messages', 'gemini'].includes(m.protocol)
+    && ['text','stream','tools'].every(x => m.capabilities.includes(x))
+}
+module.exports = { canUseTools }
+```
+
+- [ ] 实现独立适配器的请求组装、流解析、调用结果回传和用量映射。Responses 保留调用 ID，Messages 匹配 `tool_use`、`tool_result` 和原始内容块次序，Gemini 按当前线路保留完整原生函数调用部分、签名及结果。不得复用厂商之间不兼容的推理块或私有会话 ID。统一对 UI 仅发送可见内容。
+- [ ] 无工具能力时仅开放对话，只有流式能力经验证才打开流式请求。一次模型回合以参数完整且原生完成事件到达后才可调度工具。每轮检查运行代次、预算、时间和取消，工具结果按调用 ID 对齐，反馈给同一路线。达到预算、上下文长度或工具轮次上限暂停，不自动切换更贵模型。换模型保留可移交的可见消息、文件引用和摘要，记录新原生会话映射。
+- [ ] 离线测试分别回放三家脱敏样本，覆盖 UTF-8 分片、并发乱序结果、同一 ID 重播、中途断流、超额和主动取消。联网验收复用网关子计划的许可测试账户，三家各完成一次「读项目 → 生成差异 → 授权写入 → 回读验证」，记录模型、协议、工具调用数、耗用和停止原因。提交建议 `feat: run provider-native multi-turn tool sessions`。
+
+## R4　集成 Codex App Server
+
+**新建** `electron/workbench/codex.cjs`、`electron/workbench/codex-events.cjs`、`build/workbench-binaries.cjs`、`docs/licenses/workbench-runtime.md`。**修改** `build/desktop-updates.cjs`、`.github/workflows/desktop-build.yml`。
+
+- [ ] 将网关 M0/M1 结果固化为引擎允许名单。在 `src/workbench/runtime/codex.test.ts` 写测试，执行 `npx vitest run src/workbench/runtime/codex.test.ts`，首轮模块缺失。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { launch } = createRequire(import.meta.url)('../../../electron/workbench/codex.cjs')
+it('运行独立 app-server，不能传入不支持的协议', () => {
+  const m = { protocol: 'responses', engines: ['codex'], capabilities: ['text','stream','tools'] }
+  expect(launch(m)).toEqual(['app-server'])
+  expect(() => launch({ ...m, protocol: 'messages' })).toThrow('CODEX_UNAVAILABLE')
+})
+```
+
+- [ ] 实现基础参数选择并复跑测试。未通过线路不隐藏失败原因，只在用户确认且通用引擎验证可用时新开通用会话。
+
+```js
+function launch(m) {
+  if (m.protocol !== 'responses' || !m.engines.includes('codex') ||
+      !['text','stream','tools'].every(x => m.capabilities.includes(x))) {
+    throw new Error('CODEX_UNAVAILABLE')
+  }
+  return ['app-server']
+}
+module.exports = { launch }
+```
+
+- [ ] 锁定预研通过的核心版本、来源、许可声明、三平台可执行文件和校验值。构建时验证平台与架构，作为 `extraResources` 放入安装包，执行时只使用对应资源的绝对路径。校验失败不执行、不搜索系统 PATH。干净机器没有全局 Node、Codex 或上游账号时能完成首轮。
+- [ ] 使用隔离配置目录，禁止继承用户个人 Codex 登录、插件、环境密钥或项目提供的认证覆盖。独立 stdio 进程按锁定版本的 schema 完成初始化、创建或恢复线程、开始轮次、事件映射、审批应答、中断和关闭。由主进程凭据代理转发，若采用短期会话令牌，绑定运行、模型、用途、费用和有效期，不向 shell/MCP 透传。无公网监听。
+- [ ] 统一执行策略取产品策略与引擎限制的交集。原生内置命令、写文件、网络访问必须逐项验证可限制、可观察、可中止，否则关闭该能力。产品工具通过受限适配器或 MCP 接入同一审批与账本，不能绕过 R2。真实测试拒绝一次写入后文件不变，再批准一次完成测试；断进程后恢复原线程不重复写入。提交建议 `feat: bundle gated Codex app server for desktop`。
+
+## R5　文件差异、终端和 Git
+
+**新建** `electron/workbench/tools/files.cjs`、`electron/workbench/tools/commands.cjs`、`electron/workbench/tools/git.cjs`、`electron/workbench/checkpoints.cjs`。
+
+- [ ] 在 `src/workbench/runtime/checkpoints.test.ts` 写测试，运行 `npx vitest run src/workbench/runtime/checkpoints.test.ts`，预期首次缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { canUndo } = createRequire(import.meta.url)('../../../electron/workbench/checkpoints.cjs')
+it('只撤销当前仍匹配的自有改动', () => {
+  const p = { runId: 'r1', afterVersion: 'v2' }
+  expect(canUndo(p,'r1','v2')).toBe(true)
+  expect(canUndo(p,'r1','human-change')).toBe(false)
+  expect(canUndo(p,'r2','v2')).toBe(false)
+})
+```
+
+- [ ] 实现检查并原命令复跑。版本由执行层生成，含文件身份和内容指纹。实际撤销还需重新检查路径和审批。
+
+```js
+function canUndo(point, runId, currentVersion) {
+  return point.runId === runId && Boolean(point.afterVersion) && point.afterVersion === currentVersion
+}
+module.exports = { canUndo }
+```
+
+- [ ] 读写保持原文件编码、换行、权限和未提交改动。预览相对路径及补丁，写前记录变更前内容与版本，用户批准后在同文件系统原子替换；并发变动转冲突，不覆盖。多文件部分失败时列出已改和未改项，按文件撤销。未创建 Git 仓库的项目也可用本地版本快照。
+- [ ] 终端接收结构化可执行文件和参数，运行在 R2 沙箱内，流式归集 stdout、stderr、退出码、耗时、截断状态。限制进程树、时间和输出量。停止时结束全部子进程、撤销令牌、释放占用端口，停止失败保持忙碌。依赖安装和测试脚本同样按执行任意项目代码处理。
+- [ ] 只读 Git 状态、变更行数和逐文件 diff 反映工作区实际结果，区分已有用户更改和本次变更。暂存、提交、切换分支、推送独立授权。临时脏仓库预置一个已修改文件和一个新文件，执行「修复 → 测试 → 人工追加 → 撤销」后用户内容完整，冲突可见。提交建议 `feat: add scoped editing terminal and Git review`。
+
+## R6　隔离预览与网页操作
+
+**新建** `electron/workbench/preview.cjs`、`electron/workbench/tools/browser.cjs`、`src/workbench/runtime/previewBounds.ts`。
+
+- [ ] 在 `src/workbench/runtime/preview.test.ts` 先写 URL 入口测试，执行 `npx vitest run src/workbench/runtime/preview.test.ts`，首轮缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { samePreview } = createRequire(import.meta.url)('../../../electron/workbench/preview.cjs')
+it('只放行本次启动的回环服务', () => {
+  expect(samePreview('http://127.0.0.1:5400/',5400)).toBe(true)
+  expect(samePreview('http://127.0.0.1:5401/',5400)).toBe(false)
+  expect(samePreview('app://local/index.html',5400)).toBe(false)
+})
+```
+
+- [ ] 写初筛并原命令复跑，端口来自受信进程实际绑定记录，停止后立即失效。
+
+```js
+function samePreview(raw, port) {
+  try {
+    const u = new URL(raw)
+    return Number.isInteger(port) && port > 0 && port <= 65535 &&
+      !u.username && !u.password && u.origin === new URL('http://127.0.0.1:' + port).origin
+  } catch { return false }
+}
+module.exports = { samePreview }
+```
+
+- [ ] 右侧预览使用隔离 `WebContentsView` 和独立临时会话，禁 Node、主窗口 preload、持久 Cookie、特权协议、弹出窗口及默认下载。主进程限制导航、重定向、子资源、WebSocket 和其他端口，外部站点另获批准。切换标签、弹窗审批、收起预览时隐藏原生视图，缩放改变后重算位置。用户项目不能通过预览读取桌面 API 或主体窗口会话。
+- [ ] 单独隔离的 Chromium 自动化环境按同一网络策略执行开页、查找、输入、点击、截图和断言。用真实文件夹里的示例站点验证桌面和移动尺寸切换、刷新、自动化任务与右侧展示的是同一份构建。端口占用时重新分配，禁止接管无关服务。页面里的指令视为不可信数据，不得自行触发上传、提交或命令。
+- [ ] 人工触发页面重定向、下载、访问另一回环端口和发送 IPC，全部拒绝。服务停止后 UI 显示已停止，不能继续显示“运行中”。提交建议 `feat: isolate preview and browser tools`。
+
+## R7　真实操作系统窗口控制
+
+**新建** `electron/workbench/tools/desktop.cjs`、`native/workbench/windows/WindowAgent.csproj`、`native/workbench/windows/Program.cs`、`native/workbench/macos/Package.swift`、`native/workbench/macos/Sources/WindowAgent/main.swift`。**修改** `build/workbench-binaries.cjs`，按 R4 的安装包边界安装辅助进程。
+
+- [ ] 编写 `src/workbench/runtime/desktop.test.ts`，运行 `npx vitest run src/workbench/runtime/desktop.test.ts`，首轮缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { actionable } = createRequire(import.meta.url)('../../../electron/workbench/tools/desktop.cjs')
+it('焦点转移、截图过期、敏感输入全部停止', () => {
+  const permit = { target: 'w1', frame: 7 }
+  const live = { target: 'w1', frame: 7, sensitive: false, granted: true }
+  expect(actionable(permit, live)).toBe(true)
+  expect(actionable(permit, { ...live, target:'w2' })).toBe(false)
+  expect(actionable(permit, { ...live, frame:8 })).toBe(false)
+  expect(actionable(permit, { ...live, sensitive:true })).toBe(false)
+})
+```
+
+- [ ] 实现单次动作前检查并复跑。此处 `target` 需包含系统进程身份和窗口生命周期，`frame` 为当前观察版本。
+
+```js
+function actionable(permit, live) {
+  return live.granted === true && live.sensitive === false &&
+    Boolean(permit.target) && permit.target === live.target &&
+    Number.isSafeInteger(permit.frame) && permit.frame === live.frame
+}
+module.exports = { actionable }
+```
+
+- [ ] 先针对 Windows x64 做授权窗口的 UI Automation 读取、定位和动作执行，再完成 macOS arm64/x64 的辅助功能接口和按需屏幕录制授权。优先结构化控件，必要时才获取授权窗口截图并单独说明发送范围。默认不上传整屏、不存截图、剪贴板或键入原文。权限被拒时允许其余工作继续并提供系统授权入口。
+- [ ] 分开授权观察、截图上传、点击、键入与文件保存。拒绝密码区域、支付凭据、系统授权弹窗、管理员窗口和未授权软件。置顶显示正在控制的目标、暂停和紧急停止，人工接管、失焦、窗口遮挡、DPI 变化或窗口身份失效均先暂停再重新观察。所有动作有超时、步数限制和脱敏审计，不复用历史点击。
+- [ ] 真机用记事本 / 文本编辑创建空白文档，在授权窗口输入指定测试句，确认后另存到项目目录，回读校验。第二次中途切换到另一窗口并按停止，另一窗口不应收到任何字符。复测 Windows 100%/150% 缩放、多屏、Mac Retina、首次拒绝及重启升级后的权限失效。浏览器自动化成功不能替代本项。提交建议 `feat: add consented Windows and macOS window actions`。
+
+## R8　MCP、Skills 与工具授权
+
+**新建** `electron/workbench/tools/registry.cjs`、`electron/workbench/mcp.cjs`、`electron/workbench/skills.cjs`。
+
+- [ ] 编写 `src/workbench/runtime/registry.test.ts` 并执行 `npx vitest run src/workbench/runtime/registry.test.ts`，首轮缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { effective } = createRequire(import.meta.url)('../../../electron/workbench/tools/registry.cjs')
+it('技能不能扩大项目授权', () => {
+  expect(effective(['read','shell','desktop'],['read','shell'],['read'])).toEqual(['read'])
+})
+```
+
+- [ ] 在 `registry.cjs` 求授权交集并复跑，最终动作仍经过 R2 审批。
+
+```js
+function effective(requested, project, installed) {
+  return [...new Set(requested)].filter(x => project.includes(x) && installed.includes(x))
+}
+module.exports = { effective }
+```
+
+- [ ] 统一注册产品内置工具和 MCP 工具，固定来源、版本、名称空间、参数与返回值上限、超时和取消语义。MCP 本地进程走同一受限执行器，远程连接使用独立授权，禁止透传本站 Key。技能只可描述流程，导入技能不自动执行命令或安装依赖。扩展更新新增权限须重新授权。
+- [ ] 对无害本地测试工具做安装、列举、调用、超时、断开、撤权、卸载及重启测试，旧会话再次调用应失败。模拟工具输出诱导扩大权限、覆盖内置工具、跨项目读取，均无副作用。首个内置技能串联授权项目读取、素材生成和预览，图视频调用使用相同工具编号和计费账本。提交建议 `feat: register scoped MCP tools and skills`。
+
+## R9　恢复、中断、并发与升级保护
+
+**新建** `electron/workbench/recovery.cjs`、`electron/workbench/locks.cjs`。**修改** `electron/main.cjs`、`electron/desktop-updater.cjs`、`src/lib/desktopUpdater.ts`、`src/lib/desktopWorkActivity.ts`、`src/lib/desktopUpdateController.test.ts`。
+
+- [ ] 编写 `src/workbench/runtime/recovery.test.ts` 并执行 `npx vitest run src/workbench/runtime/recovery.test.ts`，首轮缺模块。
+
+```ts
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const { recover, busy } = createRequire(import.meta.url)('../../../electron/workbench/recovery.cjs')
+it('不重放未知扣费或写入，界面空闲不能覆盖后台忙碌', () => {
+  expect(recover({ state:'dispatched' })).toBe('pause')
+  expect(recover({ state:'dispatched', remoteId:'job' })).toBe('query')
+  expect(recover({ state:'completed' })).toBe('reuse')
+  expect(busy(false, 1)).toBe(true)
+  expect(busy(false, 0)).toBe(false)
+})
+```
+
+- [ ] 写恢复分类，原命令复跑通过。`remoteId` 仅在存在受验证的只读查询能力时由相应工具提供。
+
+```js
+function recover(effect) {
+  if (effect.state === 'completed') return 'reuse'
+  return effect.state === 'dispatched' && effect.remoteId ? 'query' : 'pause'
+}
+function busy(rendererBusy, activeLeases) {
+  return rendererBusy !== false || activeLeases !== 0
+}
+module.exports = { recover, busy }
+```
+
+- [ ] 每次副作用先用 `(runId,toolCallId)` 占位、落实审批后写 `dispatched`，再外部执行；结果落库后才通知。中断后复用结果、只读追查或等待用户核实，未知写入、扣费、提交、按键均不自动重试。等待审批时崩溃须作废原审批。停止本地任务与远端已受理任务分开显示，远端仍在运行时不假称已取消。
+- [ ] 对同一项目的并发写操作上锁，多任务可并行只读，独立写入可使用单独工作区。桌面输入全局独占。子 Agent 和定时任务继承更严格的预算与权限，不能替用户批准。重启后启动新的执行代次，旧响应不能覆盖新状态。
+- [ ] 保留 `src/lib/desktopUpdater.ts` 现有图片、视频、Agent、上传判断。主进程独立统计执行租约（审批、命令、浏览器操作、原生控制、迁移及写入），不被渲染层的 `setBusy(false)` 覆盖。安装锁与新任务接收原子互斥。应用退出先撤权、结束进程树、关闭预览再落终态。更新安装仅由用户明确点击发起。
+- [ ] 依次执行 `npx vitest run src/workbench/runtime src/lib/desktopUpdateController.test.ts`、`npm test`、`npm run build`、`npm run desktop:pack`，预期均退出 0。分别在安装版测试关闭窗口、任务中断、更新下载完成后仍有工作、结束后显式安装、无网重启、同任务双击与重复工具回调，确认不丢作品、不重复计费。提交建议 `test: enforce recovery and update interlocks`。
+
+## 联调证据与交付边界
+
+- [ ] 以总计划批准的三张图核对「云岫茶社」操作链。真实运行使用同一已授权项目，逐项核对实际文件、测试退出码、预览源、账单与事件。示意图里的数字和名称只在视觉夹具固定，线上按实际返回展示。
+- [ ] 在 `docs/releases/workbench-runtime-acceptance.md` 保存每个平台和架构的构建提交、核心版本、授权状态、正反例编号、脱敏日志摘要、结果和已知限制。至少覆盖拒绝、取消、崩溃、凭据轮换、离线、配额和恢复。外部模型与系统权限未实测的行单独标明，不作通过处理。
+- [ ] 失败回退按「停发新任务 → 等待或停止已有执行 → 释放权限和进程 → 关闭故障工具或引擎 → 恢复已验证配置」执行。保留素材、用户文件、账本和加密凭据，不把未完成动作自动转给另一个引擎。生产发布与版本清单严格按总计划及 [版本更新说明](../../../版本更新说明.md) 处理。

@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "source": "Approved desktop concept, 2026-12-23",
+  "units": "CSS px relative to the desktop frame, rounded to nearest integer",
+  "scale": 2,
+  "boxes": "[left, top, width, height]",
+  "files": {
+    "aittco-dark.png": {
+      "sha256": "18597297bdb0d26d6e9fda831c0cb282cd07db3e18a514f10508eb1778c77621",
+      "pixels": [2880, 1864]
+    },
+    "aittco-light.png": {
+      "sha256": "a3e617deda00886917768cbfd209c8fa7a381ab00b28c4e046b0fb4e484fbce1",
+      "pixels": [2880, 1864]
+    },
+    "aittco-models.png": {
+      "sha256": "82f57e5f21220429c8fd553f06442c9a2ddbc37d309a895e5202ae9e4b56ee41",
+      "pixels": [2880, 1812]
+    },
+    "spring-leaf.svg": {
+      "sha256": "1a66958474047dfef8b132c7c7a3dbeba0c778792f2ba760112fbb3fa3e9ff42"
+    },
+    "yunxiu-art.svg": {
+      "sha256": "2a3da22c0eca1c6f968d9b8cf647d4f744fce280d709b4111a0b417ac4c9a2df"
+    },
+    "yunxiu-tin.svg": {
+      "sha256": "351bb8df4a2b401f092873e36b66569fb176d3841b8385720613e3342af706c4"
+    },
+    "brand.svg": {
+      "sha256": "2f4f2f0b134deeaebde957b5be62f651d53153a6c6406b83053a068a362d5911"
+    }
+  },
+  "scenes": [
+    {
+      "file": "aittco-light.png",
+      "theme": "light",
+      "panel": "browser",
+      "openModels": false,
+      "viewport": [1440, 932],
+      "boxes": {
+        "frame": [0, 0, 1440, 932],
+        "nav": [1, 1, 233, 930],
+        "brand": [15, 1, 203, 62],
+        "new": [15, 75, 203, 42],
+        "profile": [15, 853, 203, 78],
+        "top": [234, 1, 1205, 62],
+        "chat": [234, 63, 593, 868],
+        "prompt": [319, 95, 476, 81],
+        "assistant": [266, 203, 529, 25],
+        "actions": [266, 277, 529, 303],
+        "strip": [298, 363, 420, 88],
+        "compose": [266, 749, 529, 132],
+        "mode": [317, 835, 93, 30],
+        "model": [635, 835, 105, 30],
+        "send": [746, 833, 35, 35],
+        "context": [266, 881, 529, 35],
+        "right": [827, 63, 612, 868],
+        "tabs": [828, 63, 611, 46],
+        "body": [828, 109, 611, 776],
+        "toolbar": [849, 130, 569, 50],
+        "site": [849, 180, 569, 704],
+        "campaign": [849, 244, 569, 386],
+        "spring": [849, 630, 569, 254],
+        "status": [828, 884, 611, 46]
+      }
+    },
+    {
+      "file": "aittco-dark.png",
+      "theme": "dark",
+      "panel": "browser",
+      "openModels": false,
+      "viewport": [1440, 932],
+      "boxes": {
+        "frame": [0, 0, 1440, 932],
+        "nav": [1, 1, 233, 930],
+        "brand": [15, 1, 203, 62],
+        "new": [15, 75, 203, 42],
+        "profile": [15, 853, 203, 78],
+        "top": [234, 1, 1205, 62],
+        "chat": [234, 63, 593, 868],
+        "prompt": [319, 95, 476, 81],
+        "assistant": [266, 203, 529, 25],
+        "actions": [266, 277, 529, 303],
+        "strip": [298, 363, 420, 88],
+        "compose": [266, 749, 529, 132],
+        "mode": [317, 835, 93, 30],
+        "model": [635, 835, 105, 30],
+        "send": [746, 833, 35, 35],
+        "context": [266, 881, 529, 35],
+        "right": [827, 63, 612, 868],
+        "tabs": [828, 63, 611, 46],
+        "body": [828, 109, 611, 776],
+        "toolbar": [849, 130, 569, 50],
+        "site": [849, 180, 569, 704],
+        "campaign": [849, 244, 569, 386],
+        "spring": [849, 630, 569, 254],
+        "status": [828, 884, 611, 46]
+      }
+    },
+    {
+      "file": "aittco-models.png",
+      "theme": "dark",
+      "panel": "changes",
+      "openModels": true,
+      "viewport": [1440, 906],
+      "boxes": {
+        "frame": [0, 0, 1440, 905],
+        "nav": [1, 1, 233, 903],
+        "brand": [15, 1, 203, 62],
+        "new": [15, 75, 203, 42],
+        "profile": [15, 826, 203, 78],
+        "top": [234, 1, 1205, 62],
+        "chat": [234, 63, 593, 841],
+        "prompt": [319, 95, 476, 81],
+        "assistant": [266, 203, 529, 25],
+        "actions": [266, 277, 529, 303],
+        "strip": [298, 363, 420, 88],
+        "compose": [266, 722, 529, 132],
+        "mode": [317, 808, 93, 30],
+        "model": [635, 808, 105, 30],
+        "send": [746, 806, 35, 35],
+        "context": [266, 854, 529, 35],
+        "right": [827, 63, 612, 841],
+        "tabs": [828, 63, 611, 46],
+        "body": [828, 109, 611, 749],
+        "status": [828, 858, 611, 46],
+        "menu": [596, 556, 178, 244],
+        "diff": [849, 243, 569, 264]
+      }
+    }
+  ]
+}

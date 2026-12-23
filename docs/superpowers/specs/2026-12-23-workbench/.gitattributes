@@ -1,0 +1,3 @@
+# Preserve byte-for-byte hashes of the approved reference artwork.
+*.svg -text
+*.png -text

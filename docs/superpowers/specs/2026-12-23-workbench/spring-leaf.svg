@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 440">
+  <defs>
+    <linearGradient id="at-fl" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#859649"/><stop offset=".34" stop-color="#4a6828"/><stop offset=".62" stop-color="#2c4b17"/><stop offset="1" stop-color="#122a11"/>
+    </linearGradient>
+    <radialGradient id="at-fg">
+      <stop stop-color="#fffac6"/><stop offset="1" stop-color="#d4d88b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="at-dew" cx=".68" cy=".82" r=".69">
+      <stop stop-color="#f7ffbd"/><stop offset=".12" stop-color="#eafb93" stop-opacity=".96"/>
+      <stop offset=".55" stop-color="#d1f37a" stop-opacity=".23"/><stop offset=".87" stop-color="#425319" stop-opacity=".6"/><stop offset="1" stop-color="#41581e" stop-opacity=".32"/>
+    </radialGradient>
+    <linearGradient id="at-lf" x2="1" y2=".4"><stop stop-color="#354f10"/><stop offset=".5" stop-color="#87b42f"/><stop offset=".91" stop-color="#e1ee70"/><stop offset="1" stop-color="#ffffd7"/></linearGradient>
+    <linearGradient id="at-lf2" x2=".88" y2="-.12"><stop stop-color="#7c9a20"/><stop offset=".38" stop-color="#bddc35"/><stop offset=".95" stop-color="#eaf89b"/></linearGradient>
+    <filter id="at-bl"><feGaussianBlur stdDeviation="23"/></filter>
+    <filter id="at-bl2"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="at-noise"><feTurbulence baseFrequency=".63" numOctaves="3"/></filter>
+    <g id="at-l">
+      <path d="M0 0Q67-102 180-68 C252-43 271-30 335-42Q149 28 0 0" fill="url(#at-lf2)"/>
+      <path d="M0 0Q123 79 238 19C285-4 292-26 335-42Q93 10 0 0" fill="url(#at-lf)"/>
+      <g stroke="#689528" stroke-width="1.7" fill="none" opacity=".57">
+        <path d="M22-2Q52-52 95-65M63-4Q85-52 138-71M110-6Q131-51 175-65M151-12Q177-53 209-56M196-20Q225-41 247-43M246-25Q257-35 284-39"/>
+        <path d="M28 1Q57 25 85 28M64-3Q107 31 133 34M103-4Q146 30 181 31M156-11Q196 15 224 20M195-17Q234 7 255 5M240-26Q259-7 283-16"/>
+      </g>
+      <path d="M0 0Q121-1 335-42" fill="none" stroke="#f4fda4" stroke-width="3.8"/>
+      <path d="M1-1Q67-102 180-68 C252-43 271-30 335-42" fill="none" stroke="#f4ffb7" stroke-width="2.8"/>
+    </g>
+    <g id="at-drop"><ellipse cx="3" cy="6" rx="20" ry="16" fill="#355411" opacity=".46" filter="url(#at-bl2)"/><ellipse rx="21" ry="18" fill="url(#at-dew)"/><ellipse cx="-8" cy="-9" rx="6" ry="3" transform="rotate(-24)" fill="#fff" opacity=".94"/><circle cx="-4" cy="-14" r="2.1" fill="#fff"/></g>
+  </defs>
+  <path fill="url(#at-fl)" d="M0 0h680v440H0z"/>
+  <circle cx="420" cy="10" r="360" fill="url(#at-fg)" opacity=".65"/>
+  <g filter="url(#at-bl)">
+    <path d="M-70 240Q-26 171 233 192L80 254Z" fill="#b4ca2c"/>
+    <path d="M255 410Q464 302 790 270L462 429Z" fill="#94ac37"/>
+    <path d="M-25 439Q155 262 332 319L24 491Z" fill="#809c31"/>
+  </g>
+  <g fill="#fffed5" opacity=".28" filter="url(#at-bl2)"><circle cx="40" cy="44" r="23"/><circle cx="145" cy="81" r="43"/><circle cx="103" cy="23" r="14"/><circle cx="32" cy="164" r="15"/><circle cx="632" cy="123" r="37"/><circle cx="609" cy="83" r="14"/><circle cx="562" cy="49" r="26"/><circle cx="521" cy="89" r="9"/></g>
+  <path d="M244 490Q343 323 351 148" fill="none" stroke="#96a945" stroke-width="13"/>
+  <path d="M237 490Q333 323 348 148" fill="none" stroke="#ebef81" stroke-width="4"/>
+  <use href="#at-l" transform="translate(321 287) scale(-.87 .77) rotate(28)"/>
+  <use href="#at-l" transform="translate(338 226) rotate(-84) scale(.57 .38)"/>
+  <use href="#at-l" transform="translate(311 316) rotate(-3) scale(1.02 .87)"/>
+  <use href="#at-l" transform="translate(341 204) scale(-.54 .44) rotate(51)"/>
+  <use href="#at-l" transform="translate(335 238) rotate(-34) scale(.77 .54)"/>
+  <use href="#at-drop" transform="translate(460 257) scale(.92)"/>
+  <use href="#at-drop" transform="translate(420 265) scale(.41)"/>
+  <use href="#at-drop" transform="translate(533 265) scale(.29)"/>
+  <use href="#at-drop" transform="translate(205 192) scale(.58)"/>
+  <use href="#at-drop" transform="translate(405 160) scale(.33)"/>
+  <path d="M0 0H680V440H0z" filter="url(#at-noise)" opacity=".095"/>
+</svg>

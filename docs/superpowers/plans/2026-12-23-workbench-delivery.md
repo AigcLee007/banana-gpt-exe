@@ -1,0 +1,153 @@
+# 工作台联调、发布与扩展 Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 让每项能力有可复查证据，在不影响旧数据、未结算任务和已发布版本的前提下完成交付。
+
+**Architecture:** 先在隔离环境执行离线回归，再用受限额度和安装包做真实验收。附加的多 Agent 和定时任务只复用通过验收的工具链，不影响基本工作台的发布判定。
+
+**Tech Stack:** Vitest、Playwright、Node 测试、Electron、GitHub Actions、Windows NSIS、Mac DMG。
+
+---
+
+[总计划](2026-12-23-workbench.md) · [原图](../specs/2026-12-23-workbench/README.md) · [版本更新说明](../../../版本更新说明.md) · [桌面更新说明](../../desktop-auto-update.md)
+
+Q1–Q3 是正式发布前的集成与验收，合计 12–20 人日。A1–A2 为建议的后续增强，另计 10–18 人日。这里列出的构建、推送、正式发布和站点操作均未执行。
+
+## 文件和责任
+
+| 任务 | 文件 | 责任人 |
+| --- | --- | --- |
+| Q1 | 新增 `scripts/workbench/desktop-fixture.mjs`、`scripts/workbench/gate.mjs`、`scripts/workbench/gate.test.mjs`；衔接 `scripts/workbench/yunxiu-e2e.mjs` | 集成工程师 |
+| Q2 | 新增 `docs/releases/workbench-acceptance.md`；产物保存到 `output/workbench/`，脱敏后附到内部验收记录 | 测试负责人、桌面工程师和网关负责人 |
+| Q3 | 按需更新 `package.json`、`package-lock.json`、`build/desktop-updates.cjs`、`.github/workflows/desktop-build.yml`、`版本更新说明.md` 和 `docs/desktop-auto-update.md` | 发版负责人 |
+| A1–A2 | 新增 `electron/workbench/delegation.cjs`、`electron/workbench/schedule.cjs`、`src/workbench/Automation.tsx` 及对应测试；扩展 `electron/workbench/journal.cjs` | 运行时与前端工程师 |
+
+## Q1 · 离线集成和失败演练（4–6 人日）
+
+- [ ] 先在 `scripts/workbench/gate.test.mjs` 创建发布前判定测试，执行 `node --test scripts/workbench/gate.test.mjs`，预期缺少 gate 模块。
+
+```js
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { missing, keys } from './gate.mjs'
+test('真实账单和 Mac Intel 证据都不可省略', () => {
+  const rows=Object.fromEntries(keys.map(k=>[k,{pass:true,ref:k,build:'a1'}]))
+  assert.deepEqual(missing(rows,'a1'),[])
+  rows.billing.pass=false
+  rows.macIntel.build='old'
+  assert.deepEqual(missing(rows,'a1').sort(),['billing','macIntel'])
+  assert.equal(missing({},'a1').length,keys.length)
+})
+```
+
+- [ ] 加入 `scripts/workbench/gate.mjs`，复跑上面的命令，应有 1 项通过。判定仅检查记录完整性，负责人还须打开证据确认来源和实际结果。
+
+```js
+export const keys=['V1','V2','V3','legacy','singleKey','nativeRoutes','codex',
+  'creative','billing','credentials','permissions','recovery','documents',
+  'browser','nativeDesktop','extensions','winX64','macArm','macIntel','update']
+export function missing(rows, build) {
+  return keys.filter(k => {
+    const row=rows?.[k]
+    return !build || row?.pass!==true || row.build!==build ||
+      typeof row.ref!=='string' || !row.ref.trim()
+  })
+}
+```
+
+- [ ] 在 `desktop-fixture.mjs` 建立桌面端到端启动器。仅在测试包启动前指定独立 userData、临时 Git 副本、测试凭据代理和本地三协议回放服务。测试使用打包资源路径和真实 preload。隔离生产账户、更新站、系统凭据和默认浏览器，测试进程退出后清理自己创建的临时资源。测试驱动不得成为正式包隐藏开关。
+- [ ] 先调用 `node scripts/workbench/yunxiu-e2e.mjs --offline`，断言两个图片结果、一段可解码短片、实际 HTML/项目文件、一次批准后的命令、两种预览尺寸、零外部联网和零公开发布。分别模拟服务已接单后断线、工具事件重复、退出重进、同一项目双任务抢写、审批时关闭窗口、切换用户及急停。核对请求计数、文件差异、未决账单、进程树和重放顺序。
+- [ ] 在同一提交上分别执行 `npm test`、`node --test electron/workbench/media/ledger.test.cjs scripts/workbench/gate.test.mjs`、`npm run build`、`npx playwright test -c e2e/workbench/playwright.config.ts`、`npm run desktop:pack`。任何失败均保留原始日志和最短复现场景，不用跳过测试消除失败。建议提交 `test: gate workbench integration and fault recovery`。
+
+## Q2 · 真机、真实计费与视觉签收（5–9 人日）
+
+- [ ] 先执行 Q3 的测试包构建段。每个版本使用独立验收表，列为编号、提交哈希、安装包哈希、环境、动作、预期、实测、证据位置、复核人、结论。无实机、无授权线路或无费用证据标记未验证。修复后换提交，记录受影响测试，最终同一候选重新核验。
+- [ ] 以下 20 个键与 Q1 一致，每个编号均要求独立证据。报告不保存用户原始项目、真实密钥、环境变量、完整请求头、屏幕私人内容或签名下载地址。
+
+| 编号 | 场景与通过条件 |
+| --- | --- |
+| V1、V2、V3 | 逐个比对原图、实测、差异图和位置清单。视觉夹具仅用合成账号与模拟连接状态，不含任何真实凭据。正式画面显示真实记录 |
+| legacy | 从旧版数据副本启动，比较历史任务、收藏、设置、草稿、模型线路、素材数量；经典 Agent、图片编辑/多图、视频续查、门户与 Web 各跑一次 |
+| singleKey | 新安装只填本站 Key，换 Key、撤销、过期、余额不足、模型下架、离线、恢复均有准确反馈，隔离旧会话 |
+| nativeRoutes | 三家各一条实测线路，核对上游，完成连续两次工具调用、取消和断流，检查协议字段和工具结果关联 |
+| codex | 没有预装 CLI 和个人账号的干净机器，用随包核心经本站网关真实改文件、运行测试、拒绝操作、中断并续接 |
+| creative | 完整云岫任务产出两张可打开图片、5 秒可播放视频、实际引用文件、可运行页面和两套视口报告。再用其余两家分别完成带工具的独立创作与小型编程任务 |
+| billing | 对照网关逐项核账，单价、参考素材等适用附加费、预算、拒绝、取消、重试、后台续查均解释清楚。未知扣款须查清，无自动重复扣款 |
+| credentials | 迁移前后对比旧设置、任务副本、日志、导出和子进程环境，无明文凭据。系统拒绝密钥库访问时不写明文 |
+| permissions | 跨项目文件、链接越界、敏感目录、外发、审批重放、无权限 MCP、伪造窗口均被拦截。用户拒绝后无副作用 |
+| recovery | 进程崩溃、断网、磁盘满、更新中断均可恢复记录。未定请求不重发，已知远端号只查状态。工作区原改动未被误撤销 |
+| documents | DOCX、XLSX、PPTX、文本 PDF 分别读写、回读并用独立软件打开。损坏、宏、受保护文件不触发执行 |
+| browser | 实际浏览器导航、表单、截图、手机/桌面切换。恶意页面无法调用本地 API、读取本站 Key 或绕过外发确认 |
+| nativeDesktop | Windows 记事本与 Mac 文本编辑各完成受控输入、保存、回读，另验拒绝、切窗、遮挡、暂停和急停。浏览器演示不能抵扣 |
+| extensions | 安装可信测试技能与本地 MCP，验证权限、停用、退出和工具越权拒绝。工作区内的不可信指令不会自动激活 |
+| winX64、macArm、macIntel | 各自安装并冷启动，检查三种架构的二进制、沙箱、中文路径、字体、媒体解码、目录授权、无全局开发工具时的基本任务 |
+| update | 测试更新源从旧版升级，忙时拒绝安装、完成后显式安装，退出不自装，离线重试。两种 Mac 手动覆盖安装后继续旧会话。正式发布后另核公网源 |
+
+- [ ] 用同一份可回滚小项目，人工对照常用办公、代码修改、变更审阅、终端报错修复、网页检查和应用操作，记录成功率、人工干预次数、首字延迟、总耗时、费用、峰值内存和包体。分别记录客户端、网关、模型导致的差异。官方账号权益不在通过条件中。
+- [ ] 组织第一次使用者完成「输入 Key → 新建项目 → 输入需求 → 明白费用和写入范围 → 看产物 → 再修改 → 撤销本轮 → 重新启动续看」。如果需打开配置文件、手输厂商密钥、看源码或手装 Codex 才能走完，判失败。建议提交 `docs: record workbench candidate acceptance results`，仅保留脱敏结果。
+
+## Q3 · 构建、发布和回退（3–5 人日）
+
+### 测试包段
+
+- [ ] 发布前在 `https://m.aittco.com/downloads/version.json` 核对当前版，依据仓库更新规则选择递增版本。产品名中的 1.0 不自动成为安装包版本。版本提交只含已测试功能及版本、锁文件和发布说明，核对包内二进制原产地、架构、哈希、许可证、离线依赖。验证锁文件和 `package.json` 一致、`npm test` 与 `npm run build` 通过。
+- [ ] 日常推送仅备份到 `origin/codex/workbench-v1`。合并和推送到 `main` 需用户另行明确同意。普通 main 推送只触发 Windows 测试，手动打开 [Desktop Build](https://github.com/AigcLee007/banana-gpt-exe/actions/workflows/desktop-build.yml) → Run workflow → main → 保持 publish 未勾选 → Run workflow。核对三个测试产物 `desktop-windows`、`desktop-macos-arm64`、`desktop-macos-x64`，完成 Q2。该阶段不要推送版本标签。
+- [ ] 桌面独有变更默认只发客户端。网关有缺口则由网关维护方先在测试环境通过 M0–M1，再按向后兼容方式开通少量测试分组。仅在 Web 代理或共享页面发生变化时构建 `gpt-image-playground`；仅在目录代码或格式变化时处理 `aittco-model-admin`。先实查服务器网络、挂载、代理、卷、提交和健康端点，再按版本更新说明第 2 节生成可直接执行的上线与回滚命令。每次只切换受影响的服务，保留旧容器及数据副本。
+
+### 正式段
+
+- [ ] Q2 全部签收且取得正式发布授权后，核对 main 仍指向候选提交。工作流再次构建时核实使用同一源码、锁定依赖和受信二进制。若要求逐字节复用已验收测试包，先在工作流中加可验证的候选产物晋升步骤；现有重新构建不能被记录为相同包哈希。
+- [ ] 在 Desktop Build 选择 Run workflow → main → 勾选 publish → 填写更新说明 → Run workflow，等待 Publish desktop installers 成功。手动发布和 `v` 加精确版本标签二选一，避免重复触发。Windows 只发 NSIS x64，Mac 分别发 arm64/x64 DMG。
+- [ ] 检查私有暂存校验、不可变文件、清单与 current 原子切换。核对下载页、`/downloads/version.json`、`/downloads/updates/win-x64/latest.yml`、三个链接、SHA512、大小、Range 206、缓存与跨域头。真实 Windows 旧客户端点「检查更新」，完成后手动重启安装。Mac 访问下载页，选对应芯片手动安装并检查系统授权。
+- [ ] 故障优先关闭新任务入口，保留历史只读和远端任务追查。撤销异常线路或凭据，禁止自动重放。Web 回退旧容器和原卷；发布前失败保持旧 current，发布后由已核验的运维流程恢复上一有效清单。已装新版不会因清单回退自动降级，需发更高版本修复，迁移后旧程序无法读的数据先用副本验证恢复。禁止恢复明文密钥或清空用户工程。
+- [ ] 交付记录逐项注明代码推送、网关变更、网页上线、目录服务、三平台构建、安装包正式发布、下载站清单切换、实机升级，分别附真实提交或运行记录。建议提交 `build: package verified workbench runtimes and release checks`。
+
+## 建议增强项，单独估算
+
+### A1 · 子任务和并行工作区（5–9 人日）
+
+- [ ] 新增 `src/workbench/runtime/delegation.test.ts`。先用 `npm test -- src/workbench/runtime/delegation.test.ts` 看到缺少模块。原生层并行工具权限只能缩小，所有费用共享同一预算账本。
+
+```ts
+import { expect, it } from 'vitest'
+import { createRequire } from 'node:module'
+const { childTools }=createRequire(import.meta.url)('../../../electron/workbench/delegation.cjs')
+it('子任务不能自行扩权',()=>{
+  expect(childTools(['read','image'],['read','shell'])).toEqual(['read'])
+})
+```
+
+```js
+// electron/workbench/delegation.cjs
+function childTools(parent, requested) {
+  return [...new Set(requested)].filter(x=>parent.includes(x))
+}
+module.exports={childTools}
+```
+
+- [ ] 日志追加 parentRunId、隔离工作区引用和合并状态。父任务可拆成文案、素材、测试等分支。先以只读结果汇总，写入用独立 Git worktree 或队列，冲突由用户审阅，绝不强制覆盖。父任务中止撤销子授权并保留未结算账目。重跑测试及并发双写、预算同时耗尽、父任务中止，提交 `feat: delegate bounded project tasks`。
+
+### A2 · 本地定时任务（5–9 人日）
+
+- [ ] 新增 `src/workbench/runtime/schedule.test.ts`，运行 `npm test -- src/workbench/runtime/schedule.test.ts`，首次应缺少模块。
+
+```ts
+import { expect, it } from 'vitest'
+import { createRequire } from 'node:module'
+const { occurrence }=createRequire(import.meta.url)('../../../electron/workbench/schedule.cjs')
+it('同一计划时刻不受本地时区表示影响',()=>{
+  expect(occurrence('tea','2027-01-01T08:00:00+08:00'))
+    .toBe(occurrence('tea','2027-01-01T00:00:00Z'))
+})
+```
+
+```js
+// electron/workbench/schedule.cjs
+function occurrence(id, when) {
+  return JSON.stringify([id,new Date(when).toISOString()])
+}
+module.exports={occurrence}
+```
+
+- [ ] 从技能中心内页管理任务，明确本地应用运行前提，记录 IANA 时区、下次执行时间、预算、暂停、删除和历史。以 occurrence 作为 SQLite 唯一键，重启和换时区不重复执行，错过时刻只提示。需要授权的动作等待用户，禁止无人值守接管桌面。复测重复唤醒、夏令时、凭据失效和手动停止。重跑测试并提交 `feat: schedule local tasks without duplicate runs`。

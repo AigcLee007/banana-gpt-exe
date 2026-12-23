@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 680 440" width="680" height="440" role="img" aria-label="日光下的云岫松绿色茶罐和纸质礼盒">
+<defs>
+  <linearGradient id="yxtin-bg" x1="0" y1=".2" x2=".88" y2=".94">
+    <stop stop-color="#c1a681"/><stop offset=".34" stop-color="#ead8ba"/><stop offset=".71" stop-color="#f9eed7"/><stop offset="1" stop-color="#ddc4a0"/>
+  </linearGradient>
+  <linearGradient id="yxtin-floor" x1=".4" y1="0" x2=".55" y2="1">
+    <stop stop-color="#d9c3a0" stop-opacity="0"/><stop offset=".48" stop-color="#e4cdab"/><stop offset="1" stop-color="#f4e6c8"/>
+  </linearGradient>
+  <linearGradient id="yxtin-wall" x1="0" y1=".1" x2="1" y2=".87">
+    <stop stop-color="#fffbed"/><stop offset=".52" stop-color="#f8edcf"/><stop offset="1" stop-color="#d2b88b"/>
+  </linearGradient>
+  <linearGradient id="yxtin-spine">
+    <stop stop-color="#ab9676"/><stop offset=".88" stop-color="#c5b391"/><stop offset="1" stop-color="#cdb892"/>
+  </linearGradient>
+  <linearGradient id="yxtin-pine">
+    <stop stop-color="#24473c"/><stop offset=".022" stop-color="#314c3d"/><stop offset=".057" stop-color="#1a332c"/>
+    <stop offset=".146" stop-color="#102823"/><stop offset=".27" stop-color="#13392c"/><stop offset=".53" stop-color="#22533f"/>
+    <stop offset=".68" stop-color="#326449"/><stop offset=".78" stop-color="#476e52"/><stop offset=".88" stop-color="#305b41"/>
+    <stop offset=".951" stop-color="#213d31"/><stop offset=".99" stop-color="#304b39"/><stop offset="1" stop-color="#617258"/>
+  </linearGradient>
+  <linearGradient id="yxtin-metal">
+    <stop stop-color="#7b5b34"/><stop offset=".055" stop-color="#d6b071"/><stop offset=".18" stop-color="#866036"/>
+    <stop offset=".34" stop-color="#ba945b"/><stop offset=".6" stop-color="#f5d996"/><stop offset=".74" stop-color="#fff3bc"/>
+    <stop offset=".83" stop-color="#e0ba6e"/><stop offset=".95" stop-color="#8f6530"/><stop offset="1" stop-color="#ebc481"/>
+  </linearGradient>
+  <linearGradient id="yxtin-lid" x1=".2" y1="1" x2=".59" y2="0">
+    <stop stop-color="#37503d"/><stop offset=".55" stop-color="#889479"/><stop offset="1" stop-color="#adb49a"/>
+  </linearGradient>
+  <linearGradient id="yxtin-ink" x1=".8" y1=".24" x2="0" y2=".9">
+    <stop stop-color="#f1cf81"/><stop offset=".44" stop-color="#fff1b7"/><stop offset="1" stop-color="#dab676"/>
+  </linearGradient>
+  <linearGradient id="yxtin-leaf" x1="0" y1="0" x2=".6" y2=".8">
+    <stop stop-color="#23341a"/><stop offset=".53" stop-color="#50682f"/><stop offset="1" stop-color="#7f9137"/>
+  </linearGradient>
+  <linearGradient id="yxtin-leaf2" x1=".1" y1=".34" x2=".66" y2=".7">
+    <stop stop-color="#3d5325"/><stop offset="1" stop-color="#183623"/>
+  </linearGradient>
+  <linearGradient id="yxtin-light" x1=".75" y1="0" x2=".34" y2=".98">
+    <stop stop-color="#eed595" stop-opacity=".18"/><stop offset=".38" stop-color="#fffdc6" stop-opacity="0"/>
+    <stop offset=".81" stop-color="#00150c" stop-opacity=".04"/><stop offset="1" stop-color="#00170b" stop-opacity=".42"/>
+  </linearGradient>
+  <filter id="yxtin-blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="11"/></filter>
+  <filter id="yxtin-soft" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="3"/></filter>
+  <filter id="yxtin-film" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".77" numOctaves="3" seed="13" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+  <g id="yxtin-stamp">
+    <rect width="18" height="21" rx="2" fill="#b43d21"/>
+    <g fill="none" stroke="#fff3c5" stroke-width="1.1" stroke-linecap="round"><path d="M3 8V4H14V8M2 12H15M5 11V7H11V15H4V18H14M8 4V8"/></g>
+  </g>
+  <g id="yxtin-bough" fill="none" stroke-width=".72">
+    <path d="M0 36Q12 35 20 28T42 19Q55 17 62 8L73 0 81 8 85 6 99 21 118 30 130 27 149 40 178 45"/>
+    <path d="M0 41Q15 39 23 31T44 23Q54 22 65 10L73 5 81 13 85 11 98 25 120 35 130 31 145 43 168 50"/>
+    <path d="M0 45Q15 42 27 35T45 27Q55 25 65 16L73 12 80 18 85 16 96 28 121 39 128 35 140 45 166 54"/>
+    <path d="M0 50Q19 45 30 38T46 31Q54 31 72 20L79 24 85 21 95 33 120 44 125 41 135 48 168 58"/>
+  </g>
+  <g id="yxtin-sprout">
+    <path fill="url(#yxtin-leaf)" d="M0 0C14-23 36-18 68-4 50-2 27 20 0 0Z"/>
+    <path fill="url(#yxtin-leaf2)" d="M0 0Q39-9 68-4C50-2 27 20 0 0Z"/>
+    <path stroke="#a4ac5c" stroke-linecap="round" fill="none" stroke-width=".77" d="M-5 2Q35-9 68-4M9-2Q15-9 24-13M20-4Q27-10 33-12M32-5Q37-9 42-10M45-5 52-8M11-2 19 7M24-4 33 6M36-5 44 3M48-5 53 0"/>
+  </g>
+  <clipPath id="yxtin-front"><path d="M0 0H169V255H0Z"/></clipPath>
+  <clipPath id="yxtin-can"><path d="M328 140H518V356C518 390 328 390 328 356Z"/></clipPath>
+</defs>
+<rect width="680" height="440" fill="url(#yxtin-bg)"/>
+<path d="M104 315 490-22H621L230 307Z" fill="#fff8de" opacity=".5" filter="url(#yxtin-blur)"/>
+<g opacity=".2" filter="url(#yxtin-blur)" fill="#54412a">
+  <path d="M-36 181Q103 197 243-57L232-58Q105 167-36 164M-30 140Q95 116 126 4 50 31-30 140M47 162Q130 160 198 103 97 94 47 162M113 118Q102 38 197-19 194 15 113 118M188 16Q218 61 305 22 269 3 188 16"/>
+  <path d="M739 188Q577 138 525-32H537Q573 119 740 168M626 134C584 127 545 127 502 156Q572 180 626 134M599 102Q537 39 451 46 534 111 599 102M647 162Q611 64 677 0 704 91 647 162M611 113Q593 15 640-32 663 14 611 113"/>
+</g>
+<rect y="197" width="680" height="243" fill="url(#yxtin-floor)"/>
+<path d="M363 253 685 217V315L522 402 107 398Z" fill="#fff4d5" opacity=".65" filter="url(#yxtin-blur)"/>
+<path d="M0 379 152 316 436 309 515 356 380 400 0 420Z" fill="#5f4526" opacity=".4" filter="url(#yxtin-blur)"/>
+<path d="M34 365 155 315 359 346 207 361 45 387Z" fill="#645035" opacity=".57" filter="url(#yxtin-soft)"/>
+<ellipse cx="315" cy="365" rx="184" ry="24" fill="#5b4228" opacity=".38" filter="url(#yxtin-blur)"/>
+<path d="M150 78 316 58 378 77 209 101Z" fill="#fff8e7"/>
+<path d="M151 79 209 101V357L150 321Z" fill="url(#yxtin-spine)"/>
+<path d="M152 82 207 103M150 293 209 327" fill="none" stroke="#847045" stroke-width=".9"/>
+<path d="M157 89 201 106V344L157 316Z" fill="none" stroke="#e8d2a6" stroke-width=".8"/>
+<g transform="matrix(1 .435 0 1 180 149)" fill="#877753" font-family="Noto Serif SC, SimSun, serif" font-size="13" text-anchor="middle">
+  <text y="0">明</text><text y="20">前</text><text y="40">龙</text><text y="60">井</text>
+</g>
+<g transform="matrix(1 -.145 0 1 209 101)" clip-path="url(#yxtin-front)">
+  <rect width="169" height="255" fill="url(#yxtin-wall)"/>
+  <path fill="none" stroke="#bc9858" stroke-width=".85" d="M6 7H163V249H6ZM0 3H169M0 252H169"/>
+  <circle cx="106" cy="138" r="17" fill="#cb9655"/>
+  <g font-family="Noto Serif SC, SimSun, serif" text-anchor="middle" font-weight="600" fill="#224a37" font-size="40">
+    <text x="73" y="61">云</text><text x="73" y="108">岫</text>
+  </g>
+  <path d="M41 28V129" fill="none" stroke="#b69354" stroke-width=".9"/>
+  <use xlink:href="#yxtin-stamp" transform="translate(92 94) scale(.7)"/>
+  <g stroke="#b0935b" opacity=".86">
+    <use xlink:href="#yxtin-bough" transform="translate(-42 150) scale(1.4 .98)"/>
+    <use xlink:href="#yxtin-bough" transform="translate(175 138) scale(-1 1.32)"/>
+  </g>
+  <path d="M0 148 22 161 32 178 44 183 76 202 94 202 110 191 132 183 155 158 169 165V255H0Z" fill="#6d8973" opacity=".87"/>
+  <path d="M0 177Q61 190 78 211L115 196 144 195 169 184V255H0Z" fill="#476850"/>
+  <path d="M0 205Q36 203 65 218T169 212V255H0Z" fill="#254836"/>
+  <g stroke="#e8d99c" fill="none" stroke-width=".9">
+    <path d="M0 217Q41 212 89 241M0 223Q36 217 85 246M0 230Q30 223 75 251M0 236Q29 230 58 252M44 250Q74 218 168 208M55 251Q108 217 168 219M75 254Q114 228 171 225"/>
+    <path d="M6 175V249H162"/>
+  </g>
+  <path d="M105 27Q103 152 68 268H176V72Z" fill="#79633a" opacity=".18" filter="url(#yxtin-blur)"/>
+</g>
+<path d="M151 78 209 101V356" fill="none" stroke="#fff8dc"/>
+<ellipse cx="419" cy="363" rx="98" ry="24" fill="#37240f" opacity=".68" filter="url(#yxtin-soft)"/>
+<g clip-path="url(#yxtin-can)">
+  <rect x="328" y="140" width="190" height="245" fill="url(#yxtin-pine)"/>
+  <rect x="328" y="150" width="190" height="232" fill="url(#yxtin-light)"/>
+  <ellipse cx="423" cy="140" rx="98" ry="32" fill="#021c11" opacity=".55" filter="url(#yxtin-soft)"/>
+  <g text-anchor="middle" font-family="Noto Serif SC, SimSun, serif" font-size="48" font-weight="600" fill="url(#yxtin-ink)">
+    <text x="419" y="235">云</text><text x="419" y="288">岫</text>
+  </g>
+  <use xlink:href="#yxtin-stamp" transform="translate(447 269) scale(.93)"/>
+  <g stroke="#edcf85" stroke-width=".85" fill="none">
+    <path d="M328 162C328 191 518 191 518 162M328 343C328 377 518 377 518 343M328 349C328 383 518 383 518 349"/>
+    <path d="M387 205Q385 208 384 205V281Q387 285 388 281"/>
+  </g>
+  <g stroke="#d4be79" opacity=".9">
+    <use xlink:href="#yxtin-bough" transform="translate(297 294) scale(1.12 1.1)"/>
+    <use xlink:href="#yxtin-bough" transform="translate(532 301) scale(-.88 1.16)"/>
+    <use xlink:href="#yxtin-bough" transform="translate(269 306) scale(1.22 .86)"/>
+    <use xlink:href="#yxtin-bough" transform="translate(595 285) scale(-1.4 1.17)"/>
+    <path fill="none" stroke-width=".7" d="M354 333Q415 361 477 340M378 347Q413 356 445 350M393 355Q427 358 439 355"/>
+  </g>
+</g>
+<path d="M328 351C328 385 518 385 518 351V356C518 391 328 391 328 356Z" fill="url(#yxtin-metal)"/>
+<path d="M327 121H519V151C519 182 327 182 327 151Z" fill="url(#yxtin-pine)"/>
+<path d="M327 146C327 177 519 177 519 146V151C519 182 327 182 327 151Z" fill="url(#yxtin-metal)"/>
+<path d="M327 121C327 152 519 152 519 121V124C519 155 327 155 327 124Z" fill="url(#yxtin-metal)"/>
+<ellipse cx="423" cy="121" rx="96" ry="21" fill="url(#yxtin-metal)"/>
+<ellipse cx="423" cy="121" rx="94" ry="19.5" fill="url(#yxtin-lid)"/>
+<ellipse cx="423" cy="121" rx="85" ry="17.4" fill="none" stroke="#505f44"/>
+<ellipse cx="423" cy="122" rx="84" ry="17.5" fill="none" stroke="#efe2ae" stroke-width=".66"/>
+<g opacity=".32" filter="url(#yxtin-soft)" fill="#443815">
+  <ellipse cx="532" cy="386" rx="67" ry="9"/>
+  <ellipse cx="578" cy="371" rx="51" ry="5"/>
+  <ellipse cx="205" cy="381" rx="45" ry="7"/>
+</g>
+<g transform="translate(453 399) rotate(-12)">
+  <path fill="none" stroke="#786024" stroke-width="2.25" d="M0 0Q67-14 142-1M87-7 115-27"/>
+  <use xlink:href="#yxtin-sprout" transform="translate(36 -5) rotate(-32) scale(1.11 .98)"/>
+  <use xlink:href="#yxtin-sprout" transform="translate(52 -7) rotate(19) scale(1.04 .87)"/>
+  <use xlink:href="#yxtin-sprout" transform="translate(100 -16) rotate(-40) scale(.87 .77)"/>
+  <use xlink:href="#yxtin-sprout" transform="translate(104 -5) rotate(0) scale(1.05 .85)"/>
+  <use xlink:href="#yxtin-sprout" transform="translate(121 -4) rotate(31) scale(.8 .53)"/>
+</g>
+<use xlink:href="#yxtin-sprout" transform="translate(245 381) rotate(194) scale(.97 .64)"/>
+<use xlink:href="#yxtin-sprout" transform="translate(259 376) rotate(155) scale(.74 .41)"/>
+<rect width="680" height="440" opacity=".095" filter="url(#yxtin-film)" style="mix-blend-mode:multiply"/>
+</svg>
