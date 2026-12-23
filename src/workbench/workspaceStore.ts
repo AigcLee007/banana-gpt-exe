@@ -4,7 +4,7 @@ import type { AppSettings } from '../types'
 
 export const draftKey = (projectId: string, threadId: string) => JSON.stringify([projectId, threadId])
 
-// Until project sessions are connected, the desktop shell has one unsent task.
+// Only the guest composer uses sessionStorage. Connected drafts live in the encrypted workspace.
 function storageKey(settings: AppSettings) {
   return 'workbench:draft:' + JSON.stringify([settings.activeProfileId, draftKey('local', 'new')])
 }
@@ -17,13 +17,17 @@ function readDraft(settings: AppSettings) {
   }
 }
 
+export function canPersistDraft(settings: AppSettings, value: string) {
+  return !/\b(?:sk-[\w-]{8,}|bearer\s+\S+|api[_-]?key\s*[:=])/i.test(value) &&
+    ![settings, ...settings.profiles].some(({ apiKey }) => apiKey && value.includes(apiKey))
+}
+
 function saveDraft(settings: AppSettings, value: string) {
   try {
     const key = storageKey(settings)
     // Remove the previous value first so a failed write cannot restore stale text.
     window.sessionStorage.removeItem(key)
-    if (!value || /\b(?:sk-[\w-]{8,}|bearer\s+\S+|api[_-]?key\s*[:=])/i.test(value)) return
-    if ([settings, ...settings.profiles].some(({ apiKey }) => apiKey && value.includes(apiKey))) return
+    if (!value || !canPersistDraft(settings, value)) return
     window.sessionStorage.setItem(key, value)
   } catch {
     // Storage may be blocked or full. Editing still works in memory.

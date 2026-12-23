@@ -11,8 +11,6 @@ export function canUseAgentAccount(profile: ApiProfile) {
 
 export async function sendAgentText(accountId: string, model: string, conversation: AgentConversation,
   path: AgentRound[], signal: AbortSignal, onDelta: (text: string) => void): Promise<AgentApiResult> {
-  const bridge = window.workbench
-  if (!bridge || signal.aborted) throw Error('工作台连接不可用，未提交。')
   const input: { role: 'user' | 'assistant'; content: string }[] = []
   for (const round of path) {
     if (!round.workbenchText) throw Error('请新建工作台文本对话。')
@@ -24,6 +22,14 @@ export async function sendAgentText(accountId: string, model: string, conversati
       input.push({ role: 'assistant', content: answer.content })
     }
   }
+  return sendTextInput(accountId, model, input, signal, onDelta)
+}
+
+export async function sendTextInput(accountId: string, model: string,
+  input: { role: 'user' | 'assistant'; content: string }[], signal: AbortSignal,
+  onDelta: (text: string) => void): Promise<AgentApiResult> {
+  const bridge = window.workbench
+  if (!bridge || signal.aborted) throw Error('工作台连接不可用，未提交。')
   const localId = crypto.randomUUID()
   let active = true
   let buffer = ''

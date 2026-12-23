@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AGENT_TEXT_MODELS, type AgentTextModel } from '../lib/bananaModels'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
-import { getActiveAgentRounds } from '../store'
-import type { AgentConversation } from '../types'
+import type { TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
 
@@ -10,12 +9,13 @@ export type TextChoice = { accountId: string; mask: string; model: AgentTextMode
 const options = AGENT_TEXT_MODELS.map(item => ({ ...item, label: item.label.replace('-astra', ' Astra').replace('-sol', ' Sol') }))
 
 type Props = {
+  session: string
   choice?: TextChoice
   select: (next?: TextChoice) => void
   connect: () => void
 }
 
-export function TextPicker({ choice, select, connect }: Props) {
+export function TextPicker({ session, choice, select, connect }: Props) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<TextChoice[]>([])
   const [notice, setNotice] = useState('')
@@ -32,7 +32,7 @@ export function TextPicker({ choice, select, connect }: Props) {
       if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
-    void window.workbench!.textOptions().then(({ accountId, mask, models }) => {
+    void window.workbench!.textOptions(session).then(({ accountId, mask, models }) => {
       if (!active) return
       const next = options.filter(item => models.includes(item.model)).map(item => ({ ...item, accountId, mask }))
       setRows(next)
@@ -44,7 +44,7 @@ export function TextPicker({ choice, select, connect }: Props) {
       setNotice('无法获取模型，请检查连接')
     })
     return () => { active = false; document.removeEventListener('pointerdown', outside) }
-  }, [open, choice, select])
+  }, [open, choice, select, session])
   useEffect(() => {
     if (open) (menu.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]') ?? menu.current?.querySelector('button'))?.focus()
   }, [open, rows, notice])
@@ -83,7 +83,7 @@ export function firstCodeBlock(reply?: string) {
   }
 }
 
-export function TextTimeline({ conversation }: { conversation: AgentConversation }) {
+export function TextTimeline({ conversation }: { conversation: TextTask }) {
   const end = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   useEffect(() => {
@@ -96,10 +96,10 @@ export function TextTimeline({ conversation }: { conversation: AgentConversation
     if (follow.current) end.current?.scrollIntoView({ block: 'nearest' })
   }, [conversation])
   return <>
-    {getActiveAgentRounds(conversation).map(round => {
-      const answer = conversation.messages.find(message => message.id === round.assistantMessageId)?.content
+    {conversation.turns.map((round, index) => {
+      const answer = round.answer
       const code = round.status === 'done' && firstCodeBlock(answer)
-      return <section className="ats-turn" key={round.id}>
+      return <section className="ats-turn" key={index}>
         <div className="ats-prompt">{round.prompt}</div>
         <div className="ats-assistant"><img className="ats-mark" src={brand} alt="" /><strong>艾特智绘</strong>
           {round.status === 'running' && <span role="status">正在回复…</span>}
@@ -112,7 +112,7 @@ export function TextTimeline({ conversation }: { conversation: AgentConversation
           </details>
           <div className="ats-text">{code.after}</div>
         </> : answer && <div className="ats-text">{answer}</div>}
-        {round.error === AGENT_INTERRUPTED_MESSAGE && <small>{round.error} · 未自动重发，请先核对请求记录</small>}
+        {round.error && <small>{round.error}{round.error === AGENT_INTERRUPTED_MESSAGE && ' · 未自动重发，请先核对请求记录'}</small>}
       </section>
     })}
     <div ref={end} />

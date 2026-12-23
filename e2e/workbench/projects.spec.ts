@@ -1,0 +1,101 @@
+import { _electron, expect, test } from '@playwright/test'
+import type {} from '../../src/workbench/runtime/contracts'
+
+test('project tasks, drafts and interrupted replies stay with the original login across restart', async ({}, info) => {
+  test.setTimeout(90000)
+  const profile = info.outputPath('profile')
+  for (const restart of [false, true]) {
+    const app = await _electron.launch({
+      args: ['--user-data-dir=' + profile, '.'],
+      env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
+    })
+    try {
+      await app.evaluate(() => {
+        const calls: string[] = []
+        Reflect.set(globalThis, 'projectCalls', calls)
+        globalThis.fetch = async (url, init) => {
+          if (url === 'https://vip.aittco.com/v1/models') return Response.json({ data: [{ id: 'gpt-6-astra' }] })
+          if (url !== 'https://vip.aittco.com/v1/responses') throw Error('unexpected')
+          const { input } = JSON.parse(String(init?.body))
+          const who = new Headers(init?.headers).get('Authorization') === 'Bearer offline-first-1234' ? 'A' : 'B'
+          calls.push([who, ...input.map((m: { content: string }) => m.content)].join('|'))
+          if (input.at(-1).content === '上新宣传短片') return new Response(new ReadableStream({ start(controller) {
+            const event = { type: 'response.output_text.delta', delta: '镜头从雨后的茶园开始。' }
+            controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`))
+          } }), { headers: { 'Content-Type': 'text/event-stream' } })
+          return Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text',
+            text: who === 'A' ? '以茶山晨雾为主视觉，配合暖白底色与松绿标题。\n\n```tsx\nexport function SpringTea() {\n  return (\n    <main className="spring">\n      <h1>雾起，茶醒。</h1>\n      <p>春山新绿，一盏清香。</p>\n    </main>\n  )\n}\n```\n\n下一步可以调整产品图与标题的位置。' : '电商提案答复' }] }] })
+        }
+      })
+      const page = await app.firstWindow()
+      await page.route(/^https?:/, route => route.abort())
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const editor = page.getByRole('textbox', { name: '任务输入' })
+      const picker = page.locator('[data-wb="model"]')
+      const tree = page.locator('.ats-tree')
+      const calls = () => app.evaluate(() => Reflect.get(globalThis, 'projectCalls'))
+      const login = async (key: string) => {
+        await button('工作台连接').click()
+        await page.getByLabel('本站 API Key', { exact: true }).fill(key)
+        await button('验证并保存').click()
+        await expect(page.getByText('网关返回 1 个模型')).toBeVisible()
+        await button('关闭').click()
+        await expect(picker).toHaveText('选择模型')
+      }
+      const project = async (name: string) => {
+        await button('新建项目').click()
+        await page.getByLabel('项目名称').fill(name)
+        await button('创建').click()
+        await expect(tree).toContainText(name)
+      }
+      const send = async (text: string) => {
+        await picker.click()
+        await button('GPT-6 Astra').click()
+        await editor.fill(text)
+        await editor.press('Enter')
+      }
+      if (!restart) {
+        await expect(editor).toBeVisible()
+        await page.evaluate(() => localStorage.setItem('gpt-image-playground', JSON.stringify({ version: 2, state: { settings: { theme: 'dark' } } })))
+        await page.reload()
+        await login('offline-first-1234')
+        await project('云岫茶社')
+        await send('春茶官网设计与开发')
+        await expect(page.locator('.ats-code code')).toContainText('雾起')
+        await editor.fill('把标题改成松绿色')
+        await page.locator('[data-wb="new"]').click()
+        await expect(editor).toHaveValue('')
+        await send('上新宣传短片')
+        await expect(page.getByText('镜头从雨后的茶园开始。')).toBeVisible()
+        await tree.getByText('春茶官网设计与开发').click()
+        await expect(editor).toHaveValue('把标题改成松绿色')
+        await expect(picker).toHaveText('选择模型')
+        await login('offline-second-1234')
+        await expect(tree).not.toContainText('云岫茶社')
+        await expect(editor).toHaveValue('')
+        await project('电商主图设计')
+        await send('商品首图方案')
+        await expect(page.getByText('电商提案答复')).toBeVisible()
+        await editor.fill('第二个账户的草稿')
+        await button('本地工作区').click()
+        expect(await calls()).toEqual(['A|春茶官网设计与开发', 'A|上新宣传短片', 'B|商品首图方案'])
+      } else {
+        await expect(editor).toHaveValue('第二个账户的草稿')
+        await expect(tree).not.toContainText('云岫茶社')
+        await login('offline-first-1234')
+        await expect(editor).toHaveValue('把标题改成松绿色')
+        await expect(tree).not.toContainText('电商主图设计')
+        await expect(page.locator('.ats-code code')).toContainText('雾起')
+        await page.mouse.move(1, 1)
+        await page.screenshot({path: info.outputPath('project.png')})
+        await tree.getByText('上新宣传短片').click()
+        await expect(page.getByText('镜头从雨后的茶园开始。')).toBeVisible()
+        await expect(page.locator('.ats-turn small')).toContainText(/中断|变更/)
+        await expect(editor).toHaveValue('')
+        await expect(button('发送消息')).toBeDisabled()
+        expect(await calls()).toEqual([])
+        expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/云岫茶社|第二个账户的草稿|松绿色|offline-first/)
+      }
+    } finally { await app.close() }
+  }
+})

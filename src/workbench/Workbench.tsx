@@ -53,8 +53,8 @@ export function Workbench(props: Props) {
   function start() {
     setMenu(null)
     setView('both')
-    props.onNew?.()
-    setPrompt('')
+    if (props.onNew) props.onNew()
+    else setPrompt('')
     input.current?.focus()
   }
   useEffect(() => {

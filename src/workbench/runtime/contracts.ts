@@ -1,6 +1,9 @@
 import type { ModelDescriptor } from '../models/selection'
 
 export type StoredConnection = { mask: string; persistent: boolean }
+export type TextTurn = { prompt: string; answer: string; status: 'running' | 'done' | 'error'; error: string }
+export type TextTask = { id: string; project: string; draft: string; turns: TextTurn[] }
+export type WorkspaceData = { active: string; projects: { id: string; name: string }[]; tasks: TextTask[] }
 export type AccountBalance = { total: number; used: number; remaining: number }
 export type ConnectionResult = StoredConnection & {
   authorized: number
@@ -44,7 +47,9 @@ export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export interface WorkbenchBridge {
   imageAccount(): Promise<{accountId:string; mask:string}>
   agentAccount(): Promise<{accountId:string; mask:string}>
-  textOptions(): Promise<{accountId:string; mask:string; models:string[]}>
+  openWorkspace(): Promise<{session: string; data: WorkspaceData | null}>
+  saveWorkspace(session: string, data: WorkspaceData): Promise<void>
+  textOptions(session: string): Promise<{accountId:string; mask:string; models:string[]}>
   submitAgentText(job: {
     localId: string
     accountId: string

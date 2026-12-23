@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { getActiveAgentRounds, stopAgentResponse, submitWorkbenchText, useStore } from '../store'
+import { useState } from 'react'
+import { useStore } from '../store'
 import { CodePreview, firstCodeBlock, TextPicker, TextTimeline, type TextChoice } from './TextChat'
-import type { StoredConnection } from './runtime/contracts'
+import { taskTitle, useTextWorkspace } from './useTextWorkspace'
+import { ProjectTree } from './ProjectTree'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
@@ -20,38 +21,21 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const [connecting, setConnecting] = useState(false)
   const [generation, setGeneration] = useState(0)
   const profileId = useStore((s) => s.settings.activeProfileId)
-  const history = useStore((s) => s.agentConversations)
   const loaded = useStore((s) => s.agentConversationsLoaded)
-  const [login, setLogin] = useState<StoredConnection | null>(null)
   const [choice, setChoice] = useState<TextChoice>()
-  const [thread, setThread] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState(true)
-  const recent = [...history].sort((a, b) => b.updatedAt - a.updatedAt)
-  const chats = recent.filter(c => c.rounds.length && c.rounds.every(r => r.workbenchText))
-  const active = chats.find(c => c.id === thread)
-  const running = Boolean(active?.rounds.some(r => r.status === 'running'))
-  const completed = active && getActiveAgentRounds(active).reverse().find(r => r.status === 'done')
-  const reply = completed && active?.messages.find(m => m.id === completed.assistantMessageId)?.content
-  const code = firstCodeBlock(reply)
+  const workspace = useTextWorkspace(generation, prompt, setPrompt)
+  const { active, login, snapshot, session, warning } = workspace
+  const project = snapshot?.projects.find(p => p.id === active?.project)
+  const running = active?.turns.at(-1)?.status === 'running'
+  const completed = active?.turns.slice().reverse().find(turn => turn.status === 'done')
+  const code = firstCodeBlock(completed?.answer)
   const connect = () => { setChoice(undefined); setConnecting(true) }
-  useEffect(() => {
-    if (connecting || !window.workbench) return
-    let active = true
-    void window.workbench.connectionStatus().then(value => {
-      if (active) setLogin(value)
-    }, () => { if (active) setLogin(null) })
-    return () => { active = false }
-  }, [connecting])
-
-  function send(text: string) {
-    if (!choice || running) return
-    const id = submitWorkbenchText(thread, text, choice.accountId, choice.model)
-    if (!id) return useStore.getState().showToast('会话暂不可用，请新建任务或稍后重试。', 'error')
-    setThread(id)
-    setPrompt('')
+  function create(project: string, name?: string) {
+    setChoice(undefined)
+    workspace.create(project, name)
   }
 
-  function openAgent(draft?: string, id?: string) {
+  function openAgent(draft?: string) {
     if (!loaded) {
       useStore.getState().showToast('会话加载中，请稍后重试')
       return
@@ -59,7 +43,6 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     onLegacy('agent')
     const state = useStore.getState()
     if (state.appMode !== 'agent') return
-    if (id) state.setActiveAgentConversationId(id)
     if (draft) {
       state.createAgentDraft(draft)
       setPrompt('')
@@ -74,7 +57,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             bridge={window.workbench}
             onClose={() => setConnecting(false)}
             onChange={(clearDraft) => {
-              if (clearDraft) { setPrompt(''); setThread(null) }
+              if (clearDraft) setPrompt('')
               try {
                 localStorage.removeItem('workbench:local:virtual:diagnostics:' + (profileId ?? 'default'))
               } catch {
@@ -87,24 +70,24 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       )}
       <Workbench
         onConnection={window.workbench ? connect : undefined}
-        onNew={() => { setThread(null); setChoice(undefined) }}
-        text={login?.persistent || active ? {
+        onNew={active ? () => create(active.project) : undefined}
+        text={login?.persistent ? {
           label: choice?.label,
           running,
-          status: choice ? `${choice.mask} 扣费 · 仅发送分支文字` : '仅文本 · 请选择账户和模型',
-          picker: login?.persistent
-            ? <TextPicker choice={choice} select={setChoice} connect={connect} />
-            : <button className="ats-model" onClick={connect}>连接账户</button>,
-          onStop: () => stopAgentResponse(active!.id),
+          status: choice ? `${choice.mask} 扣费 · 仅发送本任务文字` : '仅文本 · 请选择账户和模型',
+          picker: session
+            ? <TextPicker key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
+            : <button className="ats-model" onClick={connect}>检查连接</button>,
+          onStop: workspace.stop,
         } : undefined}
-        prompt={prompt}
-        setPrompt={setPrompt}
+        prompt={active?.draft ?? prompt}
+        setPrompt={active ? workspace.draft : setPrompt}
         theme={theme === 'dark' ? 'dark' : 'light'}
         onLegacy={onLegacy}
         onSettings={onSettings}
-        onContinue={login?.persistent || active ? send : openAgent}
-        title={active?.title ?? '新建任务'}
-        project="本地工作区"
+        onContinue={login?.persistent ? () => { if (choice) void workspace.send(choice) } : openAgent}
+        title={active ? taskTitle(active) : '新建任务'}
+        project={project?.name ?? '本地工作区'}
         profile={
           <>
             <span className="ats-head">
@@ -115,35 +98,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </button>
           </>
         }
-        projects={
-          <>
-            <div className="ats-label">项目</div>
-            <button className="ats-n" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              <Icon name={expanded ? 'fopen' : 'folder'} />本地工作区<Icon name={expanded ? 'down' : 'right'} />
-            </button>
-            {expanded && <div className="ats-pages">
-              {chats.map(c => <button key={c.id} aria-current={c.id === thread ? 'page' : undefined}
-                onClick={() => {
-                  if (thread === c.id) return
-                  if (prompt.trim()) return useStore.getState().showToast('请先处理当前草稿，再切换任务。', 'info')
-                  setThread(c.id)
-                  setChoice(undefined)
-                }}>
-                {thread === c.id && <span />}<div className="truncate">{c.title}</div>
-              </button>)}
-            </div>}
-            {recent.some(c => !c.rounds.some(r => r.workbenchText)) && <div className="ats-label">最近任务</div>}
-            {recent.filter(c => !c.rounds.some(r => r.workbenchText)).slice(0, 5).map((c) => (
-              <button key={c.id} className="ats-n" onClick={() => openAgent(undefined, c.id)}>
-                <Icon name="file" />
-                <span className="truncate">{c.title}</span>
-              </button>
-            ))}
-            {!recent.length && <div className="ats-label">{loaded ? '暂无会话' : '加载中…'}</div>}
-          </>
-        }
-        timeline={
-          active ? <TextTimeline key={active.id} conversation={active} /> : <div className="ats-empty">
+        projects={snapshot && <ProjectTree key={session} data={snapshot} create={create} select={id => {
+          if (active?.id === id) return
+          workspace.select(id)
+          setChoice(undefined)
+        }} />}
+        timeline={<>
+          {warning && <p className="ats-save-warning" role="alert">{warning}</p>}
+          {active?.turns.length ? <TextTimeline key={active.id} conversation={active} /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>
             <p>{login?.persistent ? '选择文本模型，在工作台开始对话。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
             <button onClick={() => onLegacy('gallery')}>
@@ -154,10 +116,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               <Icon name="video" />
               视频创作
             </button>
-          </div>
-        }
+          </div>}
+        </>}
         panels={{
-          browser: code ? <CodePreview key={completed?.id} language={code.language} content={code.content} /> :
+          browser: code ? <CodePreview key={`${active?.id}:${active?.turns.length}`} language={code.language} content={code.content} /> :
             <div className="ats-empty">回复中的代码块会在这里预览。</div>,
           changes: <div className="ats-empty">尚未接入项目文件。</div>,
           terminal: <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />,

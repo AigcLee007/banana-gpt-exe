@@ -196,7 +196,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
         />
         <small>
           {saved || locked
-            ? '更换或移除密钥会停止本地自检并清空工作台草稿。'
+            ? '更换或移除密钥会停止本地自检。已保存的项目和草稿仅在重新连接原密钥后恢复。'
             : '首次连接成功后会停止正在运行的本地自检。'}
         </small>
         <footer>

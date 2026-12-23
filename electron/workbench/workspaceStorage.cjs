@@ -51,7 +51,8 @@ function workspaceStorage(db, storage, scope, key) {
   }
   function write(data) {
     if (!validWorkspace(data)) throw Error('BAD_REQUEST')
-    const bytes = seal(JSON.stringify({ version: 1, owner, data }))
+    const tasks = data.tasks.map(task => task.draft.includes(key) ? { ...task, draft: '' } : task)
+    const bytes = seal(JSON.stringify({ version: 1, owner, data: { ...data, tasks } }))
     db.prepare('INSERT INTO workspace_snapshots VALUES(?, ?) ON CONFLICT(owner) DO UPDATE SET sealed=excluded.sealed').run(owner, bytes)
   }
   return { read, write }

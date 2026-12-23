@@ -1356,3 +1356,21 @@ html:has(#root > #atstudio) {
   background: white;
   border-radius: 2px;
 }
+#atstudio .ats-tree { overflow: auto; min-height: 92px; padding-bottom: 16px; }
+#atstudio .ats-project { display: flex; align-items: center; }
+#atstudio .ats-project .ats-icon { flex: none; width: 24px; height: 24px; color: var(--mute); }
+#atstudio .ats-project .ats-n { padding-right: 4px; }
+#atstudio .ats-pages small { margin-left: auto; padding: 0 6px; color: var(--ac); font-size: 11px; flex: none; }
+#atstudio .ats-create {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 4px 0 10px;
+  text-align: right;
+}
+#atstudio .ats-create input { width: 100%; padding: 6px; background: var(--soft); border-radius: 6px; }
+#atstudio .ats-create small { display: block; text-align: left; margin: 8px 0; color: var(--sub); }
+#atstudio .ats-create button { padding: 5px 10px; font-size: var(--xs); }
+#atstudio .ats-create button[type=submit] { background: var(--lav); color: var(--ac); }
+#atstudio .ats-save-warning { padding: 12px; color: var(--red); background: var(--soft); border-radius: 8px; }
