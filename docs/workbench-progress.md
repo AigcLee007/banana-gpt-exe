@@ -8,11 +8,11 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第三批。R0 强退和双开验证 `c434232`，旧提示去除 Key `62f5f0b`，R1 工作台凭据库 `8625fdc`，M1 检查器 `2635286`，M2–M4 目录、缓存与选模 `23a5ef7`、`efc7ebe`、`e45373e`，主进程连接与版本隔离 `c26f4ad`，U2 连接窗口 `3d4ecac` |
-| 停在这里 | **S0 进行中**。原生桌面「工作台连接」可以向本站固定地址验证 Key、刷新模型数量、断开并删除工作台密钥。当前只接入模型查询，未核验协议的模型不开放。凭据仅供新工作台使用，原图库、视频和经典 Agent 配置与请求未迁移。旧提示记录可能重新出现一次。输入仍转交经典 Agent，未接入文件、命令或电脑操作 |
-| 已有测试 | Windows x64，`npm test` 129 文件、1,972 项通过、3 项 Linux 跳过。生产构建成功，Playwright 13/13 通过，含独立测试进程异常退出、两次恢复、双开、系统加密读回、切换权限与断开。连接用模拟站点响应和测试密钥，无真实额度消耗。`node --test scripts/workbench/check-probes.test.mjs` 通过，真实证据检查如期返回非零，三家报告均缺。构建提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
-| 界面记录 | `3d4ecac`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。Codex 复核连接弹窗和指标，截图及差异见本地 `output/workbench/r1-suite/`。离线场景通过不代表 U6 或真实任务通过 |
-| 打包复验 | Windows x64 调试目录 `output/workbench/r1-verified/win-unpacked/`，app.asar 内 electron 与 dist 共 110 个文件逐一比对一致。直接运行打包 EXE，connection、recovery 和 runtime 场景 4/4 通过。上轮 checkpoint 中间包已标记无效，不可使用 |
+| 已完成 | S0 第四批。主进程历史凭据快照 `35ada24`，工作区备份过滤嵌套认证对象与引用校验 `fead93e`，相同 Key 重验保留任务和草稿 `013d67a`，旧配置和视频只读预检 `8fb118a`，连接窗口复用本站配置 `ee4e8fe` |
+| 停在这里 | **S0 进行中**。原生桌面可在「工作台连接」手动选择「使用当前本站配置」，仅支持当前匹配、未锁定的本站 OpenAI 兼容配置。只向固定站点查询模型。检查旧版数据只统计数量，断开不清除旧配置或历史视频 Key。快照能力尚未用于存量任务，图库、视频、经典 Agent 仍按原方式请求。未核验协议的模型不开放，输入仍转交经典 Agent，未接入文件、命令或电脑操作 |
+| 已有测试 | Windows x64，`npm test` 131 文件、2,001 项通过、3 项跳过。生产构建成功，工作台 Playwright 14/14 通过。使用模拟站点响应和测试密钥，无真实额度消耗。三家真实协议报告均缺。构建仍提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
+| 界面记录 | `ee4e8fe`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。连接弹窗和指标已复核，截图及差异见本地 `output/workbench/legacy-suite/`。离线场景通过不代表 U6 或真实任务通过 |
+| 打包复验 | Windows x64 调试目录 `output/workbench/r1-preflight/win-unpacked/`，app.asar 内 electron 与 dist 共 111 个文件逐一比对一致。直接运行打包 EXE，connection、legacy、recovery 和 runtime 场景 5/5 通过。上轮 checkpoint 中间包已标记无效，不可使用 |
 | 备份 | 按每轮规则推送开发分支。交接文件自身的提交与远端同步状态以 Git 核对为准 |
 | 续接规则 | 每个独立任务单独提交。阶段结束或每轮开发收尾时更新进度并推送到同一开发分支，核实远端。原目录有 4 份更早的未跟踪计划，与工作台无关，不纳入本次备份 |
 | 上线状态 | 仅备份开发代码和资料，未合入 `main`、未部署服务器、已构建 Windows 免安装调试目录，未构建或发布正式安装包、未切换下载站清单 |
@@ -20,7 +20,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。优先建立旧配置与历史视频任务的迁移预检、幂等恢复和脱敏测试。先让各请求适配器支持凭据引用，再实际替换旧 Key，避免在途任务丢失。补测 Mac 系统授权、媒体账本和跨账号记录隔离。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。优先在主进程为 H3 历史视频注册只读查询，按来源、任务和凭据版本授权，测试跨账号拒绝、失效重授权、恢复不重复提交。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 

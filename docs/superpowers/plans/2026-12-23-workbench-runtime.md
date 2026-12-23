@@ -144,6 +144,12 @@ CREATE TABLE IF NOT EXISTS effects(
 
 2026-12-23 已落实工作台独立凭据库、系统加密失败处理、历史版本引用、断开清除、固定站点模型查询以及本地任务按凭据代次隔离。已将 Codex 提示记忆改成配置 ID 并提升 Zustand 持久化版本至 3，旧提示可能重新出现。这里只清理提示中的冗余凭据，不更改已有配置和任务的认证数据。旧版实际请求尚未迁移，不能宣称全站凭据迁移完成。
 
+第四批在 Windows 原生桌面完成以下准备，实际迁移和请求授权仍按下方未勾选项推进。
+
+- [x] 启动前只读统计旧配置，连接窗口按需检查历史视频。仅用户明确选择时复用当前匹配的本站配置，验证相同 Key 保留草稿和任务。
+- [x] 主进程凭据库支持按来源冻结历史版本，覆盖重启、冲突和清除。尚未对存量任务执行冻结。
+- [x] 工作区备份按字段筛选元数据，过滤嵌套认证对象，拒绝畸形媒体引用，保留正常文本及文件。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
