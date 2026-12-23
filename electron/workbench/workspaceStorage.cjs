@@ -1,4 +1,4 @@
-const { createHmac, randomBytes } = require('node:crypto')
+const { createHmac, randomBytes, randomUUID } = require('node:crypto')
 
 const exact = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
   Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k))
@@ -29,7 +29,8 @@ function validWorkspace(data) {
 // or renderer-supplied path is used as the durable workspace identity.
 function workspaceStorage(db, storage, scope, key) {
   db.exec(`CREATE TABLE IF NOT EXISTS workspace_seed(id INTEGER PRIMARY KEY CHECK(id=1), sealed BLOB NOT NULL);
-    CREATE TABLE IF NOT EXISTS workspace_snapshots(owner TEXT PRIMARY KEY, sealed BLOB NOT NULL)`)
+    CREATE TABLE IF NOT EXISTS workspace_snapshots(owner TEXT PRIMARY KEY, sealed BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspace_histories(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL)`)
   const unseal = bytes => storage.decryptString(Buffer.from(bytes))
   function seal(plain) {
     const bytes = storage.encryptString(plain)
@@ -42,18 +43,59 @@ function workspaceStorage(db, storage, scope, key) {
   if (!/^[0-9a-f]{64}$/.test(seed)) throw Error('CREDENTIAL_UNAVAILABLE')
   if (!row) db.prepare('INSERT INTO workspace_seed VALUES(1, ?)').run(seal(seed))
   const owner = createHmac('sha256', seed).update(JSON.stringify([scope.origin, scope.profileId, key])).digest('hex')
+  // Only reuse rows verified for this session. A fresh reference binds each
+  // revision to the encrypted index, including when a task is edited twice.
+  let histories = new Map()
   function read() {
     const row = db.prepare('SELECT sealed FROM workspace_snapshots WHERE owner=?').get(owner)
     if (!row) return null
     const record = JSON.parse(unseal(row.sealed))
-    if (record.version !== 1 || record.owner !== owner || !validWorkspace(record.data)) throw Error('CREDENTIAL_UNAVAILABLE')
+    if (record.owner !== owner || ![1, 2].includes(record.version)) throw Error('CREDENTIAL_UNAVAILABLE')
+    const loaded = new Map()
+    if (record.version === 2) {
+      const lookup = db.prepare('SELECT sealed FROM workspace_histories WHERE ref=?')
+      record.data.tasks = record.data.tasks.map(({ ref, ...task }) => {
+        if (ref === null) return { ...task, turns: [] }
+        const row = lookup.get(ref)
+        if (!row) throw Error('CREDENTIAL_UNAVAILABLE')
+        const history = JSON.parse(unseal(row.sealed))
+        if (history.owner !== owner || history.id !== task.id || history.ref !== ref) throw Error('CREDENTIAL_UNAVAILABLE')
+        loaded.set(task.id, { ref, serialized: JSON.stringify(history.turns) })
+        return { ...task, turns: history.turns }
+      })
+    }
+    if (!validWorkspace(record.data)) throw Error('CREDENTIAL_UNAVAILABLE')
+    histories = loaded
     return record.data
   }
   function write(data) {
     if (!validWorkspace(data)) throw Error('BAD_REQUEST')
-    const tasks = data.tasks.map(task => task.draft.includes(key) ? { ...task, draft: '' } : task)
-    const bytes = seal(JSON.stringify({ version: 1, owner, data: { ...data, tasks } }))
-    db.prepare('INSERT INTO workspace_snapshots VALUES(?, ?) ON CONFLICT(owner) DO UPDATE SET sealed=excluded.sealed').run(owner, bytes)
+    const next = new Map()
+    const inserts = []
+    const tasks = data.tasks.map(({ turns, ...task }) => {
+      if (task.draft.includes(key)) task.draft = ''
+      if (!turns.length) return { ...task, ref: null }
+      const serialized = JSON.stringify(turns)
+      const previous = histories.get(task.id)
+      const ref = previous?.serialized === serialized ? previous.ref : randomUUID()
+      if (ref !== previous?.ref) inserts.push([ref, seal(JSON.stringify({ owner, id: task.id, ref, turns }))])
+      next.set(task.id, { ref, serialized })
+      return { ...task, ref }
+    })
+    const bytes = seal(JSON.stringify({ version: 2, owner, data: { ...data, tasks } }))
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const insert = db.prepare('INSERT INTO workspace_histories VALUES(?, ?)')
+      for (const args of inserts) insert.run(...args)
+      db.prepare('INSERT INTO workspace_snapshots VALUES(?, ?) ON CONFLICT(owner) DO UPDATE SET sealed=excluded.sealed').run(owner, bytes)
+      const remove = db.prepare('DELETE FROM workspace_histories WHERE ref=?')
+      for (const [id, { ref }] of histories) if (next.get(id)?.ref !== ref) remove.run(ref)
+      db.exec('COMMIT')
+      histories = next
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
   }
   return { read, write }
 }

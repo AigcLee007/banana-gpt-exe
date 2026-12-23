@@ -945,3 +945,39 @@ it('separates same-mask workspaces and rejects stale writes after replacement, r
   expect(() => b.saveWorkspace(restored.session, { ...data, projects: [{ id: 'p', name: 'changed' }] })).toThrow()
   expect(b.openWorkspace().data).toEqual(data)
 })
+
+it('migrates v1 atomically and leaves both encrypted histories untouched on draft edits', () => {
+  const { workspaceStorage } = createRequire(import.meta.url)('../../../electron/workbench/workspaceStorage.cjs')
+  const { safeStorage } = fixture()
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => db.close())
+  const store = () => workspaceStorage(db, safeStorage, scope, key)
+  const data = { active: 'a', projects: [{ id: 'p', name: 'project' }], tasks: ['a','b'].map(id => ({
+    id, project: 'p', draft: '', turns: [{ prompt: id, answer: id.repeat(100000), status: 'done', error: '' }],
+  })) }
+  store().write(data)
+  const { owner } = db.prepare('SELECT owner FROM workspace_snapshots').get()!
+  db.prepare('UPDATE workspace_snapshots SET sealed=?').run(safeStorage.encryptString(JSON.stringify({version: 1, owner, data})))
+  db.exec('DELETE FROM workspace_histories')
+  const session = store()
+  expect(session.read()).toEqual(data)
+  db.exec(`CREATE TRIGGER fail BEFORE UPDATE ON workspace_snapshots BEGIN SELECT RAISE(ABORT,'full'); END`)
+  expect(() => session.write(data)).toThrow('full')
+  const rows = () => db.prepare('SELECT ref FROM workspace_histories ORDER BY ref').all()
+  expect(rows()).toHaveLength(0)
+  expect(store().read()).toEqual(data)
+  db.exec('DROP TRIGGER fail')
+  session.write(data)
+  const initial = rows()
+  expect(initial).toHaveLength(2)
+  data.tasks[0].draft = 'draft'
+  session.write(data)
+  expect(rows()).toEqual(initial)
+  data.tasks[0].turns[0].answer = 'new'
+  session.write(data)
+  expect(rows()).toHaveLength(2)
+  expect(rows().filter(r => initial.some(i => i.ref === r.ref))).toHaveLength(1)
+  expect(store().read()).toEqual(data)
+  db.exec('DELETE FROM workspace_histories')
+  expect(() => store().read()).toThrow('CREDENTIAL_UNAVAILABLE')
+})
