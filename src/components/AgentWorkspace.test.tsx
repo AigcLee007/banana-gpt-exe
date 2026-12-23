@@ -38,6 +38,29 @@ afterEach(() => vi.unstubAllGlobals())
 
 const render = () => renderToStaticMarkup(<AgentWorkspace />)
 describe('Agent conversation workbench', () => {
+  it.each(['部分正文', '', null])('shows one recovery notice for interrupted workbench text (%s)', content => {
+    round.workbenchText = true
+    round.status = 'error'
+    round.error = '上次请求已中断'
+    if (content === null) conversation.messages.pop()
+    else conversation.messages[1].content = content
+    const html = render()
+    expect(html.match(/上次请求已中断，未自动重发/g)).toHaveLength(1)
+    if (content) expect(html).toContain(content)
+    expect(html).not.toContain('aria-label="停止生成"')
+  })
+
+  it('keeps stopped, failed and legacy rounds separate from workbench recovery', () => {
+    round.status = 'error'
+    round.error = '上次请求已中断'
+    expect(render()).not.toContain('未自动重发')
+    round.workbenchText = true
+    for (const error of ['已停止生成。', '网络错误']) {
+      round.error = error
+      expect(render()).not.toContain('未自动重发')
+    }
+  })
+
   it('uses one managed new conversation action in the sidebar and a compact title toolbar', () => {
     vi.stubGlobal('window', { __AAP__: { baseUrl: '/gw' } })
     const html = render()

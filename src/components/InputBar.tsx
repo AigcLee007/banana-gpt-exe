@@ -684,7 +684,7 @@ export default function InputBar() {
   const setBilling = showAgentAccount ? setAgentBilling : setImageBilling
   const billingModel = showAgentAccount ? settings.agentTextModel : activeProfile.model
   const usingAccount = (showImageAccount || showAgentAccount) && billing !== 'legacy'
-  const textOnly = showAgentAccount && usingAccount
+  const textOnly = showAgentAccount && (usingAccount || Boolean(activeAgentConversation?.rounds.some(round => round.workbenchText)))
   const chosen = usingAccount && typeof billing === 'object' && billing.model === billingModel ? billing : undefined
   async function selectBilling() {
     setBilling('loading')
@@ -693,7 +693,7 @@ export default function InputBar() {
       setBilling({...account,model:billingModel})
     } catch { setBilling('missing') }
   }
-  const hasSubmitApiConfig = usingAccount ? Boolean(chosen) : Boolean(activeProfile.apiKey)
+  const hasSubmitApiConfig = usingAccount || textOnly ? Boolean(chosen) : Boolean(activeProfile.apiKey)
   const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning && !compressingReferences)
   const submitButtonAriaLabel = activeAgentIsRunning
     ? '停止生成'
@@ -706,13 +706,13 @@ export default function InputBar() {
     : '描述你想生成的图片，可输入 @ 来指定参考图...'
   const submitCurrentMode = useCallback(() => {
     if (appMode === 'agent') {
-      if (usingAccount && !chosen) return
+      if (textOnly && !chosen) return
       void submitAgentMessage(chosen)
     } else {
       if (usingAccount && !chosen) return
       void submitTask(chosen ? {imageAccount:chosen} : undefined)
     }
-  }, [appMode, usingAccount, chosen])
+  }, [appMode, textOnly, usingAccount, chosen])
   const stopActiveAgentResponse = useCallback(() => {
     stopAgentResponse(activeAgentConversationId)
   }, [activeAgentConversationId])
@@ -2396,7 +2396,7 @@ export default function InputBar() {
                 </select>
               )}
               <span aria-live="polite">{chosen ? showAgentAccount ? `账户 ${chosen.mask} 扣费 · 发送当前分支文本，不生图、不联网搜索` : `本站生图将从账户 ${chosen.mask} 扣费` :
-                billing === 'legacy' ? '当前使用设置中的 API 配置' : billing === 'loading' ? '正在核对连接…' :
+                billing === 'legacy' ? (textOnly ? '请重新选择工作台账户后继续对话' : '当前使用设置中的 API 配置') : billing === 'loading' ? '正在核对连接…' :
                 billing === 'missing' ? '请先在工作台连接中验证并保存密钥' : '模型已变更，请重新选择'}</span>
               {usingAccount && billing !== 'loading' && <button type="button" className="text-blue-500" onClick={selectBilling}>重新选择</button>}
             </div>

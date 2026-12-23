@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { AgentConversation, AgentMessage, AgentRound, ResponsesOutputItem, TaskRecord } from '../types'
+import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
 import { deleteAgentRoundFromConversation, editOutputs, getActiveAgentRounds, getAgentBranchLeafId, getAgentSiblingRounds, getCachedImage, ensureImageCached, regenerateAgentAssistantMessage, remapAgentRoundMentionsForPathChange, removeMultipleTasks, removeTask, reuseConfig, stopAgentResponse, updateTaskInStore, useStore } from '../store'
 import { formatSavedApiError } from '../lib/apiErrors'
 import { getPromptMentionParts } from '../lib/promptImageMentions'
@@ -1105,9 +1106,12 @@ export default function AgentWorkspace() {
                 )
               }
 
-              const renderedMessages = activeMessages.map((message) => {
+              const renderedMessages = activeMessages.map((message, messageIndex) => {
                 const round = conversation.rounds.find((item) => item.id === message.roundId)
                 const isAssistant = message.role === 'assistant'
+                // A reload can occur before the assistant placeholder is saved.
+                const showInterrupted = round?.workbenchText && round.status === 'error' &&
+                  round.error === AGENT_INTERRUPTED_MESSAGE && activeMessages[messageIndex + 1]?.roundId !== round.id
                 const isStreamingAssistant = isAssistant && round?.status === 'running'
                 const isEditing = !isAssistant && round?.id === agentEditingRoundId
                 const siblingRounds = !isAssistant && round ? getAgentSiblingRounds(conversation, round) : []
@@ -1157,7 +1161,7 @@ export default function AgentWorkspace() {
                       </div>
                     )}
 
-                    {round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：') ? (
+                    {!showInterrupted && round?.status === 'error' && isAssistant && message.content.startsWith('请求失败：') ? (
                       <div
                         data-selectable-text
                         className="-m-2 flex cursor-copy select-text flex-col rounded-xl p-2 transition-colors hover:bg-red-50/60 dark:hover:bg-red-500/5"
@@ -1235,6 +1239,11 @@ export default function AgentWorkspace() {
                       </div>
                     )}
 
+                    {showInterrupted && (
+                      <p role="status" className="mt-2 text-xs leading-5 text-amber-700 dark:text-amber-300">
+                        {AGENT_INTERRUPTED_MESSAGE}，未自动重发。再次发送前请核对本站请求记录。
+                      </p>
+                    )}
                       </article>
 
                     {!isStreamingAssistant && <div className={`mt-2 flex w-full min-w-fit items-center justify-between gap-3 px-1 transition-opacity duration-200 ${isAssistant || isEditing || hasBranches ? 'opacity-100' : 'opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100'}`} onClick={e => e.stopPropagation()}>

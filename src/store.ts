@@ -1,5 +1,5 @@
 import { canUseImageAccount, isWorkbenchBananaImages, isWorkbenchGemini } from './lib/nativeImage'
-import { canUseAgentAccount, sendAgentText } from './lib/nativeAgent'
+import { AGENT_INTERRUPTED_MESSAGE, canUseAgentAccount, sendAgentText } from './lib/nativeAgent'
 import type { GalleryFilters } from './lib/galleryPresentation'
 import { create } from 'zustand'
 import { withDesktopWork } from './lib/desktopWorkActivity'
@@ -443,7 +443,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
     ...(Array.isArray(round.responseOutput) ? { responseOutput: round.responseOutput } : {}),
     status,
     error: status === 'error'
-      ? typeof round.error === 'string' ? round.error : '上次请求已中断'
+      ? typeof round.error === 'string' ? round.error : AGENT_INTERRUPTED_MESSAGE
       : null,
     createdAt: typeof round.createdAt === 'number' ? round.createdAt : Date.now(),
     finishedAt: typeof round.finishedAt === 'number' ? round.finishedAt : null,

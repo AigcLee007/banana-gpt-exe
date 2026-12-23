@@ -2,6 +2,8 @@ import type { AgentConversation, AgentRound, ApiProfile } from '../types'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import type { AgentApiResult } from './agentApi'
 
+export const AGENT_INTERRUPTED_MESSAGE = '上次请求已中断'
+
 export function canUseAgentAccount(profile: ApiProfile) {
   return typeof window !== 'undefined' && !!window.workbench?.agentAccount && !window.__AAP__?.baseUrl &&
     profile.id !== 'portal-managed' && profile.provider === 'openai' && isSiteUrl(profile.baseUrl)
