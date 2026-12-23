@@ -1,7 +1,8 @@
 // 视频工作台状态管理
 
 import type { WorkbenchBridge } from './workbench/runtime/contracts'
-import { eligibleH3 } from './workbench/runtime/videoAudit'
+import { isSiteUrl } from './workbench/runtime/migrateCredentials'
+import { eligibleH3, h3AuthorizationTarget } from './workbench/runtime/videoAudit'
 import { create } from 'zustand'
 import { DEFAULT_VIDEO_PREFERENCES, getVideoPersistedDraft, type VideoPreferences } from './lib/workspacePreferences'
 import { createLocalId } from './lib/localId'
@@ -135,9 +136,10 @@ function queueTaskWrite(taskId: string, write: () => Promise<unknown>): Promise<
 }
 
 function releaseFinishedKey(task: VideoTaskRecord): VideoTaskRecord {
-  if (!task.apiProfile?.sealedH3 || task.status === 'queued' || task.status === 'running') return task
+  if ((!task.apiProfile?.sealedH3 && !task.apiProfile?.needsH3Auth) || task.status === 'queued' || task.status === 'running') return task
   const profile = { ...task.apiProfile }
   delete profile.sealedH3
+  delete profile.needsH3Auth
   return { ...task, apiProfile: profile }
 }
 
@@ -147,21 +149,34 @@ export async function encryptVideoTask(id: string, bridge: Pick<WorkbenchBridge,
   if (!original || !request || request.localId !== id) throw Error('TASK_CHANGED')
   if ('sealedH3' in request) return
   const sealedH3 = await bridge.sealH3(request)
-  if (!sealedH3 || !eligibleH3({ ...original, apiProfile: { ...original.apiProfile, apiKey: '', sealedH3 } })) {
-    throw Error('CREDENTIAL_UNAVAILABLE')
-  }
+  await installH3Key(original, sealedH3)
+}
+
+export async function reauthorizeVideoTask(id: string, bridge: Pick<WorkbenchBridge, 'reauthorizeH3'>) {
+  const original = await getVideoTask(id)
+  const ids = h3AuthorizationTarget(original)
+  if (!original || !ids || ids.localId !== id) throw Error('TASK_CHANGED')
+  await installH3Key(original, await bridge.reauthorizeH3(ids))
+}
+
+async function installH3Key(original: VideoTaskRecord, sealedH3: string) {
+  const id = original.id
+  const profile = original.apiProfile!
+  const updated = { ...profile, apiKey: '', sealedH3 }
+  delete updated.needsH3Auth
+  if (!sealedH3 || !eligibleH3({ ...original, apiProfile: updated })) throw Error('CREDENTIAL_UNAVAILABLE')
   await queueTaskWrite(id, async () => {
     const current = useVideoStore.getState().tasks.find(item => item.id === id)
-    const latest = eligibleH3(current)
-    if (deletedTaskIds.has(id) || (current && (!latest || !('apiKey' in latest) || latest.profileId !== request.profileId ||
-        latest.remoteId !== request.remoteId || latest.apiKey !== request.apiKey))) {
-      throw Error('TASK_CHANGED')
-    }
+    if (deletedTaskIds.has(id) || (current && (
+      !(eligibleH3(current) || h3AuthorizationTarget(current)) || current.remoteTaskId !== original.remoteTaskId ||
+      current.apiProfile?.profileId !== profile.profileId || current.apiProfile.apiKey !== profile.apiKey ||
+      current.apiProfile.sealedH3 !== profile.sealedH3 || current.apiProfile.needsH3Auth !== profile.needsH3Auth
+    ))) throw Error('TASK_CHANGED')
     await replaceH3Key(original, sealedH3)
     // A cancellation during the commit is queued behind us. Do not restore status or plaintext.
     useVideoStore.setState(state => ({
       tasks: state.tasks.map(item => item.id !== id || !item.apiProfile ? item : releaseFinishedKey({
-        ...item, apiProfile: { ...item.apiProfile, apiKey: '', sealedH3 },
+        ...item, apiProfile: updated,
       })),
     }))
   })
@@ -470,11 +485,24 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     }
     const estimatedCredits = referenceDurationUnknown ? undefined
       : estimateVideoCredits(model, normalizedParams.duration, normalizedParams.resolution, activeImageCount, referenceVideoSeconds, 1)
+    const bridge = typeof window !== 'undefined' && !window.__AAP__?.baseUrl &&
+      modelDef?.adapter === 'h3' && profile.id !== 'portal-managed' && isSiteUrl(profile.baseUrl)
+      ? window.workbench : undefined
+    const persistedProfile = bridge ? { ...profileSnapshot, apiKey: '' } : profileSnapshot
     const tasks = Array.from({ length: requestCount }, (_, index): VideoTaskRecord => ({
-      id: createLocalId(), prompt, mode: resolvedMode, model, params: normalizedParams, inputs: sharedInputs, status: 'queued', adapter: modelDef?.adapter ?? 'h3', error: null, createdAt: Date.now() + index, finishedAt: null, elapsed: null, estimatedCredits, apiProfileId: profile.id, apiProfile: profileSnapshot,
+      id: createLocalId(), prompt, mode: resolvedMode, model, params: normalizedParams, inputs: sharedInputs, status: 'queued', adapter: modelDef?.adapter ?? 'h3', error: null, createdAt: Date.now() + index, finishedAt: null, elapsed: null, estimatedCredits, apiProfileId: profile.id, apiProfile: persistedProfile,
     }))
     try {
+      if (bridge) {
+        try {
+          await bridge.protectH3({ localId: tasks[0].id, profileId: profile.id, remoteId: null, apiKey: profileSnapshot.apiKey })
+        } catch {
+          useStore.getState().showToast('无法加密视频任务密钥，未提交。请检查系统授权和本站配置。', 'error')
+          return
+        }
+      }
       const submissionFailures: string[] = []
+      let paused = 0
       await Promise.all(tasks.map((task) => queueTaskWrite(task.id, async () => {
         if (!deletedTaskIds.has(task.id)) await putVideoTask(task)
       })))
@@ -486,24 +514,43 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
         const controller = new AbortController()
         submissionControllers.set(task.id, controller)
         try {
-          const result = await submitVideoTask(task, controller.signal)
+          const request = bridge ? { ...task, apiProfile: profileSnapshot } : task
+          const result = await submitVideoTask(request, controller.signal)
           submissionControllers.delete(task.id)
           if (!getActiveTask(task.id, generation)) return
-          if (await updateActiveTask(task.id, generation, { ...result, status: result.status || 'queued' })) {
-            startPolling(task.id)
-          }
+          if (bridge) {
+            // Record the remote ID before waiting for system storage. Never resubmit this job on recovery.
+            const pending = { ...persistedProfile, needsH3Auth: true }
+            if (!await updateActiveTask(task.id, generation, { ...result, apiProfile: pending })) return
+            let sealedH3
+            try {
+              sealedH3 = await bridge.protectH3({
+                localId: task.id, profileId: profile.id, remoteId: result.remoteTaskId, apiKey: profileSnapshot.apiKey,
+              })
+              if (!sealedH3) throw Error()
+            } catch {
+              if (getActiveTask(task.id, generation)) paused++
+              return
+            }
+            if (!await updateActiveTask(task.id, generation, { apiProfile: { ...persistedProfile, sealedH3 } })) return
+          } else if (!await updateActiveTask(task.id, generation, { ...result, status: result.status || 'queued' })) return
+          startPolling(task.id)
         } catch (error) {
           if (!getActiveTask(task.id, generation)) return
-          const message = formatVideoTaskError(error instanceof Error ? error.message : String(error), undefined, task.model)
+          const detail = error instanceof Error ? error.message : String(error)
+          const message = formatVideoTaskError(bridge ? detail.replaceAll(profileSnapshot.apiKey, '***') : detail, undefined, task.model)
           submissionFailures.push(message)
           await updateActiveTask(task.id, generation, { status: 'error', error: message, recoverable: false, finishedAt: Date.now(), elapsed: Date.now() - task.createdAt })
         } finally {
           if (submissionControllers.get(task.id) === controller) submissionControllers.delete(task.id)
         }
       }))
+      if (paused) {
+        useStore.getState().showToast(`${paused} 个视频已提交，需在工作台连接中重新授权，请勿重复提交。`, 'info')
+      }
       if (submissionFailures.length) {
         useStore.getState().showToast(`视频任务提交失败：${submissionFailures[0]}`, 'error')
-      } else {
+      } else if (!paused) {
         useStore.getState().showToast(`已提交 ${tasks.length} 个视频任务`, 'success')
       }
     } catch (error) {
@@ -614,8 +661,11 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     if (!canResumeEncrypted && tasks.some(t => t.apiProfile?.sealedH3 && (t.status === 'queued' || t.status === 'running'))) {
       useStore.getState().showToast('加密视频任务已暂停，请在启用工作台的桌面客户端中恢复。', 'info')
     }
+    if (tasks.some(t => t.apiProfile?.needsH3Auth && (t.status === 'queued' || t.status === 'running'))) {
+      useStore.getState().showToast('视频任务已暂停，请在工作台连接 → 检查旧版数据中重新授权。', 'info')
+    }
     const recoverableTasks = tasks.filter(
-      (t) => (t.status === 'queued' || t.status === 'running') && t.remoteTaskId && t.recoverable !== false && t.apiProfile && (!t.apiProfile.sealedH3 || canResumeEncrypted),
+      (t) => (t.status === 'queued' || t.status === 'running') && t.remoteTaskId && t.recoverable !== false && t.apiProfile && !t.apiProfile.needsH3Auth && (!t.apiProfile.sealedH3 || canResumeEncrypted),
     )
     for (const task of recoverableTasks) {
       startPolling(task.id)
@@ -699,9 +749,12 @@ function startPolling(taskId: string) {
       const task = getActiveTask(taskId, generation)
       if (!task) return
       const message = formatVideoTaskError(error instanceof Error ? error.message : String(error))
-      if (task.apiProfile?.sealedH3 && message.includes('无法读取视频任务凭据')) {
+      if (task.apiProfile?.sealedH3 && /401|403|无法读取视频任务凭据/.test(message)) {
+        if (!await updateActiveTask(taskId, generation, {
+          processing: false, apiProfile: { ...task.apiProfile, needsH3Auth: true },
+        })) return
         stopPolling(taskId)
-        useStore.getState().showToast('视频续查已暂停，请检查系统加密授权后重新进入视频创作页。', 'error')
+        useStore.getState().showToast('视频续查已暂停，请在工作台连接 → 检查旧版数据中重新授权。', 'error')
         return
       }
       const permanent = /401|403|404|缺少|未知状态|配置|不是视频文件|结果地址无效|已停止下载/.test(message)

@@ -1,12 +1,12 @@
 import { isSiteUrl } from './migrateCredentials'
 import type { WorkbenchBridge } from './contracts'
 
-export type H3Candidate = { id: string; createdAt: number; encrypted?: true }
+export type H3Candidate = { id: string; createdAt: number; encrypted?: true; needsAuth?: true }
 function validId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value)
 }
 
-export function eligibleH3(task: unknown) {
+function h3Snapshot(task: unknown) {
   if (
     !isRecord(task) ||
     task.adapter !== 'h3' ||
@@ -27,6 +27,19 @@ export function eligibleH3(task: unknown) {
   )
     return
   const ids = { localId: task.id, remoteId: task.remoteTaskId, profileId: profile.profileId }
+  return { ids, profile }
+}
+
+export function h3AuthorizationTarget(task: unknown) {
+  const row = h3Snapshot(task)
+  if (row?.profile.needsH3Auth === true && row.profile.apiKey === '') return row.ids
+}
+
+export function eligibleH3(task: unknown) {
+  const row = h3Snapshot(task)
+  if (!row || row.profile.needsH3Auth) return
+  const { ids, profile } = row
+  if (typeof profile.apiKey !== 'string') return
   if (profile.sealedH3 !== undefined) {
     if (profile.apiKey !== '' || typeof profile.sealedH3 !== 'string' ||
         profile.sealedH3.length > 32768 || !/^v1:[A-Za-z0-9+/]+=*$/.test(profile.sealedH3)) return
@@ -99,10 +112,10 @@ function scan(db: IDBDatabase, result: VideoAudit, offer?: (item: H3Candidate) =
       if (!cursor) return
       const row = cursor.value
       countTask(result, row)
-      if (offer && eligibleH3(row)) {
+      if (offer && (eligibleH3(row) || h3AuthorizationTarget(row))) {
         offer({
           id: row.id,
-          ...(row.apiProfile.sealedH3 ? { encrypted: true as const } : {}),
+          ...(row.apiProfile.needsH3Auth ? { needsAuth: true as const } : row.apiProfile.sealedH3 ? { encrypted: true as const } : {}),
           createdAt: Number.isSafeInteger(row.createdAt) ? row.createdAt : 0,
         })
       }

@@ -38,8 +38,10 @@ export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string):
           (row.status !== 'queued' && row.status !== 'running') || row.remoteTaskId !== original.remoteTaskId ||
           row.apiProfileId !== original.apiProfileId || profile.profileId !== original.apiProfile.profileId ||
           profile.baseUrl !== original.apiProfile.baseUrl || profile.apiKey !== original.apiProfile.apiKey ||
-          profile.sealedH3 !== undefined) return
-      store.put({ ...row, apiProfile: { ...profile, apiKey: '', sealedH3 } })
+          profile.sealedH3 !== original.apiProfile.sealedH3 || profile.needsH3Auth !== original.apiProfile.needsH3Auth) return
+      const updated = { ...profile, apiKey: '', sealedH3 }
+      delete updated.needsH3Auth
+      store.put({ ...row, apiProfile: updated })
       replaced = true
     }
   })
