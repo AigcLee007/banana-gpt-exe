@@ -19,9 +19,11 @@ function setup() {
   const run = new AbortController()
   const account = new AbortController()
   const selection = new AbortController()
+  const sandboxLease = { authorize: vi.fn(() => true), close: vi.fn() }
   const options = {
     runId: 'run', contents, project, getState: vi.fn(() => state),
     runSignal: run.signal, accountSignal: account.signal, projectSignal: selection.signal,
+    sandboxLease,
   }
   const auth = createAuthorization(options)
   const ask = () => {
@@ -30,7 +32,7 @@ function setup() {
     expect(result.approvalId).toBeTruthy()
     return { approvalId: result.approvalId, runId: 'run', decision: 'accept' }
   }
-  return { auth, ask, state, project, contents, options, run, account, selection }
+  return { auth, ask, state, project, contents, options, run, account, selection, sandboxLease }
 }
 
 it('builds the review from trusted state and the actual file, and consumes it once', () => {
@@ -67,6 +69,33 @@ it('does not let a positive project check override a replaced scope', () => {
   project.projectId = 'different'
   expect(auth.resolve(reply, patch)).toBe(false)
   expect(project.revoke).toHaveBeenCalledOnce()
+})
+
+it('uses the live host sandbox lease for each operation and closes it on revoke', () => {
+  const { auth, sandboxLease, state, project } = setup()
+  state.gates.sandbox = false
+  expect(auth.check(read)).toEqual({ verdict: 'deny' })
+  expect(sandboxLease.authorize).not.toHaveBeenCalled()
+  state.gates.sandbox = true
+  expect(auth.check(read)).toEqual({ verdict: 'allow' })
+  expect(sandboxLease.authorize).toHaveBeenCalledWith(
+    { runId: 'run', projectId: 'project', accountId: 'account' }, 'read',
+  )
+  sandboxLease.authorize.mockReturnValue(false)
+  expect(auth.check(read).verdict).toBe('deny')
+  expect(project.revoke).toHaveBeenCalledOnce()
+  expect(sandboxLease.close).toHaveBeenCalledOnce()
+})
+
+it('fails closed if a sandbox lease is missing or cannot be inspected', () => {
+  const context = setup()
+  expect(() => createAuthorization({ ...context.options, sandboxLease: undefined })).toThrow()
+  const broken = {
+    ...context.options,
+    sandboxLease: { authorize: () => { throw Error('probe failed') }, close() {} },
+  }
+  const auth = createAuthorization(broken)
+  expect(auth.check(read).verdict).toBe('deny')
 })
 
 it.each(['run', 'account', 'selection'] as const)('revokes on %s abort and rejects stale creation', key => {

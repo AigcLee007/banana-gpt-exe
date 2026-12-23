@@ -14,12 +14,15 @@ function validCall(call) {
 
 // Offline preflight only. The main process supplies a dedicated project scope and
 // fresh signals for each lifetime. No caller-provided path is opened here.
-function createAuthorization({ runId, contents, project, getState, runSignal, accountSignal, projectSignal }) {
+function createAuthorization({
+  runId, contents, project, getState, runSignal, accountSignal, projectSignal, sandboxLease,
+}) {
   const signals = [runSignal, accountSignal, projectSignal]
   const windowId = contents.id
   const initial = getState()
   if (!nonempty(runId) || !Number.isSafeInteger(windowId) || windowId <= 0 ||
       contents.isDestroyed() || signals.some(signal => !signal || signal.aborted) ||
+      typeof sandboxLease?.authorize !== 'function' || typeof sandboxLease?.close !== 'function' ||
       !identity.every(key => nonempty(initial?.[key])) || initial.projectId !== project.projectId) {
     throw new Error('WORKBENCH_DENIED')
   }
@@ -39,7 +42,8 @@ function createAuthorization({ runId, contents, project, getState, runSignal, ac
     contents.off('did-start-navigation', navigation)
     contents.off('render-process-gone', revoke)
     contents.off('destroyed', revoke)
-    project.revoke()
+    try { sandboxLease.close() } catch { /* authorization is already closed */ }
+    try { project.revoke() } catch { /* authorization is already closed */ }
   }
 
   for (const signal of signals) signal.addEventListener('abort', revoke)
@@ -57,8 +61,22 @@ function createAuthorization({ runId, contents, project, getState, runSignal, ac
         return null
       }
       const { toolCallId, tool, path, patch } = call
-      const gates = { project: true, ...state.gates }
-      if (revoked || evaluate({ ...bound, tool }, gates) === 'deny') return null
+      if (revoked || evaluate({ ...bound, tool }, { ...state.gates, project: true }) === 'deny') return null
+      let sandboxed
+      try {
+        sandboxed = sandboxLease.authorize(
+          { runId, projectId: bound.projectId, accountId: bound.accountId },
+          tool === 'patch' ? 'write' : 'read',
+        ) === true
+      } catch {
+        revoke()
+        return null
+      }
+      if (!sandboxed) {
+        revoke()
+        return null
+      }
+      const gates = { ...state.gates, sandbox: sandboxed, project: true }
       const targetVersion = project.inspect(path)
       if (!nonempty(targetVersion) || revoked) return null
       const action = {

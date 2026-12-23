@@ -35,6 +35,7 @@ it.each(['switch', 'stop', 'logout'])('invalidates a pending approval on %s with
     const contents = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false })
     const auth = createAuthorization({
       ...lifetime, ...chosen, contents, runId: 'run',
+      sandboxLease: { authorize: () => true, close() {} },
       getState: () => ({
         projectId: chosen.project.projectId, accountId: connection.principal(),
         mode: 'code', permission: 'default', modelId: 'mock',
