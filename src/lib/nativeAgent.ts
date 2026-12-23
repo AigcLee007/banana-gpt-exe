@@ -1,8 +1,20 @@
-import type { AgentConversation, AgentRound, ApiProfile } from '../types'
+import type { AgentConversation, AgentRound, ApiProfile, AppSettings } from '../types'
+import { DEFAULT_SETTINGS } from './apiProfiles'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import type { AgentApiResult } from './agentApi'
 
 export const AGENT_INTERRUPTED_MESSAGE = '上次请求已中断'
+
+// The native text path bills the explicit account handle. Build its local
+// rendering settings without copying legacy profiles, keys or provider headers.
+export function nativeTextSettings(model: AppSettings['agentTextModel']): AppSettings {
+  const profile: ApiProfile = {
+    id: 'workbench', name: '工作台账户', provider: 'openai', baseUrl: 'https://vip.aittco.com/v1',
+    model, apiMode: 'responses', apiKey: '', timeout: DEFAULT_SETTINGS.timeout, apiProxy: false, codexCli: false,
+  }
+  return { ...DEFAULT_SETTINGS, ...profile, activeProfileId: profile.id, agentTextModel: model,
+    customProviders: [], profiles: [profile], agentWebSearch: false }
+}
 
 export function canUseAgentAccount(profile: ApiProfile) {
   return typeof window !== 'undefined' && !!window.workbench?.agentAccount && !window.__AAP__?.baseUrl &&

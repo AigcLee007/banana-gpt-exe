@@ -1,6 +1,15 @@
 import { createRequire } from 'node:module'
 import { expect, it, vi } from 'vitest'
 import { AGENT_TEXT_MODELS } from '../../lib/bananaModels'
+import { nativeTextSettings } from '../../lib/nativeAgent'
+import { getActiveApiProfile, normalizeSettings } from '../../lib/apiProfiles'
+
+it('keeps only a keyless workbench profile when preparing classic native text', () => {
+  const settings = normalizeSettings(nativeTextSettings('gpt-6.1-sol'))
+  expect(settings.profiles).toHaveLength(1)
+  expect(settings).toMatchObject({ apiKey: '', agentTextModel: 'gpt-6.1-sol', agentWebSearch: false, customProviders: [] })
+  expect(getActiveApiProfile(settings)).toMatchObject({ id: 'workbench', apiKey: '', apiProxy: false, apiMode: 'responses' })
+})
 
 const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
 const key = 'offline-agent-fixture'

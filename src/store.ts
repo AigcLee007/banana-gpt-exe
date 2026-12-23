@@ -1,5 +1,5 @@
 import { canUseImageAccount, isWorkbenchBananaImages, isWorkbenchGemini } from './lib/nativeImage'
-import { AGENT_INTERRUPTED_MESSAGE, canUseAgentAccount, sendAgentText } from './lib/nativeAgent'
+import { AGENT_INTERRUPTED_MESSAGE, canUseAgentAccount, nativeTextSettings, sendAgentText } from './lib/nativeAgent'
 import type { GalleryFilters } from './lib/galleryPresentation'
 import { create } from 'zustand'
 import { withDesktopWork } from './lib/desktopWorkActivity'
@@ -3179,7 +3179,8 @@ export async function submitAgentMessage(account?: { accountId: string }) {
   const state = useStore.getState()
   const { settings, prompt, inputImages, maskDraft, params, showToast } = state
   const normalizedSettings = normalizeSettings(settings)
-  const activeProfile = createFixedAgentProfile(getActiveApiProfile(normalizedSettings))
+  const source = account ? nativeTextSettings(normalizedSettings.agentTextModel) : normalizedSettings
+  const activeProfile = createFixedAgentProfile(getActiveApiProfile(source))
 
   if (activeProfile.provider !== 'openai' || activeProfile.apiMode !== 'responses') {
     state.setAppMode('agent')
@@ -3242,7 +3243,7 @@ export async function submitAgentMessage(account?: { accountId: string }) {
     await storeImage(image.dataUrl)
   }
 
-  const requestSettings = createSettingsForApiProfile(normalizedSettings, activeProfile)
+  const requestSettings = createSettingsForApiProfile(source, activeProfile)
   const now = Date.now()
   const editingRound = state.agentEditingRoundId
     ? conversation.rounds.find((item) => item.id === state.agentEditingRoundId) ?? null
@@ -3274,7 +3275,7 @@ export async function submitAgentMessage(account?: { accountId: string }) {
   const round: AgentRound = {
     id: roundId,
     ...(account ? { workbenchText: true } : {}),
-    ...(isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
+    ...(!account && isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
     index: shouldAppendToEditingRound && editingRound ? editingRound.index : parentPath.length + 1,
     parentRoundId,
     ...(editingRoundHasErrorAssistantMessage && editingRoundAssistantMessage ? { assistantMessageId: editingRoundAssistantMessage.id } : {}),
