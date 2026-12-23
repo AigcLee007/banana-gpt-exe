@@ -19,22 +19,26 @@ function validBinding(value) {
   }
 }
 
-function createSandbox({ platform = process.platform, now = Date.now, probe } = {}) {
-  const platformChecks = required[platform]
+function createSandbox({ platform = process.platform, now = Date.now, monotonic = () => performance.now(), probe } = {}) {
+  const platformChecks = typeof platform === 'string' && Object.hasOwn(required, platform) && required[platform]
 
   function attest(scope) {
     if (!platformChecks || !validBinding(scope) || typeof probe !== 'function') return null
     try {
       const result = probe({ ...scope, platform })
-      const fields = [...bindings, 'platform', 'expiresAt', ...platformChecks].sort()
-      const time = now()
-      if (!result || Object.keys(result).sort().join('\0') !== fields.join('\0')) return null
+      const fields = [...bindings, 'platform', 'expiresAt', ...platformChecks]
+      if (!result || Reflect.ownKeys(result).length !== fields.length ||
+          fields.some(key => !Object.hasOwn(Object.getOwnPropertyDescriptor(result, key) ?? {}, 'value'))) return null
+      const { expiresAt } = result
       if (result.platform !== platform ||
           bindings.some(key => result[key] !== scope[key]) ||
-          !Number.isSafeInteger(time) || !Number.isSafeInteger(result.expiresAt) ||
-          result.expiresAt <= time || result.expiresAt - time > leaseLifetime ||
           platformChecks.some(key => result[key] !== true)) return null
-      return result
+      const time = now()
+      const ticks = monotonic()
+      if (!Number.isSafeInteger(time) || !Number.isSafeInteger(expiresAt) ||
+          !Number.isFinite(ticks) || ticks < 0 ||
+          expiresAt <= time || expiresAt - time > leaseLifetime) return null
+      return { expiresAt, time, ticks }
     } catch {
       return null
     }
@@ -45,6 +49,7 @@ function createSandbox({ platform = process.platform, now = Date.now, probe } = 
     const binding = Object.freeze({ ...scope })
     const initial = attest(binding)
     if (!initial) return null
+    let last = initial
     let active = true
     const lease = Object.freeze({
       authorize(current, tool) {
@@ -52,11 +57,13 @@ function createSandbox({ platform = process.platform, now = Date.now, probe } = 
             bindings.some(key => current[key] !== binding[key]) ||
             !['read', 'write', 'process'].includes(tool)) return false
         const fresh = attest(binding)
-        if (!fresh || fresh.expiresAt <= now() ||
-            Object.keys(initial).some(key => fresh[key] !== initial[key])) {
+        if (!active || !fresh || fresh.expiresAt !== initial.expiresAt ||
+            fresh.time < last.time || fresh.ticks < last.ticks ||
+            fresh.ticks - initial.ticks >= initial.expiresAt - initial.time) {
           active = false
           return false
         }
+        last = fresh
         return true
       },
       close() {
