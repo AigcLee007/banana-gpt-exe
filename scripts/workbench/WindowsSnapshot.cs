@@ -78,7 +78,20 @@ static class WindowsSnapshot {
                     !Same(original.ancestor, current.ancestor)) return "ancestor";
             } catch (IOException) { return "ancestor"; }
               catch (UnauthorizedAccessException) { return "ancestor"; }
-            return CaptureProject(original, new Snapshot(), locked);
+            // Only translate failures before handoff. A transport error must stop the job.
+            bool matched = false;
+            try {
+                return CaptureProject(original, new Snapshot(), stream => {
+                    matched = true;
+                    locked(stream);
+                });
+            } catch (IOException) {
+                if (matched) throw;
+                return "unavailable";
+            } catch (UnauthorizedAccessException) {
+                if (matched) throw;
+                return "unavailable";
+            }
         }
 
         public void Dispose() {

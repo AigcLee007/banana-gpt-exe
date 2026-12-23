@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { createInterface } from 'node:readline'
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,7 +60,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
     }
   }
-  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private', 'singleFile']) {
+  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
+    'ancestor', 'junction', 'missing', 'private', 'singleFile', 'early', 'repeat', 'gone', 'busy', 'retarget']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
       const ancestor = join(cwd, 'workspace')
@@ -73,12 +74,15 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       const project = new AbortController()
       const contents = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false })
       let version = 'initial'
+      let writer
+      let stopped = 'stopped'
+      const permitted = ['accepted', 'private', 'singleFile', 'repeat'].includes(scenario)
       // Synthetic lease and project. Only a locked match can preserve the original review version.
       const auth = authorization.createAuthorization({
         runId: 'run', runSignal: run.signal, accountSignal: account.signal,
         projectSignal: project.signal, contents,
         project: { projectId: 'project', inspect: () => version, revoke: () => { version = null } },
-        sandboxLease: { authorize: (_, tool) => tool === 'read', close: () => host.stdin.end('stop\n') },
+        sandboxLease: { authorize: (_, tool) => tool === 'read', close: () => { if (!host.stdin.writableEnded) host.stdin.end('stop\n') } },
         getState: () => ({ projectId: 'project', accountId: 'account', modelId: 'offline', mode: 'code', permission: 'ask',
           gates: { workspace: true, account: true, model: true, system: true, budget: true, sandbox: true } }),
       })
@@ -95,7 +99,10 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         assert.ok(approvalId)
         version = null
         const reply = { runId: 'run', approvalId, decision: 'accept' }
-        if (scenario !== 'pending') {
+        if (scenario === 'early') {
+          host.stdin.write('read\n')
+          stopped = 'stopped-invalid'
+        } else if (scenario !== 'pending') {
           if (scenario === 'ancestor') {
             renameSync(ancestor, ancestor + '.old')
             renameSync(join(cwd, 'alternate'), ancestor)
@@ -105,47 +112,60 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             renameSync(ancestor, ancestor + '.old')
             if (scenario === 'junction') symlinkSync(ancestor + '.old', ancestor, 'junction')
           }
-          if (scenario === 'replaced') renameSync(file, file + '.old')
+          if (scenario === 'busy') writer = openSync(file, 'r+')
+          if (scenario === 'replaced' || scenario === 'gone') renameSync(file, file + '.old')
           if (scenario === 'replaced' || scenario === 'edited') writeFileSync(file, 'changed')
           host.stdin.write('check\n')
           const status = (await lines.next()).value
-          assert.equal(status, ({ replaced: 'file', edited: 'content', ancestor: 'ancestor', junction: 'ancestor', missing: 'ancestor' })[scenario] ?? 'match')
+          assert.equal(status, ({ replaced: 'file', edited: 'content', ancestor: 'ancestor', junction: 'ancestor',
+            missing: 'ancestor', gone: 'unavailable', busy: 'unavailable' })[scenario] ?? 'match')
+          if (writer !== undefined) { closeSync(writer); writer = undefined }
+          if (scenario === 'gone') renameSync(file + '.old', file)
           assert.equal(existsSync(join(cwd, 'request', 'handle')), false)
           if (status === 'match') {
             version = 'initial'
             assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
             assert.throws(() => renameSync(ancestor, ancestor + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           }
-          if (['accepted', 'rejected', 'replaced', 'edited', 'ancestor', 'junction', 'missing', 'private', 'singleFile'].includes(scenario)) {
+          if (!['locked', 'account', 'project', 'window'].includes(scenario)) {
             const decision = scenario === 'rejected' ? 'reject' : 'accept'
-            const accepted = auth.resolve({ ...reply, decision }, call)
-            assert.equal(accepted, ['accepted', 'private', 'singleFile'].includes(scenario))
+            const target = scenario === 'retarget' ? { ...call, path: 'sub/neighbor.txt' } : call
+            const accepted = auth.resolve({ ...reply, decision }, target)
+            assert.equal(accepted, permitted)
             if (accepted) {
               host.stdin.write('read\n')
               assert.equal((await lines.next()).value, 'read-only')
               assert.equal(readFileSync(file, 'utf8'), 'initial')
+              if (scenario === 'repeat') {
+                host.stdin.write('read\n')
+                stopped = 'stopped-invalid'
+              }
             }
             // Even a later matching snapshot cannot revive a consumed approval.
             version = 'initial'
             assert.equal(auth.resolve(reply, call), false)
           }
         }
-        if (scenario === 'account') account.abort()
+        if (stopped === 'stopped-invalid') {
+          host.stdin.end()
+          auth.revoke()
+        } else if (scenario === 'account') account.abort()
         else if (scenario === 'project') project.abort()
         else if (scenario === 'window') contents.emit('destroyed')
         else if (scenario === 'locked' || scenario === 'pending') run.abort()
         else auth.revoke() // This diagnostic ends after one decision.
         assert.equal(host.stdin.writableEnded, true)
         assert.equal(auth.resolve(reply, call), false)
-        assert.equal((await lines.next()).value, 'stopped')
+        assert.equal((await lines.next()).value, stopped)
         assert.deepEqual(await done, [0, null])
-        assert.equal(existsSync(join(cwd, 'request', 'handle')), ['accepted', 'private', 'singleFile'].includes(scenario))
+        assert.equal(existsSync(join(cwd, 'request', 'handle')), permitted)
         if (scenario === 'junction') unlinkSync(ancestor)
         if (scenario === 'junction' || scenario === 'missing') renameSync(ancestor + '.old', ancestor)
         writeFileSync(file, 'released')
         renameSync(file, file + '.released')
         renameSync(ancestor, ancestor + '.released')
       } finally {
+        if (writer !== undefined) closeSync(writer)
         if (host.exitCode === null && !host.stdin.writableEnded) run.abort()
         await done
       }
