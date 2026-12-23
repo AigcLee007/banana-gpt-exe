@@ -1,0 +1,201 @@
+// Standalone x64 experiment. Only run via windows-isolation.integration.mjs in a fresh temp directory.
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Threading;
+
+static class WindowsIsolation {
+    const string Kernel = "kernel32.dll";
+    const string Project = "project";
+    const string Sentinel = "sibling\\sentinel";
+    const string Result = "project\\result";
+    [StructLayout(LayoutKind.Sequential)]
+    struct Capabilities { public IntPtr sid, list; public int count, reserved; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo { public IntPtr process, thread; public int pid, tid; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct StartupEx {
+        public int size;
+        public IntPtr reserved, desktop, title;
+        public int x, y, width, height, cols, rows, fill, flags;
+        public short show, reservedSize;
+        public IntPtr data, input, output, error, attributes;
+    }
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION (x64), only LimitFlags is set.
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    struct Limits { [FieldOffset(16)] public int flags; }
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string display, string description, IntPtr caps, int count, out IntPtr sid);
+    [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeleteAppContainerProfile(string name);
+    [DllImport("advapi32.dll")] static extern IntPtr FreeSid(IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int size, out int used);
+    [DllImport(Kernel, SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr security, string name);
+    [DllImport(Kernel, SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
+    [DllImport(Kernel, SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport(Kernel, SetLastError=true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inside);
+    [DllImport(Kernel, SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    [DllImport(Kernel, SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list, int flags, IntPtr attribute, ref Capabilities value, IntPtr size, IntPtr previous, IntPtr used);
+    [DllImport(Kernel)] static extern void DeleteProcThreadAttributeList(IntPtr list);
+    [DllImport(Kernel, CharSet=CharSet.Unicode, SetLastError=true)] static extern bool CreateProcess(string exe, System.Text.StringBuilder command, IntPtr ps, IntPtr ts, bool inherit, int flags, IntPtr environment, string cwd, ref StartupEx startup, out ProcessInfo info);
+    [DllImport(Kernel, SetLastError=true)] static extern uint ResumeThread(IntPtr thread);
+    [DllImport(Kernel)] static extern bool TerminateProcess(IntPtr process, uint status);
+    [DllImport(Kernel)] static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+    [DllImport(Kernel, SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
+    static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) {
+        if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error(), "Native call failed at line " + line);
+    }
+    static void Grant(string path, SecurityIdentifier sid, FileSystemRights rights) {
+        Directory.CreateDirectory(path);
+        var acl = Directory.GetAccessControl(path);
+        acl.AddAccessRule(new FileSystemAccessRule(sid, rights, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        Directory.SetAccessControl(path, acl);
+    }
+    static string Connect(int port) {
+        using (var socket = new TcpClient(AddressFamily.InterNetwork)) {
+            try {
+                var attempt = socket.BeginConnect(IPAddress.Loopback, port, null, null);
+                using (var wait = attempt.AsyncWaitHandle)
+                    if (!wait.WaitOne(3000)) return "timeout";
+                socket.EndConnect(attempt);
+                return "connected";
+            }
+            catch (SocketException e) { if (e.SocketErrorCode != SocketError.AccessDenied) throw; return "denied"; }
+        }
+    }
+    static void Baseline(TcpListener listener) {
+        if (listener.Pending() || Connect(((IPEndPoint)listener.LocalEndpoint).Port) != "connected")
+            throw new Exception("Loopback control failed");
+        using (listener.AcceptTcpClient()) { }
+    }
+    static void Worker(int port) {
+        File.WriteAllText("project\\stage", "token");
+        int container, used;
+        using (var identity = WindowsIdentity.GetCurrent())
+            Check(GetTokenInformation(identity.Token, 29, out container, 4, out used)); // TokenIsAppContainer
+        File.WriteAllText("project\\stage", "files");
+        bool readDenied = false, writeDenied = false;
+        try { File.ReadAllBytes(Sentinel); } catch (UnauthorizedAccessException) { readDenied = true; }
+        try { File.WriteAllText(Sentinel, "changed"); } catch (UnauthorizedAccessException) { writeDenied = true; }
+        string value = File.ReadAllText("project\\input");
+        File.WriteAllText("project\\output", value);
+        File.WriteAllText("project\\stage", "network");
+        string network = Connect(port);
+        File.WriteAllText("project\\stage", "child");
+        var start = new ProcessStartInfo(typeof(WindowsIsolation).Assembly.Location, "child") {
+            WorkingDirectory = Path.GetFullPath(Project), UseShellExecute = false, CreateNoWindow = true
+        };
+        using (var child = Process.Start(start)) {
+            var watch = Stopwatch.StartNew();
+            while (!File.Exists("project\\child-ready")) {
+                if (child.WaitForExit(20) || watch.ElapsedMilliseconds > 3000)
+                    throw new Exception("Child boundary check failed");
+            }
+            File.WriteAllText("project\\stage", "result");
+            File.WriteAllLines(Result + ".tmp", new [] { child.Id.ToString(), (container == 1).ToString(), readDenied.ToString(), writeDenied.ToString(), network });
+            File.Move(Result + ".tmp", Result);
+            child.WaitForExit(15000);
+        }
+    }
+    static void Run(IntPtr sid, string exe, int port, string marker) {
+        var zero = IntPtr.Zero;
+        var size = zero;
+        InitializeProcThreadAttributeList(zero, 1, 0, ref size);
+        var startup = new StartupEx { size = Marshal.SizeOf(typeof(StartupEx)), attributes = Marshal.AllocHGlobal(size) };
+        var info = new ProcessInfo();
+        var job = CreateJobObject(zero, null);
+        bool initialized = false, assigned = false;
+        try {
+            Check(job != zero);
+            var limits = new Limits { flags = 0x2000 }; // KILL_ON_JOB_CLOSE
+            Check(SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(limits)));
+            Check(InitializeProcThreadAttributeList(startup.attributes, 1, 0, ref size));
+            initialized = true;
+            var caps = new Capabilities { sid = sid }; // no network capabilities
+            Check(UpdateProcThreadAttribute(startup.attributes, 0, (IntPtr)0x20009, ref caps, (IntPtr)Marshal.SizeOf(caps), zero, zero));
+            var cmd = new System.Text.StringBuilder("\"" + exe + "\" worker " + port);
+            // EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_SUSPENDED
+            Check(CreateProcess(exe, cmd, zero, zero, false, 0x08080004, zero, Directory.GetCurrentDirectory(), ref startup, out info));
+            Check(AssignProcessToJobObject(job, info.process));
+            assigned = true;
+            Check(ResumeThread(info.thread) != uint.MaxValue);
+            var watch = Stopwatch.StartNew();
+            while (!File.Exists(Result)) {
+                if (WaitForSingleObject(info.process, 25) != 258 || watch.ElapsedMilliseconds > 10000)
+                    throw new Exception("Worker did not return evidence: " + (File.Exists("project\\stage") ? File.ReadAllText("project\\stage") : "startup"));
+            }
+            var data = File.ReadAllLines(Result);
+            using (var child = Process.GetProcessById(int.Parse(data[0]))) {
+                bool inside;
+                Check(IsProcessInJob(child.Handle, job, out inside));
+                if (!inside || child.HasExited || WaitForSingleObject(info.process, 0) != 258) throw new Exception("Job membership failed");
+                Check(CloseHandle(job));
+                job = zero;
+                bool stopped = WaitForSingleObject(info.process, 3000) == 0 && child.WaitForExit(3000);
+                bool project = File.ReadAllText("project\\output") == marker;
+                bool unchanged = File.ReadAllText(Sentinel) == marker;
+                Console.WriteLine(("{\"baseline\":true,\"appContainer\":" + bool.Parse(data[1]) +
+                    ",\"projectReadWrite\":" + project + ",\"siblingReadDenied\":" + bool.Parse(data[2]) +
+                    ",\"siblingWriteDenied\":" + (unchanged && bool.Parse(data[3])) + ",\"loopback\":\"" + data[4] + "\"" +
+                    ",\"childInJob\":true,\"childSiblingDenied\":true,\"treeStopped\":" + stopped + "}").Replace("True", "true").Replace("False", "false"));
+            }
+        } finally {
+            if (!assigned && info.process != zero) TerminateProcess(info.process, 1);
+            if (job != zero) CloseHandle(job);
+            if (info.thread != zero) CloseHandle(info.thread);
+            if (info.process != zero) { WaitForSingleObject(info.process, 3000); CloseHandle(info.process); }
+            if (initialized) DeleteProcThreadAttributeList(startup.attributes);
+            Marshal.FreeHGlobal(startup.attributes);
+        }
+    }
+    static int Main(string[] args) {
+        try {
+            if (args.Length == 1 && args[0] == "child") {
+                if (!Directory.GetParent(".").Name.StartsWith("aittco-r2-")) return 2;
+                string sibling = Path.Combine("..", Sentinel);
+                try { File.ReadAllBytes(sibling); return 2; } catch (UnauthorizedAccessException) { }
+                try { File.WriteAllText(sibling, "changed"); return 2; } catch (UnauthorizedAccessException) { }
+                File.WriteAllText("child-ready", "ready");
+                Thread.Sleep(15000);
+                return 0;
+            }
+            if (args.Length == 2 && args[0] == "worker") {
+                if (!Path.GetFileName(Directory.GetCurrentDirectory()).StartsWith("aittco-r2-")) return 2;
+                Worker(int.Parse(args[1]));
+                return 0;
+            }
+            if (args.Length != 0 || !Path.GetFileName(Directory.GetCurrentDirectory()).StartsWith("aittco-r2-") || Directory.GetDirectories(".").Length != 0) return 2;
+            IntPtr sid;
+            string marker = Guid.NewGuid().ToString("N");
+            string profile = "Aittco.R2." + marker;
+            Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile, profile, profile, IntPtr.Zero, 0, out sid));
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            try {
+                var identity = new SecurityIdentifier(sid);
+                Grant("bin", identity, FileSystemRights.ReadAndExecute);
+                Grant(Project, identity, FileSystemRights.Modify);
+                var exe = Path.GetFullPath("bin\\Worker.exe");
+                File.Copy(typeof(WindowsIsolation).Assembly.Location, exe);
+                Directory.CreateDirectory("sibling");
+                File.WriteAllText(Sentinel, marker);
+                File.WriteAllText("project\\input", marker);
+                listener.Start();
+                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                if (File.ReadAllText(Sentinel) != marker) throw new Exception("Baseline failed");
+                Baseline(listener);
+                Run(sid, exe, port, marker);
+                Baseline(listener);
+            } finally { listener.Stop(); FreeSid(sid); Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(profile)); }
+            return 0;
+        } catch (Exception error) {
+            var code = error is Win32Exception ? ((Win32Exception)error).NativeErrorCode : error.HResult;
+            if (args.Length == 2) File.AppendAllText("project\\stage", " " + error.GetType().Name + " " + code);
+            else Console.Error.WriteLine(error.GetType().Name + " " + code + " " + error.Message);
+            return 1;
+        }
+    }
+}
