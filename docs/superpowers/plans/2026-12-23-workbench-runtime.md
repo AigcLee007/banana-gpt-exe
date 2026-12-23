@@ -33,15 +33,15 @@
 
 ## R0　建立受限 IPC 和可重放事件
 
-2026-12-23 已接通受限的本地自检。仅启用开关且通过 `app://local/index.html` 加载的主框架可启动。主进程只接受固定的虚拟项目、只读权限、空输入和随机任务 ID。未开放项目选择、审批与工具调用，开发服务器无运行桥。SQLite 仅初始化空库 v1，未识别的数据库版本拒绝打开。现有测试覆盖事务回滚、重放、重复或错序事件、终态失败、更新互斥与重启恢复。仍需完整的强制退出实验、真实授权、媒体账本集成及 Mac 验证。
+2026-12-23 已接通受限的本地自检。仅启用开关且通过 `app://local/index.html` 加载的主框架可启动。主进程只接受固定的虚拟项目、只读权限、空输入和随机任务 ID。未开放项目选择、审批与工具调用，开发服务器无运行桥。SQLite 仅初始化空库 v1，未识别的数据库版本拒绝打开。现有测试覆盖事务回滚、重放、重复或错序事件、终态失败、更新互斥与重启恢复。已在 Windows 隔离目录强制结束自检进程并连续恢复两次，确认中断只记录一次。第二进程退出后首个进程的任务继续完成。仍需真实授权、媒体账本集成及 Mac 验证。
 
 Windows 本地调试包复验方式如下。以独立目录保存输出，避免覆盖现有 release 目录。
 
 ```powershell
-npm run desktop:pack -- --config.directories.output=output/workbench/verified-r0 --publish never
-$env:WORKBENCH_PACKED_EXE = (Resolve-Path 'output/workbench/verified-r0/win-unpacked/艾特智绘.exe').Path
+npm run desktop:pack -- --config.directories.output=output/workbench/r1-verified --publish never
+$env:WORKBENCH_PACKED_EXE = (Resolve-Path 'output/workbench/r1-verified/win-unpacked/艾特智绘.exe').Path
 try {
-  npx playwright test -c e2e/workbench/playwright.config.ts runtime.spec.ts --output output/workbench/packed-tests
+  npx playwright test -c e2e/workbench/playwright.config.ts connection.spec.ts recovery.spec.ts runtime.spec.ts --output output/workbench/packed-tests
 } finally {
   Remove-Item Env:WORKBENCH_PACKED_EXE
 }
@@ -142,9 +142,11 @@ CREATE TABLE IF NOT EXISTS effects(
 
 ## R1　凭据迁移必须先于真实工具
 
+2026-12-23 已落实工作台独立凭据库、系统加密失败处理、历史版本引用、断开清除、固定站点模型查询以及本地任务按凭据代次隔离。已将 Codex 提示记忆改成配置 ID 并提升 Zustand 持久化版本至 3，旧提示可能重新出现。这里只清理提示中的冗余凭据，不更改已有配置和任务的认证数据。旧版实际请求尚未迁移，不能宣称全站凭据迁移完成。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
-- [ ] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
+- [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -156,7 +158,7 @@ it('只导出凭据版本引用', () => {
 })
 ```
 
-- [ ] 给 `credentials.cjs` 先加以下输出投影，原命令跑绿。生产中仅主进程签发引用并验证归属，不能信任界面传来的引用。
+- [x] 给 `credentials.cjs` 先加以下输出投影，原命令跑绿。生产中仅主进程签发引用并验证归属，不能信任界面传来的引用。
 
 ```js
 function snapshot({ profileId }, credentialRef) {

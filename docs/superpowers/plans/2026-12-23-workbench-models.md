@@ -10,7 +10,13 @@
 
 ---
 
-[返回主计划](2026-12-23-workbench.md) · 计划基线 `5e4c1d8` · 预计 7–11 人日。预估包含测试与预研，不含外部网关改造、厂商授权等待、正式引擎和凭据库。所有事项尚未执行。
+[返回主计划](2026-12-23-workbench.md) · 计划基线 `5e4c1d8` · 预计 7–11 人日。预估包含测试与预研，不含外部网关改造、厂商授权等待、正式引擎和凭据库。M1 检查脚本、M2/M3 目录和 M4 选择逻辑已完成离线测试。真实线路及完整发送流程仍待联调。
+
+## 本轮验证
+
+2026-12-23，桌面「工作台连接」只使用主进程内的固定本站地址查询权限。使用模拟网关与 Windows 系统加密存储验证保存、掩码、刷新与断开。未加载已核验线路时仅显示返回的唯一模型数，禁止依据 ID 猜测协议。旧 Agent、图片与视频保持原逻辑。
+
+`node --test scripts/workbench/check-probes.test.mjs` 仅使用临时合成记录。实际运行 `node scripts/workbench/check-probes.mjs` 报三份记录缺失，M0/M1 未获放行。未向真实网关发送任何用户密钥。
 
 ## 边界与文件
 
@@ -65,13 +71,13 @@ for (const protocol of ['responses', 'messages', 'gemini']) {
 ```
 
 - [ ] 对副本删去 `checks.billing` 后运行检查，预期非零且列出 billing。恢复原记录后运行 `node scripts/workbench/check-probes.mjs`，仅当三份记录齐全且经人工核对原始测试证据才能放行。此脚本不向线上发请求，不能单独证明网关可用。
-- [ ] 在开发分支提交 `git add scripts/workbench/check-probes.mjs`、`git commit -m "test: check workbench gateway evidence"`。
+- [x] 在开发分支提交 `git add scripts/workbench/check-probes.mjs`、`git commit -m "test: check workbench gateway evidence"`。
 
 ## M2 · 生成经过过滤的模型目录（1–2 人日）
 
 每条模型在同一配置内必须有唯一 ID 和一个已验证的原生协议。网关若只提供 ID，先由网关运维依据 M0 结果建立受信任的能力映射，随主进程分发或从已核验的本站配置服务读取。缺少可信元数据的项目不启用。暂不改现有图片目录格式。若需要远程新增协议，必须先实现对应适配器。
 
-- [ ] 新建以下测试。用假 ID 验证去重、越权、未知协议、非 GPT 路线被错误标注为 Codex 以及密钥字段剔除。
+- [x] 新建以下测试。用假 ID 验证去重、越权、未知协议、非 GPT 路线被错误标注为 Codex 以及密钥字段剔除。
 
 ```ts
 // src/workbench/models/catalog.test.ts
@@ -89,7 +95,7 @@ it('仅交付已授权且验证过的显示字段', () => {
 })
 ```
 
-- [ ] 运行 `npm test -- src/workbench/models/catalog.test.ts`，预期缺少 catalog.cjs。新增下列模块。这里只接收通过主进程校验来源的配置；能力声明和 Codex 名单须以网关实测为准。
+- [x] 运行 `npm test -- src/workbench/models/catalog.test.ts`，预期缺少 catalog.cjs。新增下列模块。这里只接收通过主进程校验来源的配置；能力声明和 Codex 名单须以网关实测为准。
 
 ```js
 // electron/workbench/providers/catalog.cjs
@@ -116,13 +122,13 @@ function buildCatalog(allowed, verified) {
 module.exports = { buildCatalog }
 ```
 
-- [ ] 重跑 `npm test -- src/workbench/models/catalog.test.ts`，预期通过。用 `git add src/workbench/models/catalog.test.ts electron/workbench/providers/catalog.cjs`、`git commit -m "feat: filter authorized workbench models"` 提交。
+- [x] 重跑 `npm test -- src/workbench/models/catalog.test.ts`，预期通过。用 `git add src/workbench/models/catalog.test.ts electron/workbench/providers/catalog.cjs`、`git commit -m "feat: filter authorized workbench models"` 提交。
 
 ## M3 · 缓存隔离与发送前核验（2 人日）
 
 目录仅保存在主进程内存。列表缓存建议 5 分钟，强制刷新可绕过，执行入口始终重新鉴权。受信任的主进程注入两个函数。同步 `currentRevision(profileId)` 返回凭据代次字符串（由主进程内的 credentialRef 表示），无权限时返回空值。异步 `load(profileId, revision)` 使用 `{profileId, credentialRef: revision, endpointId: 'models', params: {}}` 在主进程代发禁止重定向的本站模型 GET，并返回 `{allowed: 响应.data, verified: 同一配置可信能力行数组}`。超时、认证错误、无效 JSON 和能力源失败均转成不含原文的错误码；不允许把未知上游报文转交渲染端。
 
-- [ ] 新建目录隔离测试，运行 `npm test -- src/workbench/models/directory.test.ts`，预期缺少 directory.cjs。
+- [x] 新建目录隔离测试，运行 `npm test -- src/workbench/models/directory.test.ts`，预期缺少 directory.cjs。
 
 ```ts
 // src/workbench/models/directory.test.ts
@@ -153,7 +159,7 @@ it('切换凭据及服务端撤权立即生效', async () => {
 })
 ```
 
-- [ ] 新建目录模块，使用每配置独立请求编号拒绝迟到结果。每个主进程实例共享同一个目录。并发任务的刷新应在宿主中按配置串行或合并；收到 STALE_PROFILE 只允许重新取列表，不能重放推理请求。
+- [x] 新建目录模块，使用每配置独立请求编号拒绝迟到结果。每个主进程实例共享同一个目录。并发任务的刷新应在宿主中按配置串行或合并；收到 STALE_PROFILE 只允许重新取列表，不能重放推理请求。
 
 ```js
 // electron/workbench/providers/directory.cjs
@@ -191,12 +197,12 @@ function createDirectory(currentRevision, load) {
 module.exports = { createDirectory }
 ```
 
-- [ ] 重跑 `npm test -- src/workbench/models/directory.test.ts`，预期通过。用 `git add electron/workbench/providers/directory.cjs src/workbench/models/directory.test.ts`、`git commit -m "feat: isolate workbench catalog by credential revision"` 提交。
+- [x] 重跑 `npm test -- src/workbench/models/directory.test.ts`，预期通过。用 `git add electron/workbench/providers/directory.cjs src/workbench/models/directory.test.ts`、`git commit -m "feat: isolate workbench catalog by credential revision"` 提交。
 - [ ] 与宿主联调时，配置切换、登出、401、403 均调用 `clear(profileId)` 并清除旧菜单；在开流前再次核实本次绑定的配置和凭据代次。通过延迟 A 的响应再切 B、同配置换 Key、断网后重启、过期 5 分钟、执行时服务端即时撤权五个场景，检查旧列表不回填、旧会话只读、重新选模前不发送请求。
 
 ## M4 · 将展示交给工作台，保留旧功能（1–2 人日）
 
-- [ ] 在 `src/workbench/models/selection.test.ts` 写入以下测试，运行 `npm test -- src/workbench/models/selection.test.ts`，预期缺少 selection.ts。
+- [x] 在 `src/workbench/models/selection.test.ts` 写入以下测试，运行 `npm test -- src/workbench/models/selection.test.ts`，预期缺少 selection.ts。
 
 ```ts
 import { expect, it } from 'vitest'
@@ -210,7 +216,7 @@ it('不把下架模型回退到默认 GPT，也不让文本模型执行工具', 
 })
 ```
 
-- [ ] 新建 `src/workbench/models/selection.ts`。
+- [x] 新建 `src/workbench/models/selection.ts`。
 
 ```ts
 export interface ModelDescriptor {
@@ -227,8 +233,8 @@ export function selectModel(models: ModelDescriptor[], modelId: string, needsToo
 ```
 
 - [ ] 工作台按实际权限展示模型。无 Key 引导填写，空列表显示无可用模型，鉴权失败提示重新连接，网络失败提示重试。对话允许纯文本，需调用工具的任务禁用无 tools 的选项并显示原因。切换厂商时新建引擎会话，仅携带用户允许的可见上下文，原始协议内容留在原会话。运行中切换仅作用于后续任务。
-- [ ] 运行 `npm test -- src/workbench/models src/lib/apiProfiles.test.ts src/lib/agentApi.test.ts src/lib/api.test.ts src/lib/imageModelCatalog.test.ts src/lib/videoApi.test.ts src/videoStore.test.ts src/lib/midjourneyProxy.test.ts`，确认新目录、原生生图、Midjourney、原视频任务和旧 Agent 均通过。再运行 `npm run build`，确认类型检查与打包成功。
-- [ ] 用 `git add src/workbench/models/selection.ts src/workbench/models/selection.test.ts`、`git commit -m "feat: select authorized workbench models without implicit fallback"` 提交。新目录组件可独立验收；整体验收仍须执行真实 Key、宿主和 UI 贯通用例。
+- [x] 运行 `npm test -- src/workbench/models src/lib/apiProfiles.test.ts src/lib/agentApi.test.ts src/lib/api.test.ts src/lib/imageModelCatalog.test.ts src/lib/videoApi.test.ts src/videoStore.test.ts src/lib/midjourneyProxy.test.ts`，确认新目录、原生生图、Midjourney、原视频任务和旧 Agent 均通过。再运行 `npm run build`，确认类型检查与打包成功。
+- [x] 用 `git add src/workbench/models/selection.ts src/workbench/models/selection.test.ts`、`git commit -m "feat: select authorized workbench models without implicit fallback"` 提交。新目录组件可独立验收；整体验收仍须执行真实 Key、宿主和 UI 贯通用例。
 
 ## 交接与回退
 
