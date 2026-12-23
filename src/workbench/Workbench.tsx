@@ -28,6 +28,7 @@ type Props = {
   decorations?: ReactNode
   ready?: boolean
   onSettings: () => void
+  onConnection?: () => void
   onLegacy: (mode: AppMode) => void
   onContinue: (prompt: string) => void
 }
@@ -202,10 +203,12 @@ export function Workbench(props: Props) {
                     data-wb="model"
                     aria-expanded={menu === 'models'}
                     onClick={() =>
-                      props.models ? setMenu(menu === 'models' ? null : 'models') : props.onSettings()
+                      props.models
+                        ? setMenu(menu === 'models' ? null : 'models')
+                        : (props.onConnection ?? props.onSettings)()
                     }
                   >
-                    <span>{model ?? '模型设置'}</span>
+                    <span>{model ?? (props.onConnection ? '工作台连接' : '模型设置')}</span>
                     <Icon name="down" />
                   </button>
                   <button

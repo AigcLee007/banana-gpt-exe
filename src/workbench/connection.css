@@ -1,0 +1,79 @@
+.wb-connection {
+  width: min(440px, 90vw);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid light-dark(#e1e3ec, #424550);
+  color: light-dark(#252636, #e8e8ef);
+  background: light-dark(white, #1b1c21);
+  border-radius: 20px;
+  box-shadow: 0 16px 60px #10122a29;
+  font:
+    14px/1.65 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+}
+.wb-connection::backdrop {
+  background: #13142b55;
+  backdrop-filter: blur(3px);
+}
+.wb-connection header,
+.wb-connection footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wb-connection header {
+  justify-content: space-between;
+}
+.wb-connection h2 {
+  font-size: 19px;
+  font-weight: 600;
+}
+.wb-connection p {
+  margin-block: 12px;
+  color: light-dark(#616577, #b8bbc9);
+}
+.wb-connection input {
+  display: block;
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid #8887;
+  padding: 10px;
+  margin: 6px 0;
+  background: transparent;
+}
+.wb-connection button {
+  border-radius: 9px;
+  padding: 7px 12px;
+  background: #8881;
+  cursor: pointer;
+}
+.wb-connection button[type='submit'] {
+  color: white;
+  background: #7051ed;
+}
+.wb-connection button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.wb-connection section {
+  margin-top: 15px;
+  padding: 12px;
+  background: #805cfa12;
+  border-radius: 12px;
+}
+.wb-connection section p {
+  margin: 4px 0 0;
+}
+.wb-connection footer {
+  margin-top: 16px;
+}
+.wb-connection [role='alert'],
+.wb-connection .wb-forget {
+  color: light-dark(#b33737, #ff9898);
+}
+.wb-connection .wb-forget {
+  background: transparent;
+  margin-top: 12px;
+  padding-left: 0;
+}
