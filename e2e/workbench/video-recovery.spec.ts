@@ -1,9 +1,10 @@
 import { _electron, expect, test } from '@playwright/test'
 
-for (const mode of ['legacy', 'encrypted', 'reauthorize'])
+for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted'])
   test(`video workspace recovers a queued H3 job without resubmitting (${mode})`, async ({}, info) => {
     const encrypted = mode !== 'legacy'
     const paused = mode === 'reauthorize'
+    const interrupted = mode === 'interrupted'
     test.setTimeout(90000)
     const executablePath = process.env.WORKBENCH_PACKED_EXE
     const profile = info.outputPath('h3-video-profile')
@@ -24,44 +25,53 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize'])
           'base64',
         ),
       )
-      await page.evaluate(async (paused) => {
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const req = indexedDB.open('gpt-image-playground')
-          req.onsuccess = () => resolve(req.result)
-          req.onerror = () => reject(req.error)
-        })
-        try {
-          await new Promise<void>((resolve, reject) => {
-            const tx = db.transaction('videoTasks', 'readwrite')
-            tx.objectStore('videoTasks').put({
-              id: 'historical',
-              remoteTaskId: 'job-1',
-              adapter: 'h3',
-              model: 'MiniMax-H3',
-              status: 'queued',
-              prompt: 'Local video fixture',
-              mode: 't2v',
-              createdAt: Date.now(),
-              finishedAt: null,
-              error: null,
-              params: { duration: 6, resolution: '720p', aspectRatio: '16:9' },
-              inputs: { refImageIds: [], refAudioIds: [], refVideoIds: [] },
-              apiProfileId: 'original',
-              apiProfile: {
-                apiKey: paused ? '' : 'test-video-only',
-                ...(paused ? { needsH3Auth: true } : {}),
-                profileId: 'original',
-                baseUrl: 'https://vip.aittco.com',
-                apiProxy: false,
-              },
-            })
-            tx.oncomplete = () => resolve()
-            tx.onabort = () => reject(tx.error)
+      await page.evaluate(
+        async ({ paused, interrupted }) => {
+          const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('gpt-image-playground')
+            req.onsuccess = () => resolve(req.result)
+            req.onerror = () => reject(req.error)
           })
-        } finally {
-          db.close()
-        }
-      }, paused)
+          try {
+            await new Promise<void>((resolve, reject) => {
+              const tx = db.transaction('videoTasks', 'readwrite')
+              tx.objectStore('videoTasks').put({
+                id: 'historical',
+                ...(interrupted ? {} : { remoteTaskId: 'job-1' }),
+                adapter: 'h3',
+                model: 'MiniMax-H3',
+                status: 'queued',
+                prompt: 'Local video fixture',
+                mode: 't2v',
+                createdAt: Date.now(),
+                finishedAt: null,
+                error: null,
+                params: { duration: 6, resolution: '720p', aspectRatio: '16:9' },
+                inputs: { refImageIds: [], refAudioIds: [], refVideoIds: [] },
+                apiProfileId: 'original',
+                apiProfile: {
+                  apiKey: paused || interrupted ? '' : 'test-video-only',
+                  ...(paused ? { needsH3Auth: true } : {}),
+                  profileId: 'original',
+                  baseUrl: 'https://vip.aittco.com',
+                  apiProxy: false,
+                },
+              })
+              if (interrupted) {
+                const store = tx.objectStore('videoTasks')
+                const request = store.get('historical')
+                request.onsuccess = () =>
+                  store.put({ ...request.result, id: 'existing', remoteTaskId: 'taken', status: 'canceled' })
+              }
+              tx.oncomplete = () => resolve()
+              tx.onabort = () => reject(tx.error)
+            })
+          } finally {
+            db.close()
+          }
+        },
+        { paused, interrupted },
+      )
       expect(bytes.length).toBeGreaterThan(50)
       await app.evaluate((_, data) => {
         const calls: string[] = []
@@ -74,6 +84,10 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize'])
           )
             throw Error('unexpected request')
           if (url === 'https://vip.aittco.com/v1/models') return Response.json({ data: [] })
+          if (url === 'https://vip.aittco.com/v1/videos/taken')
+            return Response.json({ id: 'taken', status: 'completed' })
+          if (url === 'https://vip.aittco.com/v1/videos/wrong')
+            return Response.json({ id: 'other', status: 'completed' })
           if (url === 'https://vip.aittco.com/v1/videos/job-1')
             return Response.json({ id: 'job-1', status: 'completed' })
           if (url === 'https://vip.aittco.com/v1/videos/job-1/content')
@@ -81,7 +95,11 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize'])
           throw Error('unexpected URL')
         }
       }, bytes)
-      if (encrypted) {
+      if (interrupted) {
+        await page.evaluate(() => window.workbench!.connect('test-video-only'))
+        await page.reload()
+        await expect(open).toBeVisible()
+      } else if (encrypted) {
         await page.getByRole('button', { name: '工作台连接' }).click()
         await page.getByLabel('本站 API Key').fill('test-video-only')
         await page.getByRole('button', { name: '验证并保存' }).click()
@@ -144,6 +162,26 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize'])
       }
       await open.click()
       await expect(page.locator('[data-video-workspace]')).toBeVisible()
+      if (interrupted) {
+        const card = page.locator('[data-video-task="historical"]')
+        await expect(card.getByRole('status')).toHaveText('提交结果待确认')
+        await card.getByRole('button', { name: '查看视频任务' }).click()
+        const input = page.getByLabel('本站视频任务 ID')
+        const link = page.getByRole('button', { name: '核对并继续跟踪' })
+        await expect(input).toBeVisible()
+        const dialog = page.getByRole('dialog', { name: '视频详情' })
+        await expect(dialog).toHaveCSS('background-color', /^rgb\(/)
+        await page.screenshot({ path: info.outputPath('interrupted.png') })
+        await input.fill('wrong')
+        await link.click()
+        await expect(page.getByText(/未能关联任务/)).toBeVisible()
+        await input.fill('taken')
+        await link.click()
+        await expect(page.getByText(/该 ID 已关联/)).toBeVisible()
+        await input.fill('job-1')
+        await link.click()
+        await expect(input).toHaveCount(0)
+      }
       const result = () =>
         page.evaluate(async () => {
           const db = await new Promise<IDBDatabase>((resolve) => {
@@ -183,7 +221,10 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize'])
       const calls = await app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls'))
       expect(calls).toEqual([
         ...(encrypted ? ['GET https://vip.aittco.com/v1/models'] : []),
-        ...(paused ? ['GET https://vip.aittco.com/v1/videos/job-1'] : []),
+        ...(interrupted
+          ? ['GET https://vip.aittco.com/v1/videos/wrong', 'GET https://vip.aittco.com/v1/videos/taken']
+          : []),
+        ...(paused || interrupted ? ['GET https://vip.aittco.com/v1/videos/job-1'] : []),
         'GET https://vip.aittco.com/v1/videos/job-1',
         'GET https://vip.aittco.com/v1/videos/job-1/content',
       ])

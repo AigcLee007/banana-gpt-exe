@@ -14,14 +14,16 @@ export default function VideoTaskCard({ task }: { task: VideoTaskRecord }) {
   const videoUrl = useMediaBlobUrl(task.outputVideoId, getMediaBlobUrl)
   const isSelected = selectedTaskIds.has(task.id)
   const active = task.status === 'queued' || task.status === 'running'
+  const paused = active && (task.receiptUnsaved ? '本机保存失败' : task.submissionUncertain ? '提交结果待确认'
+    : task.apiProfile?.needsH3Auth ? '等待授权' : '')
   const processing = active && task.processing
   const progress = !processing && task.status === 'running' && typeof task.progress === 'number' && Number.isFinite(task.progress)
     ? Math.min(100, Math.max(0, Math.round(task.progress))) : undefined
   const errorMessage = task.error ? formatVideoTaskError(task.error) : null
-  const statusLabel = task.status === 'done' ? '已完成' : task.status === 'error' ? '生成失败'
+  const statusLabel = paused || (task.status === 'done' ? '已完成' : task.status === 'error' ? '生成失败'
     : task.status === 'canceled' ? '已停止跟踪' : processing ? '处理中'
-    : task.status === 'queued' ? '排队中' : `生成中${progress === undefined ? '' : ` ${progress}%`}`
-  const statusTone = task.status === 'done' ? 'bg-emerald-500/15 text-emerald-600 [.dark_&]:text-emerald-300'
+    : task.status === 'queued' ? '排队中' : `生成中${progress === undefined ? '' : ` ${progress}%`}`)
+  const statusTone = paused ? 'bg-amber-500/10 text-amber-700 [.dark_&]:text-amber-300' : task.status === 'done' ? 'bg-emerald-500/15 text-emerald-600 [.dark_&]:text-emerald-300'
     : task.status === 'error' ? 'bg-red-500/10 text-red-600 [.dark_&]:text-red-300'
     : active ? 'bg-blue-500/10 text-blue-600 [.dark_&]:text-blue-300'
     : 'bg-[color:var(--app-surface-elevated)] text-[color:var(--app-text-muted)]'
@@ -44,15 +46,15 @@ export default function VideoTaskCard({ task }: { task: VideoTaskRecord }) {
   }
 
   return (
-    <article data-video-task={task.id} aria-busy={active} className={`group min-w-0 overflow-hidden rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] shadow-sm transition-shadow hover:shadow-lg ${isSelected ? 'ring-2 ring-blue-500' : ''}`}>
+    <article data-video-task={task.id} aria-busy={active && !paused} className={`group min-w-0 overflow-hidden rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] shadow-sm transition-shadow hover:shadow-lg ${isSelected ? 'ring-2 ring-blue-500' : ''}`}>
       <div className="relative overflow-hidden bg-[color:var(--app-surface-elevated)]" style={{ aspectRatio: '16/9' }} onMouseEnter={() => setIsHovering(true)} onMouseLeave={() => setIsHovering(false)}>
         <button type="button" onClick={openTask} aria-label={task.status === 'done' && videoUrl ? '播放视频' : '查看视频任务'} className="absolute inset-0 h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400">
           {posterUrl ? <img src={posterUrl} alt="视频封面" className="h-full w-full object-contain" />
             : videoUrl ? <video src={videoUrl} muted playsInline preload="metadata" className="h-full w-full object-contain" />
             : <span className="flex h-full flex-col items-center justify-center gap-3 px-5 text-sm text-[color:var(--app-text-muted)]">
-              {active ? <span aria-hidden="true" className="h-7 w-7 rounded-full border-2 border-blue-500/20 border-t-blue-500 motion-safe:animate-spin" /> : <span aria-hidden="true" className="text-3xl">{task.status === 'error' ? '!' : '▧'}</span>}
-              <span>{processing ? '正在下载并保存视频' : task.status === 'queued' ? '任务已提交，等待生成' : task.status === 'running' ? '画面正在生成，请稍候' : task.status === 'done' ? '视频预览不可用' : task.status === 'error' ? '本次未能生成视频' : '已停止本机任务跟踪'}</span>
-              {active && progress !== undefined && <span role="progressbar" aria-label="视频生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-1.5 w-32 overflow-hidden rounded-full bg-blue-500/15"><span className="block h-full rounded-full bg-blue-500" style={{ width: `${progress}%` }} /></span>}
+              {active && !paused ? <span aria-hidden="true" className="h-7 w-7 rounded-full border-2 border-blue-500/20 border-t-blue-500 motion-safe:animate-spin" /> : <span aria-hidden="true" className="text-3xl">{paused || task.status === 'error' ? '!' : '▧'}</span>}
+              <span>{paused ? (task.submissionUncertain ? '查看详情，核对任务后再操作' : '查看详情以继续') : processing ? '正在下载并保存视频' : task.status === 'queued' ? (task.remoteTaskId ? '任务已提交，等待生成' : '正在提交任务') : task.status === 'running' ? '画面正在生成，请稍候' : task.status === 'done' ? '视频预览不可用' : task.status === 'error' ? '本次未能生成视频' : '已停止本机任务跟踪'}</span>
+              {active && !paused && progress !== undefined && <span role="progressbar" aria-label="视频生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-1.5 w-32 overflow-hidden rounded-full bg-blue-500/15"><span className="block h-full rounded-full bg-blue-500" style={{ width: `${progress}%` }} /></span>}
             </span>}
           {isHovering && videoUrl && <video src={videoUrl} autoPlay loop muted playsInline className="absolute inset-0 h-full w-full object-contain" />}
           {task.status === 'done' && videoUrl && <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-xl text-white">▶</span></span>}
