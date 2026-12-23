@@ -206,6 +206,8 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 第三十一批 R1 经典 Agent 工作台纯文本请求启用流式返回并兼容 JSON。主进程解析分段 UTF-8，只转发正文，检查完成事件和最终文字，屏蔽跨片段回显的密钥。通过原窗口、请求 ID 和控制器隔离，界面每 40 毫秒合并更新。模拟验证首段可见、手动停止、切换账户、迟到片段、异常截断和旧窗口失效。未验证真实网关。
 - [x] 第三十二批 R1 `efcf17b` 在 Windows Electron 模拟网关验证经典 Agent 工作台纯文本对话重载和重启。保留成功历史及已保存的部分正文，空回复和缺少助手消息也显示一次中断提示。重新选账户前禁发，无自动重提，后续请求排除中断轮次。未验证断电、真实计费或 Mac。
 - [x] 第三十三批 R1 `bb06efa` 新增显式 `importProfile`。只允许当前本站非托管配置通过专用导入入口，验证后必须持久加密并回读。模拟同 Key 重启重复导入、加密不可用、回读失败回滚。旧配置暂留给依赖它的请求，不代表迁移完成。
+- [x] 第三十四批 R1 `0dff2bf`、`0e19530` 新版工作台新增独立加密快照。主进程用系统加密的本地随机值与本站密钥区分工作区，拒绝旧会话写入。未持久授权不启用，断开后保留密文，重新验证同一密钥后恢复。测试覆盖同尾号账户、重启、过期写入、损坏回读和发送前保存失败。
+- [ ] R1 剩余依赖复核。`src/lib/api.ts`、`src/lib/agentApi.ts`、`src/lib/videoApi.ts` 仍有旧配置调用，`SettingsModal.tsx` 仍允许显式带 Key 分享。不能统一删除旧密钥。新工作区快照目前限制 16 MiB，后续拆分任务级增量存储并评估大历史性能。
 - [ ] 其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
 
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
