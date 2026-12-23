@@ -189,6 +189,12 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 保留四条线路原有的非流式请求，要求 PNG 的 b64_json，兼容服务端主动返回的 SSE 预览和完成事件。不跟随远端图片 URL。素材合计和响应分别限制 128 MiB，最多 16 张输入图和 1 张遮罩。删除或超时时中止本地请求，主进程最多等待 10 分钟。单进程按本地 ID 防重，禁止工作台任务直接通过旧配置重试。服务端受理后不能保证撤回或退款。
 - [x] 模拟 Windows 账户切换、无旧密钥生成、上传参考图编辑、流式回传和入库。遮罩顺序和取消用单元测试验证。未验证真实线路、Mac、跨进程重启查单或服务端幂等。后续仍需迁移其他生图适配器。
 
+第十三批为原生工作台图库接入四条本站 Gemini 原生线路。仅在用户明确选择工作台密钥时启用。网页、Agent、托管配置和旧密钥入口维持原有路径。
+
+- [x] Nano Banana Pro 特价与 2.1 特价支持 1K、2K、4K。主进程固定请求模型，2.1 特价从 `nano-banana-2.1-L` 映射为 `gemini-nano-banana-2.1`。Nano Banana 3 官转与稳定线路沿用目录中的独立前缀和模型 ID，支持 8K、搜索、透明背景、思考等级，8K 禁止分层。
+- [x] 主进程校验生成参数、参考图格式和尺寸，仅发送 Bearer 请求头，不将 Key 放入 URL。使用固定的 `generateContent` 路径，不接受任意工具、远程素材、重定向或额外请求字段。响应只返回候选中的 PNG、JPEG、WebP 内嵌图片，最多 32 张，排除思考片段并去重。图库保留每张图的格式和请求尺寸。遮罩编辑提交前拦截并提示改用参考图。
+- [x] 模拟验证四条线路参数、失效账户拒绝、超出尺寸限制、多图、重复提交与无效响应。未验证真实网关能否仅凭 Bearer 受理、真实扣费或 Mac 系统授权。T3 与 Visionary 使用独立的 Images 请求体，尚未迁移。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。

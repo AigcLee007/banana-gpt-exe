@@ -8,11 +8,11 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第十二批。主进程生图与编辑接口 `3ec68da`，图库账户选择、提交和入库 `d0d96b2` |
-| 停在这里 | **S0 进行中**。原生工作台图库中本站 GPT-Image-2 四条 Images 线路和视频 H3 可勾选「使用工作台密钥」。旧版设置无需重复填写。图片支持文生图、参考图编辑、遮罩表单和服务端主动返回的流式预览。只接收内嵌 base64，删除和超时中止本地请求，不能撤销服务端已受理的任务。换账户后须重新选择。H3 支持 7 天内预填回执。旧配置仍可能持有明文 Key，其他线路未迁移。输入仍转交经典 Agent，未开放未核验模型、文件、命令或电脑操作 |
-| 已有测试 | Windows x64，`npm test` 133 文件、2,067 项通过、3 项跳过。生产构建成功，工作台 Playwright 21/21 通过。覆盖空旧密钥下生成及上传参考图编辑、换账户拦截、流式回传和图片入库、H3 账户切换后拒绝旧选择、重新选择后仅提交一次、跨进程参考图传输、同 ID 重复提交拦截、刷新预填回执、提交中断、响应 ID 不一致、重复 ID 拒绝和只读关联。模拟 IndexedDB 事务中止、重载后重试、断开后续查、重新授权后下载和密文清理。未模拟物理断电。使用模拟站点响应和测试密钥，无真实额度消耗。三家真实协议报告均缺。构建仍提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
-| 界面记录 | `d0d96b2`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。截图及差异见本地 `output/workbench/img-suite/`。离线场景通过不代表 U6 或真实任务通过 |
-| 打包复验 | Windows x64 调试目录 `output/workbench/r1-image/win-unpacked/`，app.asar 内 electron 与 dist 共 113 个文件逐一比对一致。直接运行打包 EXE，connection、legacy、recovery、runtime、image-account、video-account 和 video-recovery 场景 12/12 通过。已清理一份旧调试包、28 个测试配置目录和两处构建缓存，保留最新调试包和截图 |
+| 已完成 | S0 第十三批。主进程 Gemini 固定线路与多图响应 `b23b516`，图库工作台接入和四条线路桌面验证 `90855e8` |
+| 停在这里 | **S0 进行中**。原生工作台中，本站 GPT-Image-2 四条 Images 线路、Nano Banana Pro 和 2.1 特价、Nano Banana 3 官转和稳定、视频 H3 均可选择工作台密钥。Gemini 原生线路支持文生图、参考图和多图响应，不支持遮罩，主进程仅通过 Bearer 传密钥。仅接收内嵌图片，不能撤销服务端已受理的任务。换账户后须重新选择。H3 支持 7 天内预填回执。旧配置仍可能持有明文 Key。输入仍转交经典 Agent，未开放未核验模型、文件、命令或电脑操作 |
+| 已有测试 | Windows x64，`npm test` 133 文件、2,077 项通过、3 项跳过。生产构建成功，工作台 Playwright 首轮 23/23 通过，另补测 2.1 特价和 Nano Banana 3 官转 2/2 通过。覆盖空旧密钥下生成及上传参考图编辑、换账户拦截、流式回传和图片入库、H3 账户切换后拒绝旧选择、重新选择后仅提交一次、跨进程参考图传输、同 ID 重复提交拦截、刷新预填回执、提交中断、响应 ID 不一致、重复 ID 拒绝和只读关联。模拟 IndexedDB 事务中止、重载后重试、断开后续查、重新授权后下载和密文清理。未模拟物理断电。使用模拟站点响应和测试密钥，无真实额度消耗。三家真实协议报告均缺。构建仍提示旧浏览器数据、包体积、实验性 SQLite 和打包工具弃用警告 |
+| 界面记录 | `90855e8`，Windows、Chromium 161、CSS 100% / 2 倍采样、Segoe UI / Noto Sans SC / Microsoft YaHei。浅色 0.628%、深色 0.635%、变更与模型菜单 0.767%，基准框误差均在 2 CSS px 内。截图及差异见本地 `output/workbench/gem-suite/` 和 `output/workbench/gem-extra/`。离线场景通过不代表 U6 或真实任务通过 |
+| 打包复验 | Windows x64 调试目录 `output/workbench/r1-gemini/win-unpacked/`，app.asar 内 electron 与 dist 共 114 个文件逐一比对一致。直接运行打包 EXE，connection、legacy、recovery、runtime、image-account、video-account 和 video-recovery 场景 16/16 通过。已清理一份旧调试包、34 个测试配置目录和两处构建缓存，保留最新调试包和截图 |
 | 备份 | 按每轮规则推送开发分支。交接文件自身的提交与远端同步状态以 Git 核对为准 |
 | 续接规则 | 每个独立任务单独提交。阶段结束或每轮开发收尾时更新进度并推送到同一开发分支，核实远端。原目录有 4 份更早的未跟踪计划，与工作台无关，不纳入本次备份 |
 | 上线状态 | 仅备份开发代码和资料，未合入 `main`、未部署服务器、已构建 Windows 免安装调试目录，未构建或发布正式安装包、未切换下载站清单 |
@@ -20,7 +20,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。已核对 `src/lib/imageLineCatalog.json`，默认图库模型 `gemini-3-pro-image-preview` 属于 Nano Banana Pro 特价的 gemini-native 线路。下一步优先迁移 `src/lib/openaiCompatibleImageApi.ts` 中 `callGeminiNativeGenerateContent` 的本站原生路径，检查查询参数密钥和错误日志脱敏，按尺寸解析真实请求模型，沿用显式选择账户、固定端点和提交前失效检查。禁止将其他协议自动套用 GPT-Image-2 适配器。继续覆盖生图真实站点返回 URL、跨重启中断和 Mac 系统授权边界。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。下一步检查 `src/lib/openaiCompatibleImageApi.ts` 的 `callBananaImages`，优先迁移目录中 4 条 banana-t3-images 线路，注意 4K 使用不同请求模型、参考图走 JSON，不能套用 GPT 图片编辑表单。另两条 visionary-images 线路需分别验证生成、编辑与 URL 结果。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
