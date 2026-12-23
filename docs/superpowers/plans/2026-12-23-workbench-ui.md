@@ -142,7 +142,9 @@ export function resolveScreen(desktop: boolean, managed: boolean, enabled: boole
 
 ## U2 · 单 Key 引导、项目与会话（3–5 人日）
 
-- [ ] 在 `src/workbench/workspaceStore.test.ts` 写跨项目隔离测试，运行 `npm test -- src/workbench/workspaceStore.test.ts`，预期缺少实现。
+2026-12-23 已实现同窗口刷新恢复。本地新任务使用配置、项目和线程组合键，切换配置或凭据时清除。识别到的密钥不写入会话存储。完整的跨重启项目、授权和恢复仍需联调。
+
+- [x] 在 `src/workbench/workspaceStore.test.ts` 写跨项目隔离测试，运行 `npm test -- src/workbench/workspaceStore.test.ts`，预期缺少实现。
 
 ```ts
 import { expect, it } from 'vitest'
@@ -160,7 +162,7 @@ it('同名任务不会串草稿', () => {
 
 ## U3 · 中栏任务流与操作记录（4–6 人日）
 
-- [ ] 在 `src/workbench/timeline.test.ts` 先验证重播与断档。`npm test -- src/workbench/timeline.test.ts` 初次应报模块缺失。
+- [x] 在 `src/workbench/timeline.test.ts` 先验证重播与断档。`npm test -- src/workbench/timeline.test.ts` 初次应报模块缺失。
 
 ```ts
 import { expect, it } from 'vitest'
@@ -173,7 +175,7 @@ it('迟到、重复和错任务的事件不改变当前对话', () => {
 })
 ```
 
-- [ ] 在 `src/workbench/timeline.ts` 写第一层判定。各任务维护独立游标，从 0 开始，首个事件序号为 1。
+- [x] 在 `src/workbench/timeline.ts` 写第一层判定。各任务维护独立游标，从 0 开始，首个事件序号为 1。
 
 ```ts
 export function acceptEvent(runId:string, last:number, event:{runId:string,seq:number}) {

@@ -33,9 +33,23 @@
 
 ## R0　建立受限 IPC 和可重放事件
 
+2026-12-23 已接通受限的本地自检。仅启用开关且通过 `app://local/index.html` 加载的主框架可启动。主进程只接受固定的虚拟项目、只读权限、空输入和随机任务 ID。未开放项目选择、审批与工具调用，开发服务器无运行桥。SQLite 仅初始化空库 v1，未识别的数据库版本拒绝打开。现有测试覆盖事务回滚、重放、重复或错序事件、终态失败、更新互斥与重启恢复。仍需完整的强制退出实验、真实授权、媒体账本集成及 Mac 验证。
+
+Windows 本地调试包复验方式如下。以独立目录保存输出，避免覆盖现有 release 目录。
+
+```powershell
+npm run desktop:pack -- --config.directories.output=output/workbench/verified-r0 --publish never
+$env:WORKBENCH_PACKED_EXE = (Resolve-Path 'output/workbench/verified-r0/win-unpacked/艾特智绘.exe').Path
+try {
+  npx playwright test -c e2e/workbench/playwright.config.ts runtime.spec.ts --output output/workbench/packed-tests
+} finally {
+  Remove-Item Env:WORKBENCH_PACKED_EXE
+}
+```
+
 **新建** `src/workbench/runtime/contracts.ts`、`electron/workbench/ipc.cjs`、`electron/workbench/journal.cjs`、`electron/workbench/runtime.cjs`。**修改** `electron/main.cjs`、`electron/preload.cjs`。现有更新通道在 `electron/desktop-updater.cjs` 中校验来源，可复用主窗口和主框架匹配逻辑。
 
-- [ ] 在 `src/workbench/runtime/ipc.test.ts` 写以下测试，执行 `npx vitest run src/workbench/runtime/ipc.test.ts`，首轮应找不到模块。
+- [x] 在 `src/workbench/runtime/ipc.test.ts` 写以下测试，执行 `npx vitest run src/workbench/runtime/ipc.test.ts`，首轮应找不到模块。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -51,7 +65,7 @@ it('仅接受安装版主框架，预览页即使使用相同标题也无权限'
 })
 ```
 
-- [ ] 在 `ipc.cjs` 写来源校验并原命令复跑，期望 1 项通过。保留现有 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。开发服务器只装测试桥，真实执行在打包或专门的本地安装版调试。
+- [x] 在 `ipc.cjs` 写来源校验并原命令复跑，期望 1 项通过。保留现有 `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`。开发服务器只装测试桥，真实执行在打包或专门的本地安装版调试。
 
 ```js
 function trusted(event, main) {
