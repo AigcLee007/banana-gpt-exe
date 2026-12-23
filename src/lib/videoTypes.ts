@@ -80,6 +80,7 @@ export interface MediaPosterRecord {
 }
 
 export interface VideoApiProfileSnapshot {
+  sealedH3?: string
   profileId: string
   baseUrl: string
   apiKey: string

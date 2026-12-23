@@ -1,5 +1,7 @@
 // 视频工作台状态管理
 
+import type { WorkbenchBridge } from './workbench/runtime/contracts'
+import { eligibleH3 } from './workbench/runtime/videoAudit'
 import { create } from 'zustand'
 import { DEFAULT_VIDEO_PREFERENCES, getVideoPersistedDraft, type VideoPreferences } from './lib/workspacePreferences'
 import { createLocalId } from './lib/localId'
@@ -17,6 +19,8 @@ import {
 import {
   getMedia,
   getAllVideoTasks,
+  getVideoTask,
+  replaceH3Key,
   putVideoTask,
   deleteVideoTask,
   deleteMedia,
@@ -130,6 +134,39 @@ function queueTaskWrite(taskId: string, write: () => Promise<unknown>): Promise<
   return queued
 }
 
+function releaseFinishedKey(task: VideoTaskRecord): VideoTaskRecord {
+  if (!task.apiProfile?.sealedH3 || task.status === 'queued' || task.status === 'running') return task
+  const profile = { ...task.apiProfile }
+  delete profile.sealedH3
+  return { ...task, apiProfile: profile }
+}
+
+export async function encryptVideoTask(id: string, bridge: Pick<WorkbenchBridge, 'sealH3'>) {
+  const original = await getVideoTask(id)
+  const request = eligibleH3(original)
+  if (!original || !request || request.localId !== id) throw Error('TASK_CHANGED')
+  if ('sealedH3' in request) return
+  const sealedH3 = await bridge.sealH3(request)
+  if (!sealedH3 || !eligibleH3({ ...original, apiProfile: { ...original.apiProfile, apiKey: '', sealedH3 } })) {
+    throw Error('CREDENTIAL_UNAVAILABLE')
+  }
+  await queueTaskWrite(id, async () => {
+    const current = useVideoStore.getState().tasks.find(item => item.id === id)
+    const latest = eligibleH3(current)
+    if (deletedTaskIds.has(id) || (current && (!latest || !('apiKey' in latest) || latest.profileId !== request.profileId ||
+        latest.remoteId !== request.remoteId || latest.apiKey !== request.apiKey))) {
+      throw Error('TASK_CHANGED')
+    }
+    await replaceH3Key(original, sealedH3)
+    // A cancellation during the commit is queued behind us. Do not restore status or plaintext.
+    useVideoStore.setState(state => ({
+      tasks: state.tasks.map(item => item.id !== id || !item.apiProfile ? item : releaseFinishedKey({
+        ...item, apiProfile: { ...item.apiProfile, apiKey: '', sealedH3 },
+      })),
+    }))
+  })
+}
+
 function persistLatestTask(taskId: string): Promise<void> {
   return queueTaskWrite(taskId, async () => {
     if (deletedTaskIds.has(taskId)) return
@@ -141,7 +178,7 @@ function persistLatestTask(taskId: string): Promise<void> {
 async function updateActiveTask(taskId: string, generation: number, patch: Partial<VideoTaskRecord>): Promise<boolean> {
   if (!getActiveTask(taskId, generation)) return false
   useVideoStore.setState((s) => ({
-    tasks: s.tasks.map((task) => task.id === taskId ? { ...task, ...patch } : task),
+    tasks: s.tasks.map((task) => task.id === taskId ? releaseFinishedKey({ ...task, ...patch }) : task),
   }))
   await persistLatestTask(taskId)
   return !!getActiveTask(taskId, generation)
@@ -482,7 +519,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     if (!task || (task.status !== 'queued' && task.status !== 'running')) return
     invalidateTask(id)
     set((s) => ({
-      tasks: s.tasks.map((t) => t.id === id ? { ...t, status: 'canceled' as const, finishedAt: Date.now() } : t),
+      tasks: s.tasks.map((t) => t.id === id ? releaseFinishedKey({ ...t, status: 'canceled', finishedAt: Date.now() }) : t),
     }))
     void persistLatestTask(id).catch(console.error)
   },
@@ -573,8 +610,12 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
 
   recoverTasks: () => {
     const { tasks } = get()
+    const canResumeEncrypted = typeof window !== 'undefined' && window.workbench && !window.__AAP__?.baseUrl
+    if (!canResumeEncrypted && tasks.some(t => t.apiProfile?.sealedH3 && (t.status === 'queued' || t.status === 'running'))) {
+      useStore.getState().showToast('加密视频任务已暂停，请在启用工作台的桌面客户端中恢复。', 'info')
+    }
     const recoverableTasks = tasks.filter(
-      (t) => (t.status === 'queued' || t.status === 'running') && t.remoteTaskId && t.recoverable !== false && t.apiProfile,
+      (t) => (t.status === 'queued' || t.status === 'running') && t.remoteTaskId && t.recoverable !== false && t.apiProfile && (!t.apiProfile.sealedH3 || canResumeEncrypted),
     )
     for (const task of recoverableTasks) {
       startPolling(task.id)
@@ -658,6 +699,11 @@ function startPolling(taskId: string) {
       const task = getActiveTask(taskId, generation)
       if (!task) return
       const message = formatVideoTaskError(error instanceof Error ? error.message : String(error))
+      if (task.apiProfile?.sealedH3 && message.includes('无法读取视频任务凭据')) {
+        stopPolling(taskId)
+        useStore.getState().showToast('视频续查已暂停，请检查系统加密授权后重新进入视频创作页。', 'error')
+        return
+      }
       const permanent = /401|403|404|缺少|未知状态|配置|不是视频文件|结果地址无效|已停止下载/.test(message)
       if (permanent) {
         if (!await updateActiveTask(taskId, generation, { status: 'error', processing: false, error: message, finishedAt: Date.now(), elapsed: Date.now() - task.createdAt, recoverable: false })) return

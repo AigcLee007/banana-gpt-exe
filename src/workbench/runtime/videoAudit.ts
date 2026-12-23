@@ -1,7 +1,7 @@
 import { isSiteUrl } from './migrateCredentials'
 import type { WorkbenchBridge } from './contracts'
 
-export type H3Candidate = { id: string; createdAt: number }
+export type H3Candidate = { id: string; createdAt: number; encrypted?: true }
 function validId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value)
 }
@@ -23,16 +23,16 @@ export function eligibleH3(task: unknown) {
     (task.apiProfileId != null && task.apiProfileId !== profile.profileId) ||
     !validId(task.id) ||
     !validId(task.remoteTaskId) ||
-    typeof profile.apiKey !== 'string' ||
-    !/^[!-~]{1,8192}$/.test(profile.apiKey.trim())
+    typeof profile.apiKey !== 'string'
   )
     return
-  return {
-    localId: task.id,
-    remoteId: task.remoteTaskId,
-    profileId: profile.profileId,
-    apiKey: profile.apiKey.trim(),
+  const ids = { localId: task.id, remoteId: task.remoteTaskId, profileId: profile.profileId }
+  if (profile.sealedH3 !== undefined) {
+    if (profile.apiKey !== '' || typeof profile.sealedH3 !== 'string' ||
+        profile.sealedH3.length > 32768 || !/^v1:[A-Za-z0-9+/]+=*$/.test(profile.sealedH3)) return
+    return { ...ids, sealedH3: profile.sealedH3 }
   }
+  if (/^[!-~]{1,8192}$/.test(profile.apiKey.trim())) return { ...ids, apiKey: profile.apiKey.trim() }
 }
 
 export async function queryH3(id: string, bridge: Pick<WorkbenchBridge, 'pollH3'>) {
@@ -102,6 +102,7 @@ function scan(db: IDBDatabase, result: VideoAudit, offer?: (item: H3Candidate) =
       if (offer && eligibleH3(row)) {
         offer({
           id: row.id,
+          ...(row.apiProfile.sealedH3 ? { encrypted: true as const } : {}),
           createdAt: Number.isSafeInteger(row.createdAt) ? row.createdAt : 0,
         })
       }

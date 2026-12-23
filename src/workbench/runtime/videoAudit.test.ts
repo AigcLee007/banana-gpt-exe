@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { auditVideoCredentials } from './videoAudit'
+import { auditVideoCredentials, eligibleH3 } from './videoAudit'
 
 const empty = { total: 0, withKey: 0, pendingWithKey: 0, unreadable: 0 }
 const name = 'gpt-image-playground'
@@ -110,4 +110,15 @@ it('only offers pending first-party H3 records and keeps keys out of the list', 
   const list: unknown[] = []
   await auditVideoCredentials((item) => list.push(item))
   expect(list).toEqual([{ id: 'local', createdAt: 123 }])
+})
+
+it('keeps encrypted H3 candidates queryable without counting them as plaintext', async () => {
+  const apiProfile = {profileId:'p',apiKey:'',sealedH3:'v1:AAAA',baseUrl:'https://vip.aittco.com'}
+  const task = {id:'a',remoteTaskId:'b',adapter:'h3',status:'running',createdAt:1,apiProfile}
+  const list:unknown[]=[]
+  installHistory([task])
+  expect(await auditVideoCredentials(row=>list.push(row))).toEqual({...empty,total:1})
+  expect(list).toEqual([{id:'a',createdAt:1,encrypted:true}])
+  expect(eligibleH3(task)).toEqual({localId:'a',remoteId:'b',profileId:'p',sealedH3:'v1:AAAA'})
+  expect(eligibleH3({...task,apiProfile:{...apiProfile,apiKey:'other'}})).toBeUndefined()
 })

@@ -4,6 +4,8 @@ import { DEFAULT_SETTINGS, normalizeSettings } from './lib/apiProfiles'
 const clientState = vi.hoisted(() => ({ settings: {} as import('./types').AppSettings, showToast: vi.fn() }))
 
 vi.mock('./lib/videoDb', () => ({
+  getVideoTask: vi.fn(),
+  replaceH3Key: vi.fn(),
   getMedia: vi.fn(async () => undefined),
   getAllVideoTasks: vi.fn(async () => []),
   putVideoTask: vi.fn(async () => undefined),
@@ -20,10 +22,10 @@ vi.mock('./lib/videoApi', () => ({
 }))
 vi.mock('./store', () => ({ useStore: { getState: () => clientState } }))
 
-import { getMedia, putVideoTask, uploadMediaFile } from './lib/videoDb'
+import { getVideoTask, replaceH3Key, getMedia, putVideoTask, uploadMediaFile } from './lib/videoDb'
 import { downloadVideoContent, pollVideoTask, submitVideoTask } from './lib/videoApi'
 import { sdAdapter } from './lib/videoAdapters/sd'
-import { useVideoStore } from './videoStore'
+import { encryptVideoTask, useVideoStore } from './videoStore'
 
 beforeEach(() => {
   vi.mocked(getMedia).mockReset().mockResolvedValue(undefined)
@@ -392,5 +394,72 @@ describe('Grok fixed task pricing', () => {
     await useVideoStore.getState().generateVideo()
     expect(vi.mocked(submitVideoTask).mock.calls[0][0].estimatedCredits).toBe(15)
     expect(useVideoStore.getState().tasks[0].estimatedCredits).toBe(15)
+  })
+})
+
+describe('H3 task credential replacement', () => {
+  const row = {
+    id: 'to-protect',
+    remoteTaskId: 'remote',
+    adapter: 'h3',
+    status: 'running',
+    apiProfile: { profileId: 'old', baseUrl: 'https://vip.aittco.com', apiKey: 'fixture', apiProxy: false },
+  } as import('./lib/videoTypes').VideoTaskRecord
+  it('pauses without rewriting encrypted jobs when workbench is disabled', () => {
+    vi.stubGlobal('window', {})
+    const task = { ...row, apiProfile: { ...row.apiProfile!, apiKey: '', sealedH3: 'v1:AAAA' } }
+    useVideoStore.setState({ tasks: [task] })
+    vi.mocked(pollVideoTask).mockClear()
+    useVideoStore.getState().recoverTasks()
+    expect(pollVideoTask).not.toHaveBeenCalled()
+    expect(useVideoStore.getState().tasks[0]).toEqual(task)
+    expect(clientState.showToast).toHaveBeenCalledWith(expect.stringContaining('已暂停'), 'info')
+  })
+  it('retains encrypted data until the user restores system access', async () => {
+    vi.stubGlobal('window', { workbench: {} })
+    const task = { ...row, apiProfile: { ...row.apiProfile!, apiKey: '', sealedH3: 'v1:AAAA' } }
+    useVideoStore.setState({ tasks: [task] })
+    vi.mocked(pollVideoTask)
+      .mockReset()
+      .mockRejectedValueOnce(Error('无法读取视频任务凭据，请检查系统加密授权'))
+    useVideoStore.getState().recoverTasks()
+    await vi.waitFor(() =>
+      expect(clientState.showToast).toHaveBeenCalledWith(
+        expect.stringContaining('重新进入视频创作页'),
+        'error',
+      ),
+    )
+    expect(useVideoStore.getState().tasks[0]).toEqual(task)
+  })
+  it('keeps the original key on failure, retries and does not resurrect plaintext on the next write', async () => {
+    useVideoStore.setState({ tasks: [row] })
+    const bridge = { sealH3: vi.fn(async () => 'v1:AAAA') }
+    vi.mocked(getVideoTask).mockResolvedValue(row)
+    vi.mocked(replaceH3Key).mockRejectedValueOnce(Error('abort')).mockResolvedValueOnce(undefined)
+    await expect(encryptVideoTask(row.id, bridge)).rejects.toThrow()
+    expect(useVideoStore.getState().tasks[0].apiProfile?.apiKey).toBe('fixture')
+    await encryptVideoTask(row.id, bridge)
+    await useVideoStore.getState().setTasksFavorite([row.id], true)
+    const saved = vi.mocked(putVideoTask).mock.calls.at(-1)![0]
+    expect(saved.apiProfile).toMatchObject({ apiKey: '', sealedH3: 'v1:AAAA' })
+    vi.mocked(getVideoTask).mockResolvedValue(saved)
+    await encryptVideoTask(row.id, bridge)
+    expect(bridge.sealH3).toHaveBeenCalledTimes(2)
+    useVideoStore.getState().cancelTask(row.id)
+    expect(useVideoStore.getState().tasks[0].apiProfile?.sealedH3).toBeUndefined()
+  })
+  it('does not overwrite a task canceled during encryption', async () => {
+    const task = { ...row, id: 'cancel-during-seal' }
+    useVideoStore.setState({ tasks: [task] })
+    vi.mocked(getVideoTask).mockResolvedValue(task)
+    vi.mocked(replaceH3Key).mockClear()
+    const bridge = {
+      sealH3: async () => {
+        useVideoStore.getState().cancelTask(task.id)
+        return 'v1:AAAA'
+      },
+    }
+    await expect(encryptVideoTask(task.id, bridge)).rejects.toThrow('TASK_CHANGED')
+    expect(replaceH3Key).not.toHaveBeenCalled()
   })
 })

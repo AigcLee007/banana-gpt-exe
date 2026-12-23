@@ -26,6 +26,26 @@ export function putVideoTask(task: VideoTaskRecord): Promise<IDBValidKey> {
   return dbTransaction(STORE_VIDEO_TASKS, 'readwrite', (s) => (s as IDBObjectStore).put(task))
 }
 
+// Compare and replace in a single transaction, preserving unrelated edits to the row.
+export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string): Promise<void> {
+  let replaced = false
+  await dbTransaction([STORE_VIDEO_TASKS], 'readwrite', ([store]) => {
+    const read = store.get(original.id)
+    read.onsuccess = () => {
+      const row: VideoTaskRecord | undefined = read.result
+      const profile = row?.apiProfile
+      if (!row || !profile || !original.apiProfile || row.adapter !== 'h3' || row.recoverable === false ||
+          (row.status !== 'queued' && row.status !== 'running') || row.remoteTaskId !== original.remoteTaskId ||
+          row.apiProfileId !== original.apiProfileId || profile.profileId !== original.apiProfile.profileId ||
+          profile.baseUrl !== original.apiProfile.baseUrl || profile.apiKey !== original.apiProfile.apiKey ||
+          profile.sealedH3 !== undefined) return
+      store.put({ ...row, apiProfile: { ...profile, apiKey: '', sealedH3 } })
+      replaced = true
+    }
+  })
+  if (!replaced) throw Error('TASK_CHANGED')
+}
+
 export function deleteVideoTask(id: string): Promise<undefined> {
   return dbTransaction(STORE_VIDEO_TASKS, 'readwrite', (s) => (s as IDBObjectStore).delete(id))
 }
