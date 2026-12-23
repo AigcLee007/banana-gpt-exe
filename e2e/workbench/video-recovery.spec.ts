@@ -1,7 +1,9 @@
 import { _electron, expect, test } from '@playwright/test'
 
-for (const encrypted of [false, true])
-  test(`video workspace recovers a queued H3 job without resubmitting (encrypted=${encrypted})`, async ({}, info) => {
+for (const mode of ['legacy', 'encrypted', 'reauthorize'])
+  test(`video workspace recovers a queued H3 job without resubmitting (${mode})`, async ({}, info) => {
+    const encrypted = mode !== 'legacy'
+    const paused = mode === 'reauthorize'
     test.setTimeout(90000)
     const executablePath = process.env.WORKBENCH_PACKED_EXE
     const profile = info.outputPath('h3-video-profile')
@@ -22,7 +24,7 @@ for (const encrypted of [false, true])
           'base64',
         ),
       )
-      await page.evaluate(async () => {
+      await page.evaluate(async (paused) => {
         const db = await new Promise<IDBDatabase>((resolve, reject) => {
           const req = indexedDB.open('gpt-image-playground')
           req.onsuccess = () => resolve(req.result)
@@ -46,7 +48,8 @@ for (const encrypted of [false, true])
               inputs: { refImageIds: [], refAudioIds: [], refVideoIds: [] },
               apiProfileId: 'original',
               apiProfile: {
-                apiKey: 'test-video-only',
+                apiKey: paused ? '' : 'test-video-only',
+                ...(paused ? { needsH3Auth: true } : {}),
                 profileId: 'original',
                 baseUrl: 'https://vip.aittco.com',
                 apiProxy: false,
@@ -58,7 +61,7 @@ for (const encrypted of [false, true])
         } finally {
           db.close()
         }
-      })
+      }, paused)
       expect(bytes.length).toBeGreaterThan(50)
       await app.evaluate((_, data) => {
         const calls: string[] = []
@@ -84,29 +87,35 @@ for (const encrypted of [false, true])
         await page.getByRole('button', { name: '验证并保存' }).click()
         await expect(page.getByText(/系统加密存储/)).toBeVisible()
         await page.getByRole('button', { name: '检查旧版数据' }).click()
-        // Interrupt the first encrypted write before commit. The next attempt must read the old record.
-        await page.evaluate(() => {
-          const put = IDBObjectStore.prototype.put
-          IDBObjectStore.prototype.put = function (value, key) {
-            const request = put.call(this, value, key)
-            if (this.name === 'videoTasks' && value.apiProfile?.sealedH3) {
-              IDBObjectStore.prototype.put = put
-              this.transaction.abort()
+        if (paused) {
+          await page.getByRole('button', { name: '重新授权此任务' }).click()
+          await expect(page.getByText(/任务已重新授权/)).toBeVisible()
+          await page.screenshot({ path: info.outputPath('reauthorized.png') })
+        } else {
+          // Interrupt the first encrypted write before commit. The next attempt must read the old record.
+          await page.evaluate(() => {
+            const put = IDBObjectStore.prototype.put
+            IDBObjectStore.prototype.put = function (value, key) {
+              const request = put.call(this, value, key)
+              if (this.name === 'videoTasks' && value.apiProfile?.sealedH3) {
+                IDBObjectStore.prototype.put = put
+                this.transaction.abort()
+              }
+              return request
             }
-            return request
-          }
-        })
-        await page.getByRole('button', { name: '加密此任务密钥' }).click()
-        await expect(page.getByText(/加密未完成/)).toBeVisible()
-        await page.reload()
-        await page.getByRole('button', { name: '工作台连接' }).click()
-        await page.getByRole('button', { name: '检查旧版数据' }).click()
-        await expect(page.getByText(/1 个视频任务保存了明文密钥/)).toBeVisible()
-        await page.getByRole('button', { name: '加密此任务密钥' }).click()
-        await expect(page.getByText(/已加密此任务密钥/)).toBeVisible()
-        await expect(page.getByText(/0 个视频任务保存了明文密钥/)).toBeVisible()
-        await expect(page.getByRole('button', { name: '加密此任务密钥' })).toHaveCount(0)
-        await page.screenshot({path:info.outputPath('encrypted.png')})
+          })
+          await page.getByRole('button', { name: '加密此任务密钥' }).click()
+          await expect(page.getByText(/加密未完成/)).toBeVisible()
+          await page.reload()
+          await page.getByRole('button', { name: '工作台连接' }).click()
+          await page.getByRole('button', { name: '检查旧版数据' }).click()
+          await expect(page.getByText(/1 个视频任务保存了明文密钥/)).toBeVisible()
+          await page.getByRole('button', { name: '加密此任务密钥' }).click()
+          await expect(page.getByText(/已加密此任务密钥/)).toBeVisible()
+          await expect(page.getByText(/0 个视频任务保存了明文密钥/)).toBeVisible()
+          await expect(page.getByRole('button', { name: '加密此任务密钥' })).toHaveCount(0)
+          await page.screenshot({ path: info.outputPath('encrypted.png') })
+        }
         await page.getByRole('button', { name: '断开并移除密钥' }).click()
         await expect(page.getByText('已移除工作台密钥')).toBeVisible()
         await page.reload()
@@ -174,6 +183,7 @@ for (const encrypted of [false, true])
       const calls = await app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls'))
       expect(calls).toEqual([
         ...(encrypted ? ['GET https://vip.aittco.com/v1/models'] : []),
+        ...(paused ? ['GET https://vip.aittco.com/v1/videos/job-1'] : []),
         'GET https://vip.aittco.com/v1/videos/job-1',
         'GET https://vip.aittco.com/v1/videos/job-1/content',
       ])
