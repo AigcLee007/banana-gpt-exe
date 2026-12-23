@@ -204,7 +204,8 @@ CREATE TABLE IF NOT EXISTS effects(
 
 - [x] 第三十批 R1 在原生桌面经典 Agent 显式选择工作台账户。仅接受既有 `gpt-6-astra` 和 `gpt-6.1-sol`，提交前查询本站模型权限，固定 `/v1/responses` 非流式文字请求，最多 101 条消息、512 KiB 文字。只返回答复正文。模拟测试覆盖多轮、模型变更、账户失效、停止、迟到回复和工具拒绝。工作台与旧配置对话分开，标题本地生成。未验证真实线路和费用。
 - [x] 第三十一批 R1 经典 Agent 工作台纯文本请求启用流式返回并兼容 JSON。主进程解析分段 UTF-8，只转发正文，检查完成事件和最终文字，屏蔽跨片段回显的密钥。通过原窗口、请求 ID 和控制器隔离，界面每 40 毫秒合并更新。模拟验证首段可见、手动停止、切换账户、迟到片段、异常截断和旧窗口失效。未验证真实网关。
-- [ ] 验证页面重载和客户端重启时保留成功对话、标记中断、要求重新选账户且不自动重提。其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
+- [x] 第三十二批 R1 `efcf17b` 在 Windows Electron 模拟网关验证经典 Agent 工作台纯文本对话重载和重启。保留成功历史及已保存的部分正文，空回复和缺少助手消息也显示一次中断提示。重新选账户前禁发，无自动重提，后续请求排除中断轮次。未验证断电、真实计费或 Mac。
+- [ ] 其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
 
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
