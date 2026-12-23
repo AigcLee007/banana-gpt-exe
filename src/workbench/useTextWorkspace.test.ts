@@ -30,14 +30,36 @@ async function mount() {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const saveWorkspace = vi.fn().mockResolvedValue(undefined)
   const saveDraft = vi.fn().mockResolvedValue(undefined)
+  const chooseProject = vi.fn().mockResolvedValue({ label: '茶社' })
+  const releaseProject = vi.fn().mockResolvedValue(undefined)
+  const leaveWorkspace = vi.fn().mockResolvedValue(undefined)
   const submitAgentText = vi.fn()
   window.workbench = { connectionStatus: async () => ({ persistent: true, mask: '****' }),
-    openWorkspace: async () => ({ session: 'local', data: null }), saveWorkspace, saveDraft, submitAgentText } as unknown as WorkbenchBridge
+    openWorkspace: async () => ({ session: 'local', data: null }), saveWorkspace, saveDraft, submitAgentText,
+    chooseProject, releaseProject, leaveWorkspace } as unknown as WorkbenchBridge
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(createElement(Probe)))
-  return { root, saveWorkspace, saveDraft, submitAgentText }
+  return { root, saveWorkspace, saveDraft, submitAgentText, chooseProject, releaseProject, leaveWorkspace }
 }
 afterEach(() => { delete window.workbench })
+
+it('keeps folder labels out of snapshots, clears on stop and ignores results after task switch', async () => {
+  const { root, chooseProject, releaseProject, leaveWorkspace, saveWorkspace } = await mount()
+  await act(async () => state.changeFolder())
+  expect(state.folder.label).toBe('茶社')
+  await act(async () => state.stop())
+  expect(releaseProject).toHaveBeenCalledWith('local', state.active!.id)
+  expect(state.folder.label).toBe('')
+  let resolve!: (value: { label: string }) => void
+  chooseProject.mockReturnValueOnce(new Promise(done => { resolve = done }))
+  await act(async () => { void state.changeFolder() })
+  await act(async () => state.create('local'))
+  await act(async () => resolve({ label: '茶社' }))
+  expect(state.folder.label).toBe('')
+  expect(JSON.stringify(saveWorkspace.mock.calls)).not.toContain('茶社')
+  act(() => root.unmount())
+  expect(leaveWorkspace).toHaveBeenCalledWith('local')
+})
 
 it('sends only the sanitized draft and retries unsaved metadata with a full save', async () => {
   const { root, saveWorkspace, saveDraft } = await mount()

@@ -16,6 +16,7 @@ type Props = {
   setPrompt: (value: string) => void
   theme: 'light' | 'dark'
   project: string
+  folder?: string
   title: string
   profile: ReactNode
   projects: ReactNode
@@ -260,8 +261,12 @@ export function Workbench(props: Props) {
                   <Icon name="down" />
                 </button>
                 <span className="ats-gap" />
-                <Icon name="laptop" />
-                本地工作区
+                {props.folder !== undefined ? (
+                  <button className="ats-folder-link" title={props.folder || '选择项目目录'} onClick={() => open('changes')}>
+                    <Icon name={props.folder ? 'fopen' : 'folder'} />
+                    <span className="truncate">{props.folder || '项目目录'}</span>
+                  </button>
+                ) : <><Icon name="laptop" />本地工作区</>}
               </div>
             </main>
             <section className="ats-right" data-wb="right" aria-label="工作区">

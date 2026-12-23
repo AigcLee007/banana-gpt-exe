@@ -24,7 +24,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const loaded = useStore((s) => s.agentConversationsLoaded)
   const [choice, setChoice] = useState<TextChoice>()
   const workspace = useTextWorkspace(generation, prompt, setPrompt)
-  const { active, login, snapshot, session, warning } = workspace
+  const { active, login, snapshot, session, warning, folder } = workspace
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
   const completed = active?.turns.slice().reverse().find(turn => turn.status === 'done')
@@ -88,6 +88,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         onContinue={login?.persistent ? () => { if (choice) void workspace.send(choice) } : openAgent}
         title={active ? taskTitle(active) : '新建任务'}
         project={project?.name ?? '本地工作区'}
+        folder={active ? folder.label : undefined}
         profile={
           <>
             <span className="ats-head">
@@ -127,7 +128,21 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         panels={{
           browser: code ? <CodePreview key={`${active?.id}:${active?.turns.length}`} language={code.language} content={code.content} /> :
             <div className="ats-empty">回复中的代码块会在这里预览。</div>,
-          changes: <div className="ats-empty">尚未接入项目文件。</div>,
+          changes: active ? <section className="ats-folder-panel" aria-label="项目目录">
+            <div className="ats-folder-heading">
+              <Icon name={folder.label ? 'fopen' : 'folder'} />
+              <div><small>{project?.name} · 当前任务</small>
+                <h2>{folder.label || '选择项目目录'}</h2></div>
+            </div>
+            <p>仅检查目录位置，不读取、修改或上传文件。切换任务、停止生成或离开工作台后会解除绑定。</p>
+            <div className="ats-folder-buttons">
+              <button disabled={folder.busy || !!warning} onClick={() => void workspace.changeFolder()}>
+                {folder.busy ? '处理中…' : folder.label ? '更换目录' : '选择文件夹'}
+              </button>
+              {folder.label && <button disabled={folder.busy} onClick={() => void workspace.changeFolder(true)}>解除绑定</button>}
+            </div>
+            {folder.error && <p role="alert">{folder.error}</p>}
+          </section> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />,
           library: (
             <div className="ats-empty">
@@ -136,7 +151,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </div>
           ),
         }}
-        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: '未打开项目', terminal: '本地自检', library: '本地创作记录' }}
+        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检', library: '本地创作记录' }}
       />
     </>
   )

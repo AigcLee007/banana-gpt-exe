@@ -1,4 +1,5 @@
 import { _electron, expect, test } from '@playwright/test'
+import { mkdirSync, realpathSync } from 'node:fs'
 import type {} from '../../src/workbench/runtime/contracts'
 
 test('project tasks, drafts and interrupted replies stay with the original login across restart', async ({}, info) => {
@@ -110,9 +111,34 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(tree.locator('.ats-project').first()).toContainText('云岫茶社')
         await page.mouse.move(1, 1)
         await page.screenshot({path: info.outputPath('project.png')})
+        const directory = info.outputPath('春茶官网')
+        mkdirSync(directory)
+        await app.evaluate(({ dialog, BrowserWindow }, root) => {
+          let attempt = 0
+          dialog.showOpenDialog = async (parent, options) => {
+            if (parent !== BrowserWindow.getAllWindows()[0] || options?.properties?.join() !== 'openDirectory') throw Error('unexpected picker')
+            attempt++
+            if (attempt === 2) return { canceled: true, filePaths: [] }
+            return { canceled: false, filePaths: [root] }
+          }
+        }, realpathSync.native(directory))
+        await button('项目目录').click()
+        await button('选择文件夹').click()
+        const heading = page.getByRole('heading', { name: '春茶官网', exact: true })
+        await expect(heading).toBeVisible()
+        await page.mouse.move(1, 1)
+        await page.screenshot({ path: info.outputPath('folder.png') })
+        await button('更换目录').click()
+        await expect(button('更换目录')).toBeEnabled()
+        await expect(heading).toBeVisible()
+        await expect(page.locator('#atstudio')).not.toContainText(directory)
+        await button('解除绑定').click()
+        await button('选择文件夹').click()
+        await expect(heading).toBeVisible()
         await button('项目操作云岫茶社').click()
         await expect(button('取消固定')).toBeVisible()
         await button('归档项目').click()
+        await expect(button('选择文件夹')).toBeVisible()
         await expect(tree).not.toContainText('云岫茶社')
         await expect(editor).toHaveValue('')
         await page.reload()

@@ -50,6 +50,35 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   const [login, setLogin] = useState<StoredConnection | null>(null)
   const [snapshot, setSnapshot] = useState<WorkspaceData>()
   const [warning, setWarning] = useState('')
+  const [folder, setFolder] = useState({ label: '', busy: false, error: '' })
+  const folderRequest = useRef(0)
+  function clearFolder() {
+    folderRequest.current++
+    setFolder({ label: '', busy: false, error: '' })
+  }
+  async function changeFolder(remove = false) {
+    const owner = current.current
+    if (!owner) return
+    const task = owner.data.active
+    const ticket = ++folderRequest.current
+    setFolder(previous => ({ ...previous, busy: true, error: '' }))
+    try {
+      if (remove) {
+        await window.workbench!.releaseProject(owner.session, task)
+        if (ticket === folderRequest.current) clearFolder()
+        return
+      }
+      const selected = await window.workbench!.chooseProject(owner.session, task)
+      if (ticket === folderRequest.current) {
+        setFolder(previous => ({ label: selected?.label ?? previous.label, busy: false, error: '' }))
+      }
+    } catch (error) {
+      if (ticket !== folderRequest.current) return
+      const stale = String(error).endsWith('STALE_PROFILE')
+      setFolder(previous => ({ label: stale ? '' : previous.label, busy: false,
+        error: stale ? '任务已变化，请重新打开工作台。' : remove ? '解除失败，请重新打开工作台。' : '此目录不可用，请选择普通项目文件夹。' }))
+    }
+  }
   const current = useRef<Session | null>(null)
   const guest = useRef({ guestDraft, clearGuest })
   guest.current = { guestDraft, clearGuest }
@@ -58,6 +87,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   // task's edits. IPC writes are synchronous in the main process, in send order.
   async function commit(owner: Session, data: WorkspaceData, save = true, draft?: string) {
     if (owner !== current.current) return false
+    if (owner.data.active !== data.active) clearFolder()
     // A pending or failed full save must never be acknowledged by a draft-only write.
     const draftOnly = owner.clean && draft !== undefined
     if (!draftOnly) owner.clean = false
@@ -81,6 +111,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     } catch {
       if (current.current === owner && owner.data === data) {
         owner.clean = false
+        if (!draftOnly) clearFolder()
         setWarning('工作区未保存，请检查系统存储和账户连接。')
       }
       return false
@@ -94,13 +125,17 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     setLogin(null)
     setSnapshot(undefined)
     setWarning('')
+    clearFolder()
     async function load() {
       const status = await bridge!.connectionStatus()
       if (!live) return
       setLogin(status)
       if (!status?.persistent) return
       const { session, data } = await bridge!.openWorkspace()
-      if (!live) return
+      if (!live) {
+        void bridge!.leaveWorkspace(session).catch(() => {})
+        return
+      }
       const initial = restoreWorkspace(data, guest.current.guestDraft)
       if (data && guest.current.guestDraft) {
         const task = { ...emptyTask(initial.tasks.find(t => t.id === initial.active)!.project), draft: guest.current.guestDraft }
@@ -120,6 +155,8 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       live = false
       const owner = current.current
       current.current = null
+      folderRequest.current++
+      if (owner) void bridge.leaveWorkspace(owner.session).catch(() => {})
       owner?.runs.forEach(run => run.abort())
     }
   }, [generation])
@@ -227,7 +264,12 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     }
   }
   return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
-    stop: () => active && current.current?.runs.get(active.id)?.abort(),
+    folder, changeFolder,
+    stop: () => {
+      if (!active) return
+      current.current?.runs.get(active.id)?.abort()
+      if (folder.label || folder.busy) void changeFolder(true)
+    },
     draft: (draft: string) => {
       const owner = current.current
       if (!owner || active?.id !== owner.data.active) return
