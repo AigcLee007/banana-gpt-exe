@@ -163,6 +163,11 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 核对本站 H3 任务与当前持久连接相符，主进程使用系统加密生成只绑定该配置和本地、远端任务 ID 的密文，读回校验成功才交给 IndexedDB 单事务替换。任务自身持有密文，断开工作台不影响恢复。终态移除任务密文，删除记录时一并删除。此前手动查询建立的工作台快照仍按断开连接规则删除。
 - [x] 在任务写入队列中处理迁移，保护取消和收藏操作。覆盖读回失败、任务替换、工作台关闭和系统授权不可用。在授权不可用时暂停续查，重新授权后再进视频创作页。
 
+第八批在启用工作台的原生桌面为普通本站 H3 新建任务启用加密。旧版设置仍保留原 Key，提交继续使用现有适配器。授权失败后改为保留任务、显式重新授权。
+
+- [x] 提交前验证系统加密读回，排队记录不写原 Key。提交成功后先保存远端 ID 和待授权标记，再将绑定该任务的密文写回，提交后加密失败不重复生成。远端受理到本地保存 ID 之间仍有中断窗口。
+- [x] 已加密任务遇到 401、403 或系统无法解密时暂停。连接窗口使用当前已持久化的本站 Key 发起只读查询，校验响应状态、远端 ID 和连接代次，成功后才替换凭据。失败保留原记录。未覆盖真实网关和旧版本回滚。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
