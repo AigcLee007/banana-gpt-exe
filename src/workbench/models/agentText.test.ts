@@ -16,6 +16,26 @@ async function fixture(models = AGENT_TEXT_MODELS.map(item => item.model)) {
   return { conn, request, job }
 }
 
+it('limits workspace text choices to supported, currently authorized IDs and checks again on send', async () => {
+  const { conn, request, job } = await fixture(['gpt-6-astra'])
+  request.mockResolvedValueOnce(Response.json({ data: [{ id: 'gpt-6-astra' }, { id: 'unknown', private: key }] }))
+  expect(await conn.textOptions()).toEqual({ accountId: job.accountId, mask: '****', models: ['gpt-6-astra'] })
+  request.mockResolvedValueOnce(Response.json({ data: [] }))
+  await expect(conn.submitAgentText(job)).rejects.toThrow('MODEL_UNAVAILABLE')
+  expect(request.mock.calls.every(([url]) => url.endsWith('/models'))).toBe(true)
+})
+
+it('discards a late workspace model list after navigation', async () => {
+  const { conn, request } = await fixture()
+  let finish!: (response: Response) => void
+  request.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  const result = conn.textOptions()
+  await vi.waitFor(() => expect(request).toHaveBeenCalled())
+  conn.invalidate()
+  finish(Response.json({ data: [{ id: 'gpt-6-astra' }] }))
+  await expect(result).rejects.toThrow()
+})
+
 it.each(AGENT_TEXT_MODELS)('uses the selected login and text-only Responses request for $model', async ({ model }) => {
   const { conn, request, job } = await fixture()
   expect(await conn.submitAgentText({ ...job, model })).toEqual({ text: '回复' })

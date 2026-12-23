@@ -35,6 +35,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       connectionStatus: () => ipcRenderer.invoke('workbench:connectionStatus'),
       connect: key => ipcRenderer.invoke('workbench:connect', key),
       importProfile: key => ipcRenderer.invoke('workbench:importProfile', key),
+      textOptions: () => ipcRenderer.invoke('workbench:textOptions'),
       disconnect: () => ipcRenderer.invoke('workbench:disconnect'),
       refreshModels: () => ipcRenderer.invoke('workbench:refreshModels'),
       queryBalance: () => ipcRenderer.invoke('workbench:queryBalance'),

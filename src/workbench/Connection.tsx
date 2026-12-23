@@ -224,7 +224,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
               ))}
             </ul>
           ) : (
-            <p>{report.authorized ? '原生线路尚未核验，暂未开放工作台调用。' : '当前密钥没有可用模型。'}</p>
+            <p>{report.authorized ? '请在工作台输入框选择可用文本模型。其他原生线路尚未核验。' : '当前密钥没有可用模型。'}</p>
           )}
         </section>
       )}

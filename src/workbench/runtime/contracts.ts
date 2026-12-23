@@ -44,6 +44,7 @@ export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export interface WorkbenchBridge {
   imageAccount(): Promise<{accountId:string; mask:string}>
   agentAccount(): Promise<{accountId:string; mask:string}>
+  textOptions(): Promise<{accountId:string; mask:string; models:string[]}>
   submitAgentText(job: {
     localId: string
     accountId: string

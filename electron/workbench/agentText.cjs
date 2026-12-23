@@ -1,12 +1,13 @@
 const { origin, fetchModels, readJson } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
+const textModels = ['gpt-6-astra', 'gpt-6.1-sol']
 
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field))
 
 function valid(job) {
   if (!exact(job, ['accountId', 'localId', 'model', 'input']) || !validLocalId(job.accountId) ||
-      !validLocalId(job.localId) || !['gpt-6-astra', 'gpt-6.1-sol'].includes(job.model) ||
+      !validLocalId(job.localId) || !textModels.includes(job.model) ||
       !Array.isArray(job.input) || job.input.length > 101 || job.input.length % 2 !== 1) return false
   let size = 0
   for (const [index, item] of job.input.entries()) {
@@ -145,4 +146,4 @@ function createAgentText(request, selectedKey, lifetime) {
     },
   }
 }
-module.exports = { createAgentText }
+module.exports = { createAgentText, textModels }

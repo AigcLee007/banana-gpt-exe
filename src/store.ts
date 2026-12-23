@@ -3175,6 +3175,37 @@ async function buildAgentApiInput(conversation: AgentConversation, currentRound:
   return input
 }
 
+// The desktop composer has its own draft and selection. Never read or reset
+// the gallery inputs, classic editor, attachments or their active conversation.
+export function submitWorkbenchText(id: string | null, prompt: string, accountId: string, model: AppSettings['agentTextModel']) {
+  const state = useStore.getState()
+  const text = prompt.trim()
+  if (!state.agentConversationsLoaded || !text || !accountId || !window.workbench?.submitAgentText) return
+  const now = Date.now()
+  const conversation = id ? state.agentConversations.find(c => c.id === id) : createAgentConversation(now)
+  if (!conversation || conversation.rounds.some(r => !r.workbenchText || r.status === 'running')) return
+  const path = getActiveAgentRounds(conversation)
+  const round: AgentRound = {
+    id: genId(), userMessageId: genId(), workbenchText: true, index: path.length + 1,
+    parentRoundId: path.at(-1)?.id ?? null, prompt: text, inputImageIds: [], outputTaskIds: [],
+    status: 'running', error: null, createdAt: now, finishedAt: null,
+  }
+  const next: AgentConversation = {
+    ...conversation, activeRoundId: round.id, updatedAt: now,
+    title: id ? conversation.title : createAgentConversationTitle(text, conversation.title),
+    rounds: [...conversation.rounds, round],
+    messages: [...conversation.messages, {
+      id: round.userMessageId, roundId: round.id, content: text, role: 'user', createdAt: now,
+    }],
+  }
+  useStore.setState({ agentConversations: id
+    ? state.agentConversations.map(c => c.id === id ? next : c)
+    : [...state.agentConversations, next] })
+  const settings = { ...state.settings, agentTextModel: model }
+  void executeAgentRound(next.id, round.id, DEFAULT_PARAMS, settings, createFixedAgentProfile(getActiveApiProfile(settings)), accountId)
+  return next.id
+}
+
 export async function submitAgentMessage(account?: { accountId: string }) {
   const state = useStore.getState()
   const { settings, prompt, inputImages, maskDraft, params, showToast } = state
@@ -4252,7 +4283,7 @@ async function executeAgentRound(
         : [...current.messages, assistantMessage],
     }))
 
-    useStore.getState().showToast(outputIds.length > 0 ? 'Agent 已生成图片' : 'Agent 已回复', 'success')
+    if (!agentAccountId) useStore.getState().showToast(outputIds.length > 0 ? 'Agent 已生成图片' : 'Agent 已回复', 'success')
   } catch (err) {
     if (controller.signal.aborted) {
       if (markAgentRoundStopped(conversationId, roundId)) {

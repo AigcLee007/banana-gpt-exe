@@ -66,6 +66,7 @@ function registerConnection(ipc, getMain, getConnection) {
     downloadH3: ['downloadH3', args => args.length === 1 && validH3(args[0])],
     pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],
     connectionStatus: ['status', empty],
+    textOptions: ['textOptions', empty],
     connect: ['connect', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     importProfile: ['importProfile', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     disconnect: ['disconnect', empty],

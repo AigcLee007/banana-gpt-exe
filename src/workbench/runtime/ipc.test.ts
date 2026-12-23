@@ -175,6 +175,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'submitAgentText',
     'submitH3',
     'submitImage',
+    'textOptions',
   ])
   const first = vi.fn(),
     second = vi.fn()

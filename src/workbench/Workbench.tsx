@@ -25,6 +25,14 @@ type Props = {
   branch?: string
   changes?: number
   models?: string[]
+  text?: {
+    label?: string
+    status: string
+    running: boolean
+    picker: ReactNode
+    onStop: () => void
+  }
+  onNew?: () => void
   decorations?: ReactNode
   ready?: boolean
   onSettings: () => void
@@ -45,6 +53,7 @@ export function Workbench(props: Props) {
   function start() {
     setMenu(null)
     setView('both')
+    props.onNew?.()
     setPrompt('')
     input.current?.focus()
   }
@@ -65,12 +74,13 @@ export function Workbench(props: Props) {
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', key)
     }
-  }, [setPrompt])
+  }, [setPrompt, props.onNew])
   function open(next: Panel) {
     setPanel(next)
     if (view === 'chat') setView('both')
   }
   function proceed() {
+    if (props.text && (!props.text.label || props.text.running)) return
     if (prompt.trim()) props.onContinue(prompt)
   }
   return (
@@ -133,7 +143,7 @@ export function Workbench(props: Props) {
             <Icon name="folder" />
             <span>{props.project}</span>
             <em>/</em>
-            <strong>{props.title}</strong>
+            <strong className="truncate">{props.title}</strong>
             {props.branch && (
               <button className="ats-icon ats-more" onClick={() => open('changes')} aria-label="任务信息">
                 <Icon name="more" />
@@ -180,6 +190,7 @@ export function Workbench(props: Props) {
                     }
                   }}
                   placeholder={
+                    props.text ? '输入需求，按 Enter 发送，Shift + Enter 换行…' :
                     props.models ? '继续输入需求，或用 @ 引用文件…' : '输入需求，在经典 Agent 中确认发送…'
                   }
                 />
@@ -194,11 +205,11 @@ export function Workbench(props: Props) {
                     onClick={() => setMenu(menu === 'modes' ? null : 'modes')}
                   >
                     <Icon name="agent" />
-                    <span>Agent</span>
+                    <span>{props.text ? '对话' : 'Agent'}</span>
                     <Icon name="down" />
                   </button>
                   <span className="ats-gap" />
-                  <button
+                  {props.text?.picker ?? <button
                     className="ats-model"
                     data-wb="model"
                     aria-expanded={menu === 'models'}
@@ -210,15 +221,15 @@ export function Workbench(props: Props) {
                   >
                     <span>{model ?? (props.onConnection ? '工作台连接' : '模型设置')}</span>
                     <Icon name="down" />
-                  </button>
+                  </button>}
                   <button
                     className="ats-send"
                     data-wb="send"
-                    disabled={!prompt.trim()}
-                    onClick={proceed}
-                    aria-label="转至经典 Agent 确认"
+                    disabled={!props.text?.running && (!prompt.trim() || Boolean(props.text && !props.text.label))}
+                    onClick={props.text?.running ? props.text.onStop : proceed}
+                    aria-label={props.text ? props.text.running ? '停止生成' : '发送消息' : '转至经典 Agent 确认'}
                   >
-                    <Icon name="send" />
+                    {props.text?.running ? <span className="ats-stop" /> : <Icon name="send" />}
                   </button>
                 </div>
                 {menu && (
@@ -245,7 +256,7 @@ export function Workbench(props: Props) {
               <div className="ats-context" data-wb="context">
                 <button disabled>
                   <Icon name="shield" />
-                  <span>{props.branch ? '默认权限' : '仅转交草稿'}</span>
+                  <span>{props.text?.status ?? (props.branch ? '默认权限' : '仅转交草稿')}</span>
                   <Icon name="down" />
                 </button>
                 <span className="ats-gap" />
