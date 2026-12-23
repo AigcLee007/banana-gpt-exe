@@ -8,6 +8,7 @@ async function siteGet(path, key, request, signal, deadline, content = false) {
   try {
     response = await request(origin + path, {
       method: 'GET', redirect: content ? 'manual' : 'error', credentials: 'omit',
+      ...(path.startsWith('/v1/dashboard/billing/') ? { cache: 'no-store' } : {}),
       headers: { Authorization: 'Bearer ' + key },
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     })
@@ -61,6 +62,45 @@ async function fetchModels(key, request = globalThis.fetch, signal) {
   }
 }
 
+
+// Same units and field priority as queryApiKeyBalance in src/lib/api.ts.
+// Missing or malformed bills must never appear as a real zero balance.
+function billingPoints(payload, usdFields, centFields = []) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      payload.error || payload.success === false) throw Error('BAD_BALANCE')
+  for (const field of [...usdFields, ...centFields]) {
+    const raw = payload[field]
+    if (raw == null) continue
+    if (typeof raw !== 'number' && !(typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw.trim())))
+      throw Error('BAD_BALANCE')
+    const usd = Number(raw) / (centFields.includes(field) ? 100 : 1)
+    const points = Math.floor(usd * 12.5)
+    if (!Number.isSafeInteger(points) || usd < 0) throw Error('BAD_BALANCE')
+    return points
+  }
+  throw Error('BAD_BALANCE')
+}
+
+async function fetchBalance(key, request, signal) {
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const end = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()]
+    .map(part => String(part).padStart(2, '0')).join('-')
+  const cancel = new AbortController()
+  const combined = AbortSignal.any([signal, cancel.signal])
+  const get = path => readSite('/v1/dashboard/billing/' + path, key, request, combined, 'BAD_BALANCE')
+  try {
+    const [total, used] = await Promise.all([
+      get('subscription').then(data => billingPoints(data,
+        ['hard_limit_usd', 'system_hard_limit_usd', 'soft_limit_usd', 'total_quota_usd'])),
+      get('usage?start_date=2023-01-01&end_date=' + end).then(data => billingPoints(data,
+        ['used_amount_usd', 'total_usage_usd', 'total_amount_usd'], ['total_usage', 'used_amount', 'total_amount'])),
+    ])
+    return { total, used, remaining: Math.max(0, total - used) }
+  } finally {
+    cancel.abort()
+  }
+}
 
 function validH3(task) {
   return task && typeof task === 'object' && !Array.isArray(task) &&
@@ -123,4 +163,4 @@ async function fetchH3Content(remoteId, key, request, signal) {
   throw Error('BAD_CONTENT')
 }
 
-module.exports = { readJson, origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission }
+module.exports = { readJson, origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission }

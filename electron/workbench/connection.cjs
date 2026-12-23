@@ -1,5 +1,5 @@
 const { createImages } = require('./imageSubmit.cjs')
-const { origin, fetchModels, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
+const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 
@@ -99,6 +99,21 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     principal: () => current()?.credentialRef ?? 'local',
     accountSignal: () => !recovery.signal.aborted && current() ? account.signal : null,
     status: () => display(current()),
+    async queryBalance() {
+      const active = current()
+      if (!active) throw Error('NO_CREDENTIAL')
+      const signal = AbortSignal.any([controller.signal, account.signal])
+      const key = vault.resolve({ ...scope, credentialRef: active.credentialRef })
+      let result
+      try {
+        result = await fetchBalance(key, request, signal)
+      } catch (error) {
+        if (signal.aborted) throw Error('STALE_PROFILE')
+        throw error
+      }
+      if (signal.aborted || current()?.credentialRef !== active.credentialRef) throw Error('STALE_PROFILE')
+      return result
+    },
     async connect(key) {
       resetRequests()
       const signal = controller.signal
