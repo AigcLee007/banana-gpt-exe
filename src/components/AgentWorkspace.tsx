@@ -1287,8 +1287,8 @@ export default function AgentWorkspace() {
                               <CopyIcon className="w-4 h-4" />
                             </AgentActionButton>
                             {portalManaged && round?.status === 'done' && message.content.trim() && <AgentAnswerAssetButton key={`${conversation.id}:${message.id}`} conversationId={conversation.id} message={message} />}
-                            <AgentActionButton tooltip={round?.workbenchText ? '编辑原消息并确认扣费账户' : round?.status === 'error' ? '重试本轮' : '重新生成'} disabled={conversationIsRunning} className="p-1.5 rounded-md text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors" onClick={() => {
-                              if (round?.workbenchText) {
+                            <AgentActionButton tooltip={round?.workbenchText || round?.workbenchImageTool ? '编辑原消息并确认扣费账户' : round?.status === 'error' ? '重试本轮' : '重新生成'} disabled={conversationIsRunning} className="p-1.5 rounded-md text-gray-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors" onClick={() => {
+                              if (round?.workbenchText || round?.workbenchImageTool) {
                                 if (useStore.getState().prompt.trim() || useStore.getState().inputImages.length || useStore.getState().maskDraft) {
                                   useStore.getState().showToast('请先处理输入框中的草稿和附件。', 'info')
                                   return

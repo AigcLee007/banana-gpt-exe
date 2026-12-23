@@ -428,6 +428,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
   return {
     id: round.id,
     ...(round.workbenchText === true ? { workbenchText: true } : {}),
+    ...(round.workbenchImageTool === true ? { workbenchImageTool: true } : {}),
     ...(round.midjourneyParams && typeof round.midjourneyParams === 'object' ? { midjourneyParams: { ...round.midjourneyParams } } : {}),
     ...(typeof round.midjourneyModel === 'string' && isMidjourneyModel(round.midjourneyModel) ? { midjourneyModel: round.midjourneyModel } : {}),
     index: typeof round.index === 'number' ? round.index : fallbackIndex + 1,
@@ -3175,7 +3176,7 @@ async function buildAgentApiInput(conversation: AgentConversation, currentRound:
   return input
 }
 
-export async function submitAgentMessage(account?: { accountId: string }) {
+export async function submitAgentMessage(account?: { accountId: string }, imageTool?: { accountId: string; model: string }) {
   const state = useStore.getState()
   const { settings, prompt, inputImages, maskDraft, params, showToast } = state
   const normalizedSettings = normalizeSettings(settings)
@@ -3195,6 +3196,26 @@ export async function submitAgentMessage(account?: { accountId: string }) {
     showToast('工作台纯文本对话不支持图片或遮罩，请先移除附件。', 'error')
     return
   }
+  if (imageTool) {
+    const image = getActiveApiProfile(createAgentImageSettings(normalizedSettings))
+    if (account || !imageTool.accountId || !canUseAgentAccount(getActiveApiProfile(normalizedSettings)) ||
+        !canUseImageAccount(image) || imageTool.model !== image.model ||
+        (await window.workbench!.imageAccount().catch(() => null))?.accountId !== imageTool.accountId) {
+      showToast('工作台生图账户或模型已变更，请重新选择。', 'error')
+      return
+    }
+    const latest = useStore.getState()
+    if (latest.settings !== settings || latest.activeAgentConversationId !== state.activeAgentConversationId ||
+        latest.prompt !== prompt || latest.inputImages !== inputImages || latest.maskDraft !== maskDraft ||
+        latest.appMode !== 'agent' || latest.agentEditingRoundId !== state.agentEditingRoundId) {
+      showToast('对话或输入已变化，请确认后重新发送。', 'info')
+      return
+    }
+    if (maskDraft && (isWorkbenchGemini(image.model) || isWorkbenchBananaImages(image.model))) {
+      showToast('工作台 Nano Banana 生图不支持遮罩编辑，请改用参考图。', 'error')
+      return
+    }
+  }
   if (!account && validateApiProfile(activeProfile)) {
     showToast(`请先完善请求 API 配置：${validateApiProfile(activeProfile)}`, 'error')
     state.setShowSettings(true)
@@ -3208,7 +3229,8 @@ export async function submitAgentMessage(account?: { accountId: string }) {
   }
 
   const conversation = getActiveAgentConversation()
-  if (conversation.rounds.some(round => Boolean(round.workbenchText) !== Boolean(account))) {
+  if (conversation.rounds.some(round => Boolean(round.workbenchText) !== Boolean(account) ||
+      Boolean(round.workbenchImageTool) !== Boolean(imageTool))) {
     showToast('请使用本对话原有的密钥模式，或新建对话后切换。', 'error')
     return
   }
@@ -3275,6 +3297,7 @@ export async function submitAgentMessage(account?: { accountId: string }) {
   const round: AgentRound = {
     id: roundId,
     ...(account ? { workbenchText: true } : {}),
+    ...(imageTool ? { workbenchImageTool: true } : {}),
     ...(!account && isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
     index: shouldAppendToEditingRound && editingRound ? editingRound.index : parentPath.length + 1,
     parentRoundId,
@@ -3338,12 +3361,12 @@ export async function submitAgentMessage(account?: { accountId: string }) {
     void generateAgentConversationTitle(conversation.id, trimmedPrompt, inputImageIds, requestSettings, activeProfile, fallbackTitle)
   }
 
-  void executeAgentRound(conversation.id, roundId, normalizedParams, requestSettings, activeProfile, account?.accountId)
+  void executeAgentRound(conversation.id, roundId, normalizedParams, requestSettings, activeProfile, account?.accountId, imageTool)
 }
 
 export async function regenerateAgentAssistantMessage(conversationId: string, roundId: string) {
   const state = useStore.getState()
-  if (state.agentConversations.find(item => item.id === conversationId)?.rounds.some(round => round.workbenchText)) {
+  if (state.agentConversations.find(item => item.id === conversationId)?.rounds.some(round => round.workbenchText || round.workbenchImageTool)) {
     state.showToast('请编辑原消息并确认工作台扣费账户后发送。', 'info')
     return
   }
@@ -3467,6 +3490,7 @@ async function executeAgentRound(
   requestSettings: AppSettings,
   activeProfile: ApiProfile,
   agentAccountId?: string,
+  imageTool?: { accountId: string; model: string },
 ) {
   const startedAt = Date.now()
   const controller = new AbortController()
@@ -3490,8 +3514,15 @@ async function executeAgentRound(
       : conversation.messages.find((message) => message.roundId === roundId && message.role === 'assistant') ?? null
     const assistantMessageId = existingAssistantMessage?.id ?? genId()
     const shouldStreamAssistantMessage = Boolean(agentAccountId) || activeProfile.streamImages === true
-    const imageRequestSettings = createAgentImageSettings(requestSettings)
+    if (Boolean(round.workbenchImageTool) !== Boolean(imageTool)) throw Error('请重新选择工作台生图账户。')
+    const imageRequestSettings = createAgentImageSettings(imageTool
+      ? { ...nativeTextSettings(requestSettings.agentTextModel), agentImageModel: imageTool.model }
+      : requestSettings)
     const imageProfile = getActiveApiProfile(imageRequestSettings)
+    if (imageTool && (imageProfile.model !== imageTool.model || !canUseImageAccount(imageProfile))) {
+      throw Error('工作台生图线路不可用，请重新选择。')
+    }
+    let imageToolFailure: Error | undefined
     let visionaryTimeoutError: Seedream55VisionaryTimeoutError | null = null
     const streamingTaskIds: string[] = []
     const taskIdByToolCallId = new Map<string, string>()
@@ -3524,7 +3555,9 @@ async function executeAgentRound(
       const existingTaskId = taskIdByToolCallId.get(toolCallId)
       if (existingTaskId) return existingTaskId
 
-      const existingTask = useStore.getState().tasks.find((task) => task.agentToolCallId === toolCallId)
+      const existingTask = useStore.getState().tasks.find((task) => task.agentToolCallId === toolCallId &&
+        task.agentConversationId === conversationId && task.agentRoundId === roundId &&
+        Boolean(task.workbenchImage) === Boolean(imageTool))
       if (existingTask) {
         taskIdByToolCallId.set(toolCallId, existingTask.id)
         attachTaskToAgentRound(existingTask.id)
@@ -3534,6 +3567,7 @@ async function executeAgentRound(
       const task: TaskRecord = {
         id: genId(),
         prompt: taskPrompt,
+        ...(imageTool ? { workbenchImage: true } : {}),
         params: { ...params, n: 1 },
         apiProvider: imageProfile.provider,
         apiProfileId: imageProfile.id,
@@ -3697,8 +3731,12 @@ async function executeAgentRound(
       let result: Awaited<ReturnType<typeof callImageApi>>
       try {
         if (visionaryTimeoutError) throw visionaryTimeoutError
+        if (imageToolFailure) throw imageToolFailure
         result = await callImageApi({
           settings: imageRequestSettings,
+          ...(imageTool ? { sourceMode: 'agent' as const, nativeImage: {
+            accountId: imageTool.accountId, localId: genId(), signal: opts.signal,
+          } } : {}),
           prompt: replaceImageMentionsForApi(opts.prompt, opts.referenceImageDataUrls.length),
           params: opts.taskParams,
           inputImageDataUrls: opts.referenceImageDataUrls,
@@ -3714,6 +3752,7 @@ async function executeAgentRound(
             : undefined,
         })
       } catch (err) {
+        if (imageTool) imageToolFailure = err instanceof Error ? err : Error('工作台生图结果未知，请核对本站记录。')
         if (err instanceof Seedream55VisionaryTimeoutError) visionaryTimeoutError = err
         if (err instanceof MidjourneyTaskError) {
           const localId = taskIdByToolCallId.get(opts.toolCallId)
@@ -4157,6 +4196,7 @@ async function executeAgentRound(
       }
 
       if (visionaryTimeoutError) throw visionaryTimeoutError
+      if (imageToolFailure) throw imageToolFailure
 
       for (const fc of continueFunctionCalls) {
         toolCallsUsed += 1

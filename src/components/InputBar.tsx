@@ -680,10 +680,28 @@ export default function InputBar() {
   type Billing = 'legacy' | 'loading' | 'missing' | {accountId:string;mask:string;model:string}
   const [imageBilling, setImageBilling] = useState<Billing>('legacy')
   const [agentBilling, setAgentBilling] = useState<Billing>('legacy')
+  const [toolBilling, setToolBilling] = useState<Billing>('legacy')
+  const toolRequest = useRef(0)
+  useLayoutEffect(() => {
+    toolRequest.current++
+    setToolBilling('legacy')
+  }, [appMode, activeAgentConversationId])
+  const requiresTool = !!activeAgentConversation?.rounds.some(round => round.workbenchImageTool)
+  const toolSelected = appMode === 'agent' && (requiresTool || toolBilling !== 'legacy')
+  const toolAvailable = showAgentAccount && canUseImageAccount(getActiveApiProfile(paramsNormalizationSettings))
+  const toolChoice = toolAvailable && typeof toolBilling === 'object' && toolBilling.model === agentImageModel ? toolBilling : undefined
+  async function selectToolAccount() {
+    const request = ++toolRequest.current
+    setToolBilling('loading')
+    try {
+      const { accountId, mask } = await window.workbench!.imageAccount()
+      if (request === toolRequest.current) setToolBilling({ accountId, mask, model: agentImageModel })
+    } catch { if (request === toolRequest.current) setToolBilling('missing') }
+  }
   const billing = showAgentAccount ? agentBilling : imageBilling
   const setBilling = showAgentAccount ? setAgentBilling : setImageBilling
   const billingModel = showAgentAccount ? settings.agentTextModel : activeProfile.model
-  const usingAccount = (showImageAccount || showAgentAccount) && billing !== 'legacy'
+  const usingAccount = !toolSelected && (showImageAccount || showAgentAccount) && billing !== 'legacy'
   const textOnly = showAgentAccount && (usingAccount || Boolean(activeAgentConversation?.rounds.some(round => round.workbenchText)))
   const chosen = usingAccount && typeof billing === 'object' && billing.model === billingModel ? billing : undefined
   async function selectBilling() {
@@ -693,7 +711,8 @@ export default function InputBar() {
       setBilling({...account,model:billingModel})
     } catch { setBilling('missing') }
   }
-  const hasSubmitApiConfig = usingAccount || textOnly ? Boolean(chosen) : Boolean(activeProfile.apiKey)
+  const hasSubmitApiConfig = toolSelected ? Boolean(toolChoice && !textOnly && currentActiveProfile.apiKey)
+    : usingAccount || textOnly ? Boolean(chosen) : Boolean(activeProfile.apiKey)
   const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning && !compressingReferences)
   const submitButtonAriaLabel = activeAgentIsRunning
     ? '停止生成'
@@ -707,12 +726,13 @@ export default function InputBar() {
   const submitCurrentMode = useCallback(() => {
     if (appMode === 'agent') {
       if (textOnly && !chosen) return
-      void submitAgentMessage(chosen)
+      if (toolSelected && (!toolChoice || textOnly)) return
+      void submitAgentMessage(chosen, toolChoice)
     } else {
       if (usingAccount && !chosen) return
       void submitTask(chosen ? {imageAccount:chosen} : undefined)
     }
-  }, [appMode, textOnly, usingAccount, chosen])
+  }, [appMode, textOnly, usingAccount, chosen, toolSelected, toolChoice])
   const stopActiveAgentResponse = useCallback(() => {
     stopAgentResponse(activeAgentConversationId)
   }, [activeAgentConversationId])
@@ -2380,11 +2400,26 @@ export default function InputBar() {
             {portalManaged && <span>收起输入框</span>}
           </button>
 
+          {appMode === 'agent' && !textOnly && (toolSelected || (toolAvailable && !activeAgentConversation?.rounds.length)) && (
+            <div data-agent-tool-billing className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={toolBilling !== 'legacy'} disabled={toolBilling === 'loading' || activeAgentIsRunning}
+                  onChange={event => { if (event.target.checked) void selectToolAccount(); else setToolBilling('legacy') }} />
+                生图工具使用工作台账户
+              </label>
+              <span aria-live="polite">{toolChoice ? `生图从 ${toolChoice.mask} 扣费，可多次调用。文字、标题和搜索仍用原配置。`
+                : !toolAvailable ? '请切换到支持工作台生图的本站模型。'
+                : toolBilling === 'loading' ? '正在核对连接…'
+                : toolSelected ? '请重新选择工作台生图账户。' : '文字和生图可分别扣费。'}</span>
+              {toolSelected && toolAvailable && toolBilling !== 'loading' &&
+                <button type="button" className="text-blue-500" disabled={activeAgentIsRunning} onClick={selectToolAccount}>选择生图账户</button>}
+            </div>
+          )}
           {(showImageAccount || showAgentAccount) && (
             <div data-image-billing={showImageAccount || undefined} data-agent-billing={showAgentAccount || undefined}
               className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 pr-10 text-xs text-gray-600 dark:text-gray-300">
               <label className="flex cursor-pointer items-center gap-1.5">
-                <input type="checkbox" checked={usingAccount} disabled={billing === 'loading'}
+                <input type="checkbox" checked={usingAccount} disabled={billing === 'loading' || toolSelected}
                   onChange={event => { if (event.target.checked) void selectBilling(); else setBilling('legacy') }} />
                 使用工作台密钥{showAgentAccount && '（纯文本）'}
               </label>
@@ -2395,7 +2430,8 @@ export default function InputBar() {
                   {AGENT_TEXT_MODELS.map(item => <option key={item.model} value={item.model}>{item.label}</option>)}
                 </select>
               )}
-              <span aria-live="polite">{chosen ? showAgentAccount ? `账户 ${chosen.mask} 扣费 · 发送当前分支文本，不生图、不联网搜索` : `本站生图将从账户 ${chosen.mask} 扣费` :
+              <span aria-live="polite">{toolSelected ? (currentActiveProfile.apiKey ? '文字使用设置中的 API 配置' : '请先在设置中配置文字请求的密钥') :
+                chosen ? showAgentAccount ? `账户 ${chosen.mask} 扣费 · 发送当前分支文本，不生图、不联网搜索` : `本站生图将从账户 ${chosen.mask} 扣费` :
                 billing === 'legacy' ? (textOnly ? '请重新选择工作台账户后继续对话' : '当前使用设置中的 API 配置') : billing === 'loading' ? '正在核对连接…' :
                 billing === 'missing' ? '请先在工作台连接中验证并保存密钥' : '模型已变更，请重新选择'}</span>
               {usingAccount && billing !== 'loading' && <button type="button" className="text-blue-500" onClick={selectBilling}>重新选择</button>}

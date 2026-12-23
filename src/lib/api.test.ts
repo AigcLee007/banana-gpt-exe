@@ -2230,6 +2230,20 @@ describe('bananaModels', () => {
 describe('native Gemini image account', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
   const nativeImage = {localId:'gallery-task',accountId:'login',signal:new AbortController().signal}
+  it('only accepts isolated keyless settings for an Agent image tool and never retries via fetch', async () => {
+    const submitImage = vi.fn().mockRejectedValue(Error('STALE_PROFILE'))
+    vi.stubGlobal('window', { workbench: { submitImage } })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('renderer request'))
+    const settings = createGeminiSettings('gemini-3-pro-image-preview', { baseUrl: 'https://vip.aittco.com/v1', apiProxy: false })
+    const opts = { settings, nativeImage, sourceMode: 'agent' as const, prompt: 'cup', inputImageDataUrls: [], params: { ...DEFAULT_PARAMS, n: 1 } }
+    await expect(callImageApi(opts)).rejects.toThrow('配置已变更')
+    expect(submitImage).not.toHaveBeenCalled()
+    settings.apiKey = ''
+    settings.profiles[0].apiKey = ''
+    await expect(callImageApi(opts)).rejects.toThrow('账户已变更')
+    expect(submitImage).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
   it.each(['gemini-3-pro-image-preview','nano-banana-2.1-L','gemini-nano-banana-3-offical','gemini-nano-banana-3'])(
     'routes %s through IPC without old keys and preserves all output formats',async model=>{
       const submitImage = vi.fn(async (_job:unknown)=>({partial:false,images:[

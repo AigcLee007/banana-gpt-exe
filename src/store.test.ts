@@ -118,6 +118,60 @@ import { cleanStaleAgentInputDrafts, clearFailedTasks, deleteAgentRoundFromConve
 const imageA = { id: 'image-a', dataUrl: 'data:image/png;base64,a' }
 const imageB = { id: 'image-b', dataUrl: 'data:image/png;base64,b' }
 
+describe('classic Agent workbench image tools', () => {
+  const tool = { accountId: 'session-image-only', model: 'gemini-3-pro-image-preview' }
+  beforeEach(() => {
+    vi.stubGlobal('window', { workbench: { agentAccount: vi.fn(), imageAccount: async () => tool } })
+    const profile = createDefaultOpenAIProfile({ id: 'legacy', apiKey: 'legacy-test-only', baseUrl: 'https://vip.aittco.com/v1' })
+    useStore.setState({ settings: normalizeSettings({ ...DEFAULT_SETTINGS, profiles: [profile], activeProfileId: profile.id,
+      agentImageModel: tool.model }), appMode: 'agent', tasks: [], agentConversations: [], activeAgentConversationId: null,
+      agentEditingRoundId: null, prompt: 'cup', inputImages: [], maskDraft: null, params: DEFAULT_PARAMS, showToast: vi.fn() })
+    vi.mocked(callImageApi).mockReset().mockResolvedValue({ images: ['data:image/png;base64,QQ=='] })
+    vi.mocked(callAgentResponsesApi).mockReset()
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+  it.each(['generate_image', 'generate_image_batch'])('isolates %s billing and prevents legacy replay', async name => {
+    const item = { id: 'cup', prompt: 'cup' }
+    vi.mocked(callAgentResponsesApi).mockResolvedValueOnce({ text: '', images: [], outputItems: [{
+      type: 'function_call', name, call_id: 'img', arguments: JSON.stringify(name === 'generate_image' ? item : { images: [item] }),
+    }] }).mockResolvedValueOnce({ text: 'done', images: [], outputItems: [] })
+    await submitAgentMessage(undefined, tool)
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('done'))
+    expect(vi.mocked(callAgentResponsesApi).mock.calls[0][0].profile.apiKey).toBe('legacy-test-only')
+    const opts = vi.mocked(callImageApi).mock.calls[0][0]
+    expect(opts).toMatchObject({ sourceMode: 'agent', nativeImage: { accountId: tool.accountId },
+      settings: { apiKey: '', model: tool.model, customProviders: [], profiles: [{ apiKey: '', apiProxy: false }] } })
+    expect(JSON.stringify(opts)).not.toContain('legacy-test-only')
+    const { tasks, agentConversations } = useStore.getState()
+    expect(tasks[0].workbenchImage).toBe(true)
+    expect(JSON.stringify([tasks, agentConversations])).not.toContain(tool.accountId)
+    await retryTask(tasks[0])
+    await regenerateAgentAssistantMessage(agentConversations[0].id, agentConversations[0].rounds[0].id)
+    useStore.setState({ prompt: 'more' })
+    await submitAgentMessage()
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(callAgentResponsesApi).toHaveBeenCalledTimes(2)
+  })
+  it('refuses stale image accounts and model changes before any request', async () => {
+    await submitAgentMessage(undefined, { ...tool, accountId: 'previous' })
+    await submitAgentMessage(undefined, { ...tool, model: 'other' })
+    expect(callAgentResponsesApi).not.toHaveBeenCalled()
+    expect(callImageApi).not.toHaveBeenCalled()
+    expect(useStore.getState().prompt).toBe('cup')
+  })
+  it('ends the round on an uncertain workbench image result without asking the model to retry', async () => {
+    vi.mocked(callAgentResponsesApi).mockResolvedValue({ text: '', images: [], outputItems: [{
+      type: 'function_call', name: 'generate_image', call_id: 'uncertain', arguments: '{"id":"cup","prompt":"cup"}',
+    }] })
+    vi.mocked(callImageApi).mockRejectedValueOnce(Error('请核对本站记录'))
+    await submitAgentMessage(undefined, tool)
+    await vi.waitFor(() => expect(useStore.getState().agentConversations[0]?.rounds[0]?.status).toBe('error'))
+    expect(callImageApi).toHaveBeenCalledTimes(1)
+    expect(callAgentResponsesApi).toHaveBeenCalledTimes(1)
+    expect(useStore.getState().tasks[0]).toMatchObject({ status: 'error', workbenchImage: true })
+  })
+})
+
 describe('Seedream 5.5 image tasks', () => {
   beforeEach(async () => {
     const profile = createDefaultOpenAIProfile({ id: 'seedream55', apiKey: 'test-key', model: 'seedream-v5.5' })

@@ -21,7 +21,9 @@ export { normalizeBaseUrl } from './devProxy'
 
 export async function callImageApi(opts: CallApiOptions): Promise<CallApiResult> {
   const profile = getActiveApiProfile(opts.settings)
-  if (opts.nativeImage && (!canUseImageAccount(profile) || opts.sourceMode !== 'gallery' || opts.params.n !== 1)) {
+  const nativeAgentTool = opts.sourceMode === 'agent' && !profile.apiKey && !profile.apiProxy &&
+    !opts.settings.apiKey && opts.settings.profiles.length === 1 && !opts.settings.customProviders.length
+  if (opts.nativeImage && (!canUseImageAccount(profile) || (opts.sourceMode !== 'gallery' && !nativeAgentTool) || opts.params.n !== 1)) {
     throw Error('工作台生图配置已变更，未提交。')
   }
   if (profile.provider === 'openai' && isMidjourneyModel(profile.model)) {
