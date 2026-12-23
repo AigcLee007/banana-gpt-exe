@@ -1,7 +1,7 @@
 import type { ModelDescriptor } from '../models/selection'
 
 export type StoredConnection = { mask: string; persistent: boolean }
-export type ConnectionResult = StoredConnection & { authorized: number; models: ModelDescriptor[] }
+export type ConnectionResult = StoredConnection & { authorized: number; models: ModelDescriptor[]; unchanged?: true }
 export interface WorkbenchEvent {
   runId: string
   seq: number

@@ -29,6 +29,30 @@ function setup(request = vi.fn(async () => reply())) {
   const conn = createConnection({ vault, request, verified: [row], revoke })
   return { vault, conn, request, revoke }
 }
+it('revalidates a repeated import without rotating the principal or stopping a running task', async () => {
+  const { conn, request, vault, revoke } = setup()
+  await conn.connect(key)
+  const first = conn.principal()
+  expect(await conn.connect(key)).toMatchObject({ unchanged: true, authorized: 2 })
+  expect(conn.principal()).toBe(first)
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(vault.save).toHaveBeenCalledOnce()
+  expect(revoke).toHaveBeenCalledOnce()
+})
+it('allows verified replacement when an old record cannot be decrypted', async () => {
+  const {conn,vault}=setup()
+  const latest=vault.latest
+  vault.latest=vi.fn(latest).mockImplementationOnce(()=>{throw Error('CREDENTIAL_UNAVAILABLE')})
+  expect(await conn.connect(key)).toMatchObject({authorized:2})
+  expect(vault.save).toHaveBeenCalledOnce()
+})
+it('keeps a temporary principal when the same key is submitted again',async()=>{
+  const {conn,vault,revoke}=setup()
+  vault.latest=()=>({persistent:false,credentialRef:'temporary',mask:'••••'})
+  expect(await conn.connect(key)).toMatchObject({unchanged:true,persistent:false})
+  expect(vault.save).not.toHaveBeenCalled()
+  expect(revoke).not.toHaveBeenCalled()
+})
 it('loads only the fixed site, persists on success and exposes no secrets or unverified capabilities', async () => {
   const { conn, vault, request, revoke } = setup()
   const info = await conn.connect(key)

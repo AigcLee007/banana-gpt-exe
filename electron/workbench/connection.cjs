@@ -45,11 +45,21 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       const signal = controller.signal
       const allowed = await fetchModels(key, request, signal)
       if (signal.aborted) throw Error('STALE_PROFILE')
-      const item = vault.save({ ...scope, apiKey: key })
-      revoke()
+      let previous
+      let unchanged = false
+      try {
+        previous = current()
+        unchanged = Boolean(previous && vault.resolve({ ...scope, credentialRef: previous.credentialRef }) === key)
+      } catch (error) {
+        // A damaged prior version must not block saving a freshly verified replacement.
+        if (error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
+      }
+      const item = unchanged ? previous : vault.save({ ...scope, apiKey: key })
+      if (!unchanged) revoke()
       seed = { revision: item.credentialRef, allowed }
       try {
-        return await refresh()
+        const result = await refresh()
+        return unchanged ? { ...result, unchanged: true } : result
       } finally {
         if (!signal.aborted) seed = null
       }
