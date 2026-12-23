@@ -10,7 +10,7 @@ function setup() {
   const contents = Object.assign(new EventEmitter(), { id: 7, isDestroyed: () => false })
   const project = {
     projectId: 'project', revoke: vi.fn(),
-    inspect: vi.fn((path: string) => path === 'a.txt' ? 'v1' : null),
+    inspect: vi.fn((path: string): string | null => path === 'a.txt' ? 'v1' : null),
   }
   const state = {
     projectId: 'project', accountId: 'account', mode: 'code', permission: 'default', modelId: 'model',
