@@ -51,6 +51,17 @@ function createAuthorization({
   contents.on('render-process-gone', revoke)
   contents.on('destroyed', revoke)
 
+  function leaseAllows(tool) {
+    try {
+      if (!revoked && sandboxLease.authorize(
+        { runId, projectId: bound.projectId, accountId: bound.accountId },
+        tool === 'patch' ? 'write' : 'read',
+      ) === true && !revoked) return true
+    } catch { /* a failed probe invalidates the review */ }
+    revoke()
+    return false
+  }
+
   function snapshot(call) {
     if (revoked || !validCall(call)) return null
     try {
@@ -62,28 +73,15 @@ function createAuthorization({
       }
       const { toolCallId, tool, path, patch } = call
       if (revoked || evaluate({ ...bound, tool }, { ...state.gates, project: true }) === 'deny') return null
-      let sandboxed
-      try {
-        sandboxed = sandboxLease.authorize(
-          { runId, projectId: bound.projectId, accountId: bound.accountId },
-          tool === 'patch' ? 'write' : 'read',
-        ) === true
-      } catch {
-        revoke()
-        return null
-      }
-      if (!sandboxed) {
-        revoke()
-        return null
-      }
-      const gates = { ...state.gates, sandbox: sandboxed, project: true }
+      if (!leaseAllows(tool)) return null
+      const gates = { ...state.gates, sandbox: true, project: true }
       const targetVersion = project.inspect(path)
       if (!nonempty(targetVersion) || revoked) return null
       const action = {
         ...bound, runId, windowId, toolCallId, tool, targetVersion,
         args: JSON.stringify({ path, patch }),
       }
-      return { action, gates }
+      return { action, gates, path }
     } catch {
       revoke()
       return null
@@ -105,7 +103,24 @@ function createAuthorization({
     return queue.resolve(reply, view?.action, view?.gates)
   }
 
-  return { check, resolve, revoke }
+  // Main-process only. Consume the reply now and recheck the same locked read
+  // immediately before handoff. Never persist or send this closure over IPC.
+  function prepareRead(reply, call) {
+    const view = snapshot(call)
+    if (!queue.resolve(reply, view?.action, view?.gates) || view.action.tool !== 'read') return null
+    const { toolCallId, targetVersion } = view.action
+    const reviewed = { toolCallId, tool: 'read', path: view.path }
+    let used = false
+    return function take() {
+      if (used) return false
+      used = true
+      const current = snapshot(reviewed)
+      return current?.action.targetVersion === targetVersion &&
+        evaluate(current.action, current.gates) === 'ask' && leaseAllows('read')
+    }
+  }
+
+  return { check, resolve, prepareRead, revoke }
 }
 
 module.exports = { createAuthorization }

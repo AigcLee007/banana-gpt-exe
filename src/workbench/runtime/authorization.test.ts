@@ -6,14 +6,14 @@ const { createAuthorization } = createRequire(import.meta.url)('../../../electro
 const patch = { toolCallId: 'call', tool: 'patch', path: 'a.txt', patch: 'change' }
 const read = { toolCallId: 'read', tool: 'read', path: 'a.txt' }
 
-function setup() {
+function setup(permission = 'default') {
   const contents = Object.assign(new EventEmitter(), { id: 7, isDestroyed: () => false })
   const project = {
     projectId: 'project', revoke: vi.fn(),
     inspect: vi.fn((path: string): string | null => path === 'a.txt' ? 'v1' : null),
   }
   const state = {
-    projectId: 'project', accountId: 'account', mode: 'code', permission: 'default', modelId: 'model',
+    projectId: 'project', accountId: 'account', mode: 'code', permission, modelId: 'model',
     gates: { workspace: true, account: true, model: true, system: true, budget: true, sandbox: true },
   }
   const run = new AbortController()
@@ -34,6 +34,44 @@ function setup() {
   }
   return { auth, ask, state, project, contents, options, run, account, selection, sandboxLease }
 }
+
+function reviewedRead() {
+  const context = setup('ask')
+  const { approvalId } = context.auth.check(read)
+  const reply = { runId: 'run', approvalId, decision: 'accept' }
+  const take = context.auth.prepareRead(reply, read)
+  expect(typeof take).toBe('function')
+  expect(context.auth.prepareRead(reply, read)).toBeNull()
+  return { ...context, take }
+}
+
+it('permits one final check only for the reviewed read', () => {
+  const { take } = reviewedRead()
+  expect(take()).toBe(true)
+  expect(take()).toBe(false)
+  const { auth, ask } = setup()
+  const reply = ask()
+  expect(auth.prepareRead(reply, patch)).toBeNull()
+  expect(auth.resolve(reply, patch)).toBe(false)
+})
+
+it.each(['run', 'account', 'selection', 'version', 'budget', 'lease', 'during-inspect'] as const)(
+  'rejects a reviewed read when %s changes before handoff', reason => {
+    const context = reviewedRead()
+    const { take, state, project, sandboxLease } = context
+    if (reason === 'version') project.inspect.mockReturnValueOnce('v2')
+    else if (reason === 'budget') state.gates.budget = false
+    else if (reason === 'lease') sandboxLease.authorize.mockReturnValueOnce(false)
+    else if (reason === 'during-inspect') project.inspect.mockImplementationOnce(() => {
+      sandboxLease.authorize.mockReturnValueOnce(false)
+      return 'v1'
+    })
+    else context[reason].abort()
+    expect(take()).toBe(false)
+    state.gates.budget = true
+    expect(take()).toBe(false)
+  },
+)
 
 it('builds the review from trusted state and the actual file, and consumes it once', () => {
   const { auth, ask } = setup()
