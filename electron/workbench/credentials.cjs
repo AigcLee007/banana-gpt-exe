@@ -296,7 +296,13 @@ function openVault({ filename, safeStorage, platform = process.platform }) {
       typeof record.remoteId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(record.remoteId) ? record.remoteId : null
   }
 
-  return { reserveH3, saveReceipt, h3Receipt, save, freeze, frozen, sealTask, openTask, latest, resolve, forget, close }
+  function workspace(scope) {
+    const active = latest(scope)
+    if (!active?.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+    const key = resolve({ ...scope, credentialRef: active.credentialRef })
+    return require('./workspaceStorage.cjs').workspaceStorage(database(), safeStorage, scope, key)
+  }
+  return { workspace, reserveH3, saveReceipt, h3Receipt, save, freeze, frozen, sealTask, openTask, latest, resolve, forget, close }
 }
 
 module.exports = { snapshot, openVault }

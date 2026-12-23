@@ -9,7 +9,8 @@ const reply = () => Response.json({ status: 'completed', output: [message], priv
 async function fixture(models = AGENT_TEXT_MODELS.map(item => item.model)) {
   const request = vi.fn(async (url: string, _options: RequestInit) => url.endsWith('/models')
     ? Response.json({ data: models.map(id => ({ id })) }) : reply())
-  const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key }
+  const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key,
+    workspace: () => ({ read: () => null }) }
   const conn = createConnection({ vault, request, revoke: vi.fn() })
   const { accountId } = await conn.agentAccount()
   const job = { accountId, localId: 'turn', model: AGENT_TEXT_MODELS[0].model, input: [{ role: 'user', content: '你好' }] }
@@ -19,7 +20,9 @@ async function fixture(models = AGENT_TEXT_MODELS.map(item => item.model)) {
 it('limits workspace text choices to supported, currently authorized IDs and checks again on send', async () => {
   const { conn, request, job } = await fixture(['gpt-6-astra'])
   request.mockResolvedValueOnce(Response.json({ data: [{ id: 'gpt-6-astra' }, { id: 'unknown', private: key }] }))
-  expect(await conn.textOptions()).toEqual({ accountId: job.accountId, mask: '****', models: ['gpt-6-astra'] })
+  const { session } = conn.openWorkspace()
+  await expect(conn.textOptions('stale')).rejects.toThrow('STALE_PROFILE')
+  expect(await conn.textOptions(session)).toEqual({ accountId: job.accountId, mask: '****', models: ['gpt-6-astra'] })
   request.mockResolvedValueOnce(Response.json({ data: [] }))
   await expect(conn.submitAgentText(job)).rejects.toThrow('MODEL_UNAVAILABLE')
   expect(request.mock.calls.every(([url]) => url.endsWith('/models'))).toBe(true)
@@ -29,7 +32,7 @@ it('discards a late workspace model list after navigation', async () => {
   const { conn, request } = await fixture()
   let finish!: (response: Response) => void
   request.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-  const result = conn.textOptions()
+  const result = conn.textOptions(conn.openWorkspace().session)
   await vi.waitFor(() => expect(request).toHaveBeenCalled())
   conn.invalidate()
   finish(Response.json({ data: [{ id: 'gpt-6-astra' }] }))

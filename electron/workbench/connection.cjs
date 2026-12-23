@@ -79,7 +79,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     directory.clear(scope.profileId)
   }
 
+  let workspace = null
   function endAccountLifetime() {
+    workspace = null
     account.abort()
     account = new AbortController()
   }
@@ -100,6 +102,20 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     principal: () => current()?.credentialRef ?? 'local',
     accountSignal: () => !recovery.signal.aborted && current() ? account.signal : null,
     status: () => display(current()),
+    openWorkspace() {
+      const active = current()
+      if (!active) throw Error('NO_CREDENTIAL')
+      if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+      const storage = vault.workspace(scope)
+      const data = storage.read()
+      const session = require('node:crypto').randomUUID()
+      workspace = { storage, session, ref: active.credentialRef }
+      return { session, data }
+    },
+    saveWorkspace(session, data) {
+      if (!workspace || workspace.session !== session || workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
+      workspace.storage.write(data)
+    },
     async queryBalance() {
       const active = current()
       if (!active) throw Error('NO_CREDENTIAL')
@@ -149,11 +165,13 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     h3Account: () => selectAccount('h3'),
     imageAccount: () => selectAccount('image'),
     agentAccount: () => selectAccount('agent'),
-    async textOptions() {
+    async textOptions(session) {
+      if (!workspace || workspace.session !== session ||
+          workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
       const signal = controller.signal
       const selected = await selectAccount('agent')
       const allowed = await fetchModels(selectedKey('agent', selected.accountId), request, signal)
-      if (signal.aborted || selections.get('agent')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
+      if (signal.aborted || workspace?.session !== session || selections.get('agent')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
       return { ...selected, models: textModels.filter(id => allowed.some(item => item.id === id)) }
     },
     ...createAgentText(request, id => selectedKey('agent', id), () => controller.signal),

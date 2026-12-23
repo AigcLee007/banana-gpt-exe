@@ -162,6 +162,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'listModels',
     'nextImage',
     'onEvent',
+    'openWorkspace',
     'pollH3',
     'protectH3',
     'queryBalance',
@@ -169,6 +170,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'refreshModels',
     'replay',
     'resumeH3',
+    'saveWorkspace',
     'sealH3',
     'start',
     'stop',
@@ -251,6 +253,9 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   )
   const list = handlers.get('workbench:listModels')
   const balance = handlers.get('workbench:queryBalance')
+  await expect(handlers.get('workbench:openWorkspace')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(handlers.get('workbench:saveWorkspace')(event, '../other', {})).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(handlers.get('workbench:textOptions')(event)).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:agentAccount')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:submitAgentText')({ ...event, senderFrame: {} }, { localId: 'turn' })).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:cancelAgentText')(event, '../bad')).rejects.toThrow('WORKBENCH_DENIED')
