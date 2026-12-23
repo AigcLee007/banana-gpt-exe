@@ -71,7 +71,7 @@ test('new workspace sends selected text in place, stops and restores without rep
     expect((await calls())[1]).toMatch(/^gpt-6.1-sol\|春茶官网设计提案\|一盏春山.*\|再写一段短片脚本$/s)
     expect((await calls())[2]).toBe('cancelled')
     await page.reload()
-    await page.getByRole('button', { name: '春茶官网设计提案' }).click()
+    await page.locator('.ats-pages').getByText('春茶官网设计提案').click()
     await expect(answer).toBeVisible()
     await expect(picker).toHaveText('选择模型')
     expect(await calls()).toHaveLength(3)

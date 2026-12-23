@@ -1356,7 +1356,7 @@ html:has(#root > #atstudio) {
   background: white;
   border-radius: 2px;
 }
-#atstudio .ats-tree { overflow: auto; min-height: 92px; padding-bottom: 16px; }
+#atstudio .ats-tree { overflow: auto; min-height: 92px; scrollbar-width: thin; }
 #atstudio .ats-project { display: flex; align-items: center; }
 #atstudio .ats-project .ats-icon { flex: none; width: 24px; height: 24px; color: var(--mute); }
 #atstudio .ats-project .ats-n { padding-right: 4px; }
@@ -1374,3 +1374,19 @@ html:has(#root > #atstudio) {
 #atstudio .ats-create button { padding: 5px 10px; font-size: var(--xs); }
 #atstudio .ats-create button[type=submit] { background: var(--lav); color: var(--ac); }
 #atstudio .ats-save-warning { padding: 12px; color: var(--red); background: var(--soft); border-radius: 8px; }
+#atstudio .ats-nav > .ats-label:has(~ .ats-tree) { margin-top: 9px; }
+#atstudio .ats-tree .ats-label { margin-top: 10px; }
+#atstudio .ats-tree .ats-n { gap: 6px; padding-left: 8px; min-height: 31px; }
+#atstudio .ats-tree .ats-pages button { min-height: 28px; }
+#atstudio .ats-tree .ats-recents .ats-n { padding-right: 4px; }
+#atstudio .ats-tree .ats-recents { padding-bottom: 2px; }
+#atstudio .ats-task-row, #atstudio .ats-task-actions { display: flex; align-items: center; }
+#atstudio .ats-task-row .ats-icon { flex: none; width: 24px; padding: 0; margin: 0; justify-content: center; color: var(--mute); }
+#atstudio .ats-task-actions button { padding: 0; justify-content: center; color: var(--ac); background: var(--lav); }
+#atstudio .ats-tree .ats-recents small { flex-shrink: 0; margin-left: auto; max-width: 45%; color: var(--mute); font-size: 11px; }
+@media (hover: hover) {
+  #atstudio .ats-tree :is(.ats-project, .ats-task-row):not(:hover, :focus-within) > .ats-icon {
+    margin-left: -24px;
+    opacity: 0;
+  }
+}

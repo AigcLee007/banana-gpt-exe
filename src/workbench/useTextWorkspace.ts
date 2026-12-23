@@ -7,11 +7,16 @@ import type { TextChoice } from './TextChat'
 import { canPersistDraft } from './workspaceStore'
 
 function emptyTask(project: string): TextTask {
-  return { id: crypto.randomUUID(), project, draft: '', turns: [] }
+  return { id: crypto.randomUUID(), project, draft: '', turns: [], opened: Date.now() }
 }
 
 export function taskTitle(task: TextTask) {
-  return task.turns[0]?.prompt.replace(/\s+/g, ' ').slice(0, 40) || (task.draft ? '未发送草稿' : '新建任务')
+  return task.title || task.turns[0]?.prompt.replace(/\s+/g, ' ').slice(0, 40) || (task.draft ? '未发送草稿' : '新建任务')
+}
+
+function activate(data: WorkspaceData, id: string) {
+  const opened = Math.max(Date.now(), ...data.tasks.map(t => (t.opened ?? 0) + 1))
+  return { ...data, active: id, tasks: data.tasks.map(t => t.id === id ? { ...t, opened } : t) }
 }
 
 export function restoreWorkspace(saved: WorkspaceData | null, draft = ''): WorkspaceData {
@@ -107,15 +112,41 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   }
   function select(id: string) {
     const owner = current.current
-    if (owner) void commit(owner, { ...owner.data, active: id })
+    if (owner?.data.tasks.some(t => t.id === id && !t.archived)) void commit(owner, activate(owner.data, id))
+  }
+  function rename(kind: 'project' | 'task', id: string, value: string) {
+    const owner = current.current
+    const name = value.trim()
+    if (!owner || !name || name.length > 80) return
+    if (kind === 'task') return void edit(id, task => ({ ...task, title: name }))
+    const data = owner.data
+    if (data.projects.some(p => p.id !== id && p.name === name)) return
+    void commit(owner, { ...data, projects: data.projects.map(p => p.id === id ? { ...p, name } : p) })
+  }
+  function archive(id: string, archived: boolean) {
+    const owner = current.current
+    const task = owner?.data.tasks.find(t => t.id === id)
+    if (!owner || !task || owner.runs.has(id) || Boolean(task.archived) === archived) return
+    const data = { ...owner.data, tasks: owner.data.tasks.map(t => t.id === id ? { ...t, archived } : t) }
+    if (archived && data.active !== id) return void commit(owner, data)
+    let next = id
+    if (archived) {
+      const sibling = data.tasks.find(t => t.project === task.project && !t.archived)
+      const target = sibling ?? (data.tasks.length >= 5000 ? data.tasks.find(t => !t.archived) : emptyTask(task.project))
+      if (!target) return setWarning('任务已达上限，请先恢复另一项任务。')
+      if (!sibling && data.tasks.length < 5000) data.tasks.unshift(target)
+      next = target.id
+    }
+    void commit(owner, activate(data, next))
   }
   function create(project: string, name?: string) {
     const owner = current.current
     if (!owner) return
     const data = owner.data
+    if (data.tasks.length >= 5000 || (name && data.projects.length >= 500)) return setWarning('项目或任务数量已达上限。')
     const task = emptyTask(project)
-    void commit(owner, { active: task.id, tasks: [task, ...data.tasks],
-      projects: name ? [...data.projects, { id: project, name }] : data.projects })
+    void commit(owner, activate({ active: task.id, tasks: [task, ...data.tasks],
+      projects: name ? [...data.projects, { id: project, name }] : data.projects }, task.id))
   }
   const active = snapshot?.tasks.find(task => task.id === snapshot.active)
   async function send(choice: TextChoice) {
@@ -154,7 +185,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       finish()
     }
   }
-  return { login, snapshot, active, session: current.current?.session, warning, select, create, send,
+  return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, send,
     stop: () => active && current.current?.runs.get(active.id)?.abort(),
     draft: (draft: string) => { if (active) void edit(active.id, task => ({ ...task, draft })) },
   }

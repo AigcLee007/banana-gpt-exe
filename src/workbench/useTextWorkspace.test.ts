@@ -58,6 +58,8 @@ it('keeps the updater busy during a background turn and only updates its origina
   await act(async () => state.draft('第一项'))
   let pending!: Promise<void>
   await act(async () => { pending = state.send(choice) })
+  await act(async () => state.archive(id, true))
+  expect(state.active!.id).toBe(id)
   await act(async () => state.create('p2', '第二个项目'))
   await act(async () => state.draft('第二项'))
   expect(hasDesktopWork()).toBe(true)
@@ -66,5 +68,29 @@ it('keeps the updater busy during a background turn and only updates its origina
   expect(state.active).toMatchObject({ draft: '第二项', turns: [] })
   await act(async () => state.select(id))
   expect(state.active!.turns[0]).toMatchObject({ answer: '第一项答复', status: 'done' })
+  act(() => root.unmount())
+})
+
+it('keeps same-name tasks independent, restores drafts and always has a visible selection', async () => {
+  const { root, submitAgentText } = await mount()
+  const a = state.active!.id
+  await act(async () => state.rename('project', 'local', '  官网  '))
+  await act(async () => state.rename('task', a, '首页'))
+  await act(async () => state.draft('第一版'))
+  await act(async () => state.create('p2', '商城'))
+  const b = state.active!.id
+  await act(async () => state.rename('project', 'p2', '官网'))
+  await act(async () => state.rename('task', b, '首页'))
+  expect(state.snapshot!.projects.map(p => p.name)).toEqual(['官网', '商城'])
+  await act(async () => state.select(a))
+  expect(state.active!.opened!).toBeGreaterThan(state.snapshot!.tasks.find(t => t.id === b)!.opened!)
+  await act(async () => state.archive(a, true))
+  expect(state.active!.project).toBe('local')
+  expect(state.active!.id).not.toBe(a)
+  await act(async () => state.select(a))
+  expect(state.active!.id).not.toBe(a)
+  await act(async () => state.archive(a, false))
+  expect(state.active).toMatchObject({ id: a, title: '首页', draft: '第一版' })
+  expect(submitAgentText).not.toHaveBeenCalled()
   act(() => root.unmount())
 })
