@@ -14,7 +14,7 @@ function sourceFor(task) {
 }
 
 // Never infer protocols from model names. Populate verified only after gateway qualification.
-function createConnection({ vault, request = globalThis.fetch, verified = [], revoke }) {
+function createConnection({ vault, request = globalThis.fetch, verified = [], revoke, folder }) {
   // Legacy video recovery is independent of the workbench login. Never substitute
   // the active login for the original task key or persist new keys on auto-resume.
   const recovery = new AbortController()
@@ -81,14 +81,18 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
   }
 
   let workspace = null
+  function release(owner) {
+    const previous = owner.selection
+    owner.selection = null
+    owner.picker = null
+    previous?.close()
+  }
   function setTask(owner, data) {
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
-    const previous = owner.selection
-    owner.selection = null
     owner.task = task?.id
     owner.project = task?.project
-    previous?.close()
+    release(owner)
   }
   function closeWorkspace() {
     const previous = workspace
@@ -139,10 +143,45 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       activeStorage(session)
       const owner = workspace
       if (!task || task !== owner.task) throw Error('STALE_PROFILE')
-      owner.selection?.close()
+      release(owner)
       if (workspace !== owner || task !== owner.task) throw Error('STALE_PROFILE')
       owner.selection = createProjectSelection({ dialog, userData, runSignal, accountSignal: account.signal })
       return owner.selection
+    },
+    async chooseProject(session, task) {
+      activeStorage(session)
+      const owner = workspace
+      if (!task || task !== owner.task) throw Error('STALE_PROFILE')
+      if (!folder || owner.pending) throw Error('PROJECT_UNAVAILABLE')
+      if (!owner.picker) {
+        const dialog = { showOpenDialog: async options => {
+          const result = await folder.dialog.showOpenDialog(options)
+          owner.canceled = result.canceled === true
+          return result
+        } }
+        owner.picker = this.projectSelection(session, task, {
+          dialog, userData: folder.userData, runSignal: new AbortController().signal,
+        })
+      }
+      const picker = owner.picker
+      owner.pending = true
+      try {
+        const chosen = await picker.choose()
+        activeStorage(session)
+        if (owner.picker !== picker || owner.task !== task) throw Error('STALE_PROFILE')
+        if (!chosen && !owner.canceled) throw Error('PROJECT_UNAVAILABLE')
+        return chosen ? { label: chosen.project.label } : null
+      } finally {
+        owner.pending = false
+      }
+    },
+    releaseProject(session, task) {
+      activeStorage(session)
+      if (workspace.task !== task) throw Error('STALE_PROFILE')
+      release(workspace)
+    },
+    leaveWorkspace(session) {
+      if (workspace?.session === session) closeWorkspace()
     },
     saveWorkspace(session, data) {
       const storage = activeStorage(session)

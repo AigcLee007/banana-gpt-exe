@@ -55,7 +55,7 @@ test('local self-check, stop, replay and restart in an isolated desktop profile'
       }),
     ).toBe(false)
     await expect(page.evaluate(() => window.workbench!.replay('../unauthorized', -1))).rejects.toThrow()
-    await expect(page.evaluate(() => window.workbench!.chooseProject())).rejects.toThrow()
+    await expect(page.evaluate(() => window.workbench!.chooseProject('invalid', 'task'))).rejects.toThrow()
     await page.screenshot({ path: info.outputPath('self-check.png') })
   } finally {
     await app.close()

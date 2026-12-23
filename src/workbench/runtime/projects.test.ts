@@ -197,3 +197,25 @@ it.each(['switch', 'archive', 'reopen', 'failed-save', 'logout'])('retires the s
   expect(await selection.choose()).toBeNull()
   expect(() => connection.projectSelection(session, 'a', options)).toThrow('STALE_PROFILE')
 })
+
+it.each(['release', 'leave', 'invalidate', 'close'])('folder picker returns only a label and rejects a late result on %s', async reason => {
+  const { createConnection } = load('../../../electron/workbench/connection.cjs')
+  const data = { active: 'a', tasks: [{ id: 'a', project: 'one' }] }
+  const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: [root] })) }
+  const connection = createConnection({ vault: { latest: () => ({ persistent: true, credentialRef: 'acct' }),
+    workspace: () => ({ read: () => data }), close: vi.fn() }, revoke: vi.fn(), folder: { dialog, userData } })
+  const { session } = connection.openWorkspace()
+  await expect(connection.chooseProject(session, 'b')).rejects.toThrow('STALE_PROFILE')
+  expect(dialog.showOpenDialog).not.toHaveBeenCalled()
+  expect(await connection.chooseProject(session, 'a')).toEqual({ label: 'project' })
+  dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+  expect(await connection.chooseProject(session, 'a')).toBeNull()
+  dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [userData] })
+  await expect(connection.chooseProject(session, 'a')).rejects.toThrow('PROJECT_UNAVAILABLE')
+  const late = connection.chooseProject(session, 'a')
+  if (reason === 'release') connection.releaseProject(session, 'a')
+  else if (reason === 'leave') connection.leaveWorkspace(session)
+  else connection[reason]()
+  await expect(late).rejects.toThrow('STALE_PROFILE')
+  if (reason !== 'release') await expect(connection.chooseProject(session, 'a')).rejects.toThrow('STALE_PROFILE')
+})

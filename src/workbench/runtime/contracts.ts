@@ -89,7 +89,9 @@ export interface WorkbenchBridge {
   stop(runId: string): Promise<void>
   decide(answer: Decision): Promise<void>
   replay(runId: string, afterSeq: number): Promise<WorkbenchEvent[]>
-  chooseProject(): Promise<{ projectId: string; label: string } | null>
+  chooseProject(session: string, task: string): Promise<{ label: string } | null>
+  releaseProject(session: string, task: string): Promise<void>
+  leaveWorkspace(session: string): Promise<void>
   onEvent(listener: (event: WorkbenchEvent) => void): () => void
 }
 declare global {

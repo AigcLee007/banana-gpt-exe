@@ -27,7 +27,6 @@ function register(ipc, getMain, getRuntime) {
     stop: args => args.length === 1 && validId(args[0]),
     replay: args => args.length === 2 && validId(args[0]) && Number.isSafeInteger(args[1]) && args[1] >= 0,
     decide: () => false,
-    chooseProject: () => false,
   }
   for (const [method, valid] of Object.entries(validators)) {
     ipc.handle('workbench:' + method, (event, ...args) => {
@@ -42,10 +41,11 @@ function register(ipc, getMain, getRuntime) {
 }
 const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE',
-  'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_RESULT_UNKNOWN'])
+  'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE'])
 
 function registerConnection(ipc, getMain, getConnection) {
   const empty = args => args.length === 0
+  const task = args => args.length === 2 && validId(args[0]) && validLocalId(args[1])
   const actions = {
     // Full payload validation happens in createSubmissions before any I/O.
     submitH3: ['submitH3', args => args.length === 1 && validLocalId(args[0]?.localId)],
@@ -67,6 +67,9 @@ function registerConnection(ipc, getMain, getConnection) {
     pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],
     connectionStatus: ['status', empty],
     openWorkspace: ['openWorkspace', empty],
+    chooseProject: ['chooseProject', task],
+    releaseProject: ['releaseProject', task],
+    leaveWorkspace: ['leaveWorkspace', args => args.length === 1 && validId(args[0])],
     saveWorkspace: ['saveWorkspace', args => args.length === 2 && validLocalId(args[0])],
     saveDraft: ['saveDraft', args => args.length === 3 && validLocalId(args[0]) && validLocalId(args[1]) &&
       typeof args[2] === 'string' && args[2].length <= 2097152],

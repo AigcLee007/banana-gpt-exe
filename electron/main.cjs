@@ -31,7 +31,13 @@ function getConnection() {
     filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
     safeStorage: require('electron').safeStorage,
   })
-  connection = createConnection({ vault, revoke: stopLocalCheck })
+  connection = createConnection({ vault, revoke: stopLocalCheck, folder: {
+    userData: app.getPath('userData'),
+    dialog: { showOpenDialog(options) {
+      if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
+      return dialog.showOpenDialog(mainWindow, { ...options, title: '为当前任务选择项目目录', buttonLabel: '选择目录' })
+    } },
+  } })
   return connection
 }
 

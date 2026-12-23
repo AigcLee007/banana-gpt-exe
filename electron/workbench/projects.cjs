@@ -90,7 +90,7 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
     }
 
     return {
-      projectId, inspect,
+      projectId, inspect, label: path.basename(root),
       matches: (relative, version) => typeof version === 'string' && inspect(relative) === version,
       revoke: () => { revoked = true },
     }

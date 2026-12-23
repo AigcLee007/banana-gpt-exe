@@ -125,7 +125,6 @@ it('only permits bounded diagnostic requests, rejects unknown fields and argumen
   }
   expect(() => call('start', request, 1)).toThrow()
   expect(() => call('decide', {})).toThrow()
-  expect(() => call('chooseProject')).toThrow()
   expect(() => call('stop', '../other')).toThrow()
   for (const after of [-1, NaN, '0', 2 ** 54]) expect(() => call('replay', request.runId, after)).toThrow()
   expect(runtime.start).not.toHaveBeenCalled()
@@ -159,6 +158,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'h3Receipt',
     'imageAccount',
     'importProfile',
+    'leaveWorkspace',
     'listModels',
     'nextImage',
     'onEvent',
@@ -168,6 +168,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'queryBalance',
     'reauthorizeH3',
     'refreshModels',
+    'releaseProject',
     'replay',
     'resumeH3',
     'saveDraft',
@@ -254,6 +255,13 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   )
   const list = handlers.get('workbench:listModels')
   const balance = handlers.get('workbench:queryBalance')
+  for (const method of ['chooseProject', 'releaseProject']) {
+    const run = handlers.get('workbench:' + method)
+    await expect(run(event)).rejects.toThrow('WORKBENCH_DENIED')
+    await expect(run(event, request.runId, '../outside')).rejects.toThrow('WORKBENCH_DENIED')
+    await expect(run(event, request.runId, 'task', 'path')).rejects.toThrow('WORKBENCH_DENIED')
+    await expect(run({ ...event, senderFrame: {} }, request.runId, 'task')).rejects.toThrow('WORKBENCH_DENIED')
+  }
   await expect(handlers.get('workbench:openWorkspace')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:saveWorkspace')(event, '../other', {})).rejects.toThrow('WORKBENCH_DENIED')
   const saveDraft = handlers.get('workbench:saveDraft')
