@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { encryptVideoTask } from '../videoStore'
 import { startupAudit } from './runtime/migrateCredentials'
 import type { WorkbenchBridge } from './runtime/contracts'
 import { auditVideoCredentials, queryH3, type H3Candidate } from './runtime/videoAudit'
@@ -9,7 +10,9 @@ export function LegacyAudit({ bridge, connected }: { bridge: WorkbenchBridge; co
   const [video, setVideo] = useState<Awaited<ReturnType<typeof auditVideoCredentials>>>()
   const settings = startupAudit()
 
-  async function inspect() {
+  const [notice, setNotice] = useState('')
+  async function inspect(protectedTask = false) {
+    setNotice(protectedTask ? '已加密此任务密钥，原记录中的明文已移除。' : '')
     setScanning(true)
     try {
       const found: H3Candidate[] = []
@@ -23,7 +26,7 @@ export function LegacyAudit({ bridge, connected }: { bridge: WorkbenchBridge; co
 
   return (
     <div className="wb-audit">
-      <button type="button" disabled={scanning} onClick={inspect} aria-expanded={!!video}>
+      <button type="button" disabled={scanning} onClick={() => inspect()} aria-expanded={!!video}>
         {scanning ? '正在检查…' : '检查旧版数据'}
       </button>
       {video && (
@@ -37,14 +40,15 @@ export function LegacyAudit({ bridge, connected }: { bridge: WorkbenchBridge; co
             <p>部分视频记录无法读取，暂时不能确认总数。</p>
           ) : (
             <p>
-              {video.withKey} 个视频任务保存了历史密钥，其中 {video.pendingWithKey} 个仍在处理。
+              {video.withKey} 个视频任务保存了明文密钥，其中 {video.pendingWithKey} 个仍在处理。
             </p>
           )}
           <small>检查仅在本机读取数据。更换工作台密钥不会修改旧配置，也不会重新提交视频任务。</small>
+          {notice && <p>{notice}</p>}
           {!scanning &&
             tasks.length > 0 &&
             (connected ? (
-              <Progress bridge={bridge} tasks={tasks} />
+              <Progress bridge={bridge} tasks={tasks} onEncrypted={() => inspect(true)} />
             ) : (
               <p>加密保存本站密钥后，可查询 H3 视频进度。</p>
             ))}
@@ -54,14 +58,28 @@ export function LegacyAudit({ bridge, connected }: { bridge: WorkbenchBridge; co
   )
 }
 
-function Progress({ bridge, tasks }: { bridge: WorkbenchBridge; tasks: H3Candidate[] }) {
+function Progress({
+  bridge,
+  tasks,
+  onEncrypted,
+}: {
+  bridge: WorkbenchBridge
+  tasks: H3Candidate[]
+  onEncrypted: () => Promise<void>
+}) {
   const [id, setId] = useState(tasks[0].id)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  async function check() {
+  const encrypted = tasks.find((task) => task.id === id)?.encrypted
+  async function check(encrypt = false) {
     setBusy(true)
     setMessage('')
     try {
+      if (encrypt) {
+        await encryptVideoTask(id, bridge)
+        await onEncrypted()
+        return
+      }
       const result = await queryH3(id, bridge)
       const labels = {
         queued: '排队中',
@@ -77,14 +95,14 @@ function Progress({ bridge, tasks }: { bridge: WorkbenchBridge; tasks: H3Candida
         setMessage('授权失效或权限不足，请重新验证任务原密钥。')
       else if (reason.endsWith('TASK_CHANGED')) setMessage('任务已变化，请重新检查旧版数据。')
       else if (reason.endsWith('CREDENTIAL_UNAVAILABLE')) setMessage('无法保存任务凭据，请检查系统授权。')
-      else setMessage('暂时无法查询，请稍后重试。')
+      else setMessage(encrypt ? '加密未完成，请重新检查旧版数据后重试。' : '暂时无法查询，请稍后重试。')
     } finally {
       setBusy(false)
     }
   }
   return (
     <div className="wb-h3">
-      <small>查询会加密保存匹配的任务密钥，仅向本站读取进度。</small>
+      <small>仅向本站查询进度。未迁移的任务会在工作台保存加密快照。</small>
       <select
         aria-label="H3 视频任务"
         value={id}
@@ -96,13 +114,24 @@ function Progress({ bridge, tasks }: { bridge: WorkbenchBridge; tasks: H3Candida
       >
         {tasks.map((task, index) => (
           <option key={task.id} value={task.id}>
-            H3 #{index + 1} {task.createdAt ? new Date(task.createdAt).toLocaleString() : ''}
+            H3 #{index + 1} {task.encrypted ? '已加密' : ''}{' '}
+            {task.createdAt ? new Date(task.createdAt).toLocaleString() : ''}
           </option>
         ))}
       </select>
-      <button type="button" onClick={check} disabled={busy}>
+      <button type="button" onClick={() => check()} disabled={busy}>
         {busy ? '正在查询…' : '查询 H3 进度'}
       </button>
+      {!encrypted && (
+        <>
+          <small>
+            加密将替换此任务的明文密钥。断开工作台后仍能续查，旧版客户端无法读取。完成或取消时移除任务密文。
+          </small>
+          <button type="button" disabled={busy} onClick={() => check(true)}>
+            加密此任务密钥
+          </button>
+        </>
+      )}
       {message && <p>{message}</p>}
     </div>
   )
