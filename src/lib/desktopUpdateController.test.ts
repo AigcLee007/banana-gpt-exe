@@ -6,17 +6,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const require = createRequire(import.meta.url)
 const { createUpdateController, getUpdateFeed, isTrustedUpdateSender } = require('../../electron/desktop-updater.cjs')
 
-function setup(enabled = true) {
+function setup(enabled = true, hasLocalRun = () => false) {
   const updater = Object.assign(new EventEmitter(), {
     checkForUpdates: vi.fn(async () => null), downloadUpdate: vi.fn(async () => []), quitAndInstall: vi.fn(),
     autoDownload: true, autoInstallOnAppQuit: true, channel: '', allowDowngrade: true, allowPrerelease: false,
   })
-  const controller = createUpdateController({ updater, currentVersion: '0.4.6-banana.20', enabled })
+  const controller = createUpdateController({ updater, currentVersion: '0.4.6-banana.20', enabled, hasLocalRun })
   return { updater, controller }
 }
 afterEach(() => vi.useRealTimers())
 
 describe('native desktop updater', () => {
+  it('checks main-process runs even if the renderer reports idle', async () => {
+    let active = true
+    const { updater, controller } = setup(true, () => active)
+    updater.emit('update-downloaded', { version: '0.4.6-banana.21' })
+    controller.setBusy(false)
+    expect((await controller.install()).ok).toBe(false)
+    expect(updater.quitAndInstall).not.toHaveBeenCalled()
+    active = false
+    expect((await controller.install()).ok).toBe(true)
+  })
   it.each([['win32', 'x64', 'win-x64']])('isolates %s %s update feed', (platform, arch, feed) => {
     expect(getUpdateFeed(platform, arch)).toBe(`https://m.aittco.com/downloads/updates/${feed}/`)
   })

@@ -25,7 +25,7 @@ function publicError(error) {
 }
 
 /** State machine independent of Electron, so download and install guards can be tested. */
-function createUpdateController({ updater, currentVersion, enabled = true }) {
+function createUpdateController({ updater, currentVersion, enabled = true, hasLocalRun = () => false }) {
   let state = { status: enabled ? 'idle' : 'unsupported', currentVersion }
   let busy = true // Fail closed until the renderer reports all active work.
   let checking = null
@@ -101,7 +101,7 @@ function createUpdateController({ updater, currentVersion, enabled = true }) {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     async install() {
       if (!enabled || disposed || !downloadedVersion || !['downloaded', 'error'].includes(state.status)) return { ok: false, message: '更新尚未下载完成。' }
-      if (busy) return { ok: false, message: '当前有任务或上传进行中，请完成后再重启更新。' }
+      if (busy || hasLocalRun()) return { ok: false, message: '当前有任务或上传进行中，请完成后再重启更新。' }
       publish({ status: 'installing', error: undefined, errorStage: undefined })
       try { updater.quitAndInstall(false, true); return { ok: true } }
       catch (error) { fail(error, 'install'); return { ok: false, message: publicError(error) } }

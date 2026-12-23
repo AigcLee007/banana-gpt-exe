@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, protocol, net, ipcMain } = require('electron')
+const { app, BrowserWindow, shell, protocol, net, ipcMain, dialog } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { EventEmitter } = require('node:events')
@@ -10,6 +10,49 @@ const { createUpdateController, getUpdateFeed, isTrustedUpdateSender } = require
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL)
 let mainWindow = null
 let desktopUpdates = null
+const localWorkbench = !isDev && process.env.AITTCO_WORKBENCH === '1'
+// Only one application may reconcile unfinished runs for a given userData path.
+if (localWorkbench && !app.requestSingleInstanceLock()) app.quit()
+if (localWorkbench) {
+  app.on('second-instance', () => {
+    if (mainWindow?.isMinimized()) mainWindow.restore()
+    mainWindow?.focus()
+  })
+}
+let runtime = null
+let journal = null
+
+function getRuntime() {
+  if (desktopUpdates?.getState().status === 'installing') throw new Error('Update in progress')
+  if (runtime) return runtime
+  // SQLite is optional for the legacy application. Never run without durable storage.
+  const { openJournal } = require('./workbench/journal.cjs')
+  const { createRuntime } = require('./workbench/runtime.cjs')
+  const db = openJournal(path.join(app.getPath('userData'), 'workbench', 'runtime.sqlite'))
+  try {
+    db.interrupt()
+    runtime = createRuntime(db, event => {
+      const contents = mainWindow?.webContents
+      if (contents && !contents.isDestroyed() && contents.mainFrame.url === 'app://local/index.html') {
+        contents.mainFrame.send('workbench:event', event)
+      }
+    })
+    journal = db
+    return runtime
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+function stopLocalCheck() {
+  try { runtime?.cancelActive() } catch {
+    // An interrupted run is reconciled on the next successful database open.
+    journal?.close()
+    journal = null
+    runtime = null
+  }
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -45,10 +88,28 @@ function createWindow() {
     },
   })
   mainWindow = win
-  win.webContents.on('did-start-navigation', (_event, _url, _inPlace, mainFrame) => {
-    if (mainFrame) desktopUpdates?.setBusy(true)
+  win.webContents.on('did-start-navigation', details => {
+    if (!details.isMainFrame) return
+    desktopUpdates?.setBusy(true)
+    stopLocalCheck()
   })
-  win.on('closed', () => { mainWindow = null; desktopUpdates?.setBusy(true) })
+  win.webContents.on('render-process-gone', stopLocalCheck)
+  win.on('close', event => {
+    if (!runtime?.active()) return
+    const action = dialog.showMessageBoxSync(win, {
+      type: 'question', message: '本地自检仍在运行',
+      buttons: ['最小化并继续', '停止自检并关闭', '取消'],
+      defaultId: 0, cancelId: 2,
+    })
+    if (action === 1) return stopLocalCheck()
+    event.preventDefault()
+    if (action === 0) win.minimize()
+  })
+  win.on('closed', () => {
+    stopLocalCheck()
+    mainWindow = null
+    desktopUpdates?.setBusy(true)
+  })
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -61,6 +122,9 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  if (localWorkbench) {
+    require('./workbench/ipc.cjs').register(ipcMain, () => mainWindow?.webContents, getRuntime)
+  }
   const feed = getUpdateFeed(process.platform, process.arch)
   const updateEnabled = app.isPackaged && !isDev && Boolean(feed)
   // Only packaged Windows x64 clients get a network-capable updater.
@@ -68,7 +132,10 @@ app.whenReady().then(() => {
   const updater = updateEnabled
     ? new (require('electron-updater').NsisUpdater)({ provider: 'generic', url: feed, channel: 'latest' })
     : new EventEmitter()
-  desktopUpdates = createUpdateController({ updater, currentVersion: app.getVersion(), enabled: updateEnabled })
+  desktopUpdates = createUpdateController({
+    updater, currentVersion: app.getVersion(), enabled: updateEnabled,
+    hasLocalRun: () => Boolean(runtime?.active()),
+  })
   desktopUpdates.subscribe(state => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       // Squirrel on macOS may validate/extract asynchronously after the user accepts.
@@ -131,4 +198,8 @@ app.on('window-all-closed', () => {
   }
 })
 
-app.on('will-quit', () => desktopUpdates?.dispose())
+app.on('will-quit', () => {
+  desktopUpdates?.dispose()
+  stopLocalCheck()
+  journal?.close()
+})

@@ -1,0 +1,149 @@
+import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { EventEmitter } from 'node:events'
+import { expect, it, vi } from 'vitest'
+import type { WorkbenchBridge } from './contracts'
+
+const requireModule = createRequire(import.meta.url)
+const { trusted, register } = requireModule('../../../electron/workbench/ipc.cjs')
+const { createRuntime } = requireModule('../../../electron/workbench/runtime.cjs')
+const request = {
+  profileId: 'local',
+  projectId: 'virtual',
+  threadId: 'diagnostics',
+  modelId: 'local-check',
+  mode: 'chat',
+  permission: 'readOnly',
+  input: '',
+  runId: crypto.randomUUID(),
+}
+it.each([true, false])(
+  'handles terminal commit failure without broadcasting phantom success, transient=%s',
+  (transient) => {
+    vi.useFakeTimers()
+    try {
+      const kinds: string[] = []
+      const journal = {
+        start: () => ({ kind: 'run.started' }),
+        replay: () => kinds.map((_, i) => ({ seq: i + 1, runId: request.runId })),
+        append: (_id: string, kind: string) => {
+          if (kind === 'run.completed' || (!transient && kind === 'run.failed')) throw new Error('disk full')
+          return { kind }
+        },
+      }
+      const runtime = createRuntime(journal, (event: { kind: string }) => kinds.push(event.kind))
+      runtime.start(request)
+      vi.runAllTimers()
+      expect(runtime.active()).toBe(false)
+      if (transient) expect(kinds).toEqual(['run.started', 'text.delta', 'run.failed'])
+      else {
+        expect(kinds).toEqual(['run.started', 'text.delta'])
+        expect(() => runtime.start(request)).toThrow()
+        expect(() => runtime.replay(request.runId, 0)).toThrow()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+function setup() {
+  const frame = { url: 'app://local/index.html' }
+  const main = { mainFrame: frame, isDestroyed: () => false }
+  const event = { sender: main, senderFrame: frame }
+  const runtime = { start: vi.fn(), replay: vi.fn(), stop: vi.fn() }
+  const handlers = new Map()
+  register(
+    { handle: handlers.set.bind(handlers) },
+    () => main,
+    () => runtime,
+  )
+  return {
+    frame,
+    main,
+    event,
+    runtime,
+    call: (name: string, ...args: unknown[]) => handlers.get('workbench:' + name)(event, ...args),
+  }
+}
+it('accepts only the current local main frame', () => {
+  const { frame, main, event, call } = setup()
+  expect(trusted(event, main)).toBe(true)
+  expect(trusted({ ...event, senderFrame: { ...frame } }, main)).toBe(false)
+  expect(trusted({ ...event, sender: { ...main } }, main)).toBe(false)
+  expect(trusted(event, null)).toBe(false)
+  for (const url of ['http://127.0.0.1:5173/', 'app://local/preview.html', 'app://local/index.html?mode=agent']) {
+    frame.url = url
+    expect(() => call('start', request)).toThrow()
+  }
+})
+it('only permits bounded diagnostic requests, rejects unknown fields and arguments', () => {
+  const { call, runtime } = setup()
+  for (const bad of [
+    null,
+    {},
+    { ...request, path: '/tmp' },
+    { ...request, input: 'untrusted' },
+    { ...request, modelId: 'other' },
+    { ...request, projectId: 'other' },
+    { ...request, threadId: '../bad' },
+    { ...request, permission: 'default' },
+    { ...request, runId: 'a'.repeat(100) },
+  ]) {
+    expect(() => call('start', bad)).toThrow()
+  }
+  expect(() => call('start', request, 1)).toThrow()
+  expect(() => call('decide', {})).toThrow()
+  expect(() => call('chooseProject')).toThrow()
+  expect(() => call('stop', '../other')).toThrow()
+  for (const after of [-1, NaN, '0', 2 ** 54]) expect(() => call('replay', request.runId, after)).toThrow()
+  expect(runtime.start).not.toHaveBeenCalled()
+  call('start', request)
+  expect(runtime.start).toHaveBeenCalledOnce()
+  call('replay', request.runId, 0)
+  expect(runtime.replay).toHaveBeenCalledWith(request.runId, 0)
+})
+it('exposes no general IPC or raw Electron event and unsubscribes precisely', () => {
+  const code = readFileSync(new URL('../../../electron/preload.cjs', import.meta.url), 'utf8')
+  const ipcRenderer = Object.assign(new EventEmitter(), { invoke: vi.fn() })
+  const globals = new Map<string, WorkbenchBridge>()
+  runInNewContext(code, {
+    process: { argv: ['--aittco-workbench=app://local'], isMainFrame: true },
+    location: new URL('app://local/index.html'),
+    require: () => ({ ipcRenderer, contextBridge: { exposeInMainWorld: globals.set.bind(globals) } }),
+  })
+  const api = globals.get('workbench')!
+  expect(Object.keys(api).sort()).toEqual(['chooseProject', 'decide', 'onEvent', 'replay', 'start', 'stop'])
+  const first = vi.fn(),
+    second = vi.fn()
+  const off = api.onEvent(first)
+  api.onEvent(second)
+  off()
+  ipcRenderer.emit('workbench:event', { secret: true }, { seq: 1 })
+  expect(first).not.toHaveBeenCalled()
+  expect(second).toHaveBeenCalledWith({ seq: 1 })
+  api.stop(request.runId)
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:stop', request.runId)
+})
+it('cancels once, ignores late timers and keeps a newer run independent', () => {
+  vi.useFakeTimers()
+  try {
+    const kinds: string[] = []
+    const journal = {
+      start: () => ({ kind: 'run.started' }),
+      append: (_id: string, kind: string) => ({ kind }),
+    }
+    const runtime = createRuntime(journal, (event: { kind: string }) => kinds.push(event.kind))
+    runtime.start(request)
+    expect(() => runtime.start({ ...request, runId: crypto.randomUUID() })).toThrow()
+    runtime.stop(crypto.randomUUID())
+    expect(runtime.active()).toBe(true)
+    runtime.stop(request.runId)
+    runtime.stop(request.runId)
+    vi.runAllTimers()
+    expect(kinds).toEqual(['run.started', 'run.cancelled'])
+    expect(runtime.active()).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})

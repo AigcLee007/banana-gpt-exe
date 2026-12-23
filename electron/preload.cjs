@@ -3,6 +3,21 @@ const { contextBridge, ipcRenderer } = require('electron')
 if (typeof process !== 'undefined' && process.isMainFrame &&
     process.argv.includes(`--aittco-workbench=${location.protocol}//${location.host}`)) {
   contextBridge.exposeInMainWorld('desktopWorkbenchEnabled', true)
+  if (location.href === 'app://local/index.html') {
+    contextBridge.exposeInMainWorld('workbench', Object.freeze({
+      start: request => ipcRenderer.invoke('workbench:start', request),
+      stop: id => ipcRenderer.invoke('workbench:stop', id),
+      replay: (id, after) => ipcRenderer.invoke('workbench:replay', id, after),
+      decide: answer => ipcRenderer.invoke('workbench:decide', answer),
+      chooseProject: () => ipcRenderer.invoke('workbench:chooseProject'),
+      onEvent: listener => {
+        if (typeof listener !== 'function') throw new TypeError('Expected listener')
+        const handler = (_event, data) => listener(data)
+        ipcRenderer.on('workbench:event', handler)
+        return () => ipcRenderer.removeListener('workbench:event', handler)
+      },
+    }))
+  }
 }
 
 contextBridge.exposeInMainWorld('desktopUpdater', Object.freeze({
