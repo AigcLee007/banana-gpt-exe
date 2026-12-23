@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 static class WindowsSnapshot {
     const uint OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
-    const uint ReadAttributes = 0x80, GenericRead = 0x80000000;
+    const uint ListDirectory = 0x1, ReadAttributes = 0x80, GenericRead = 0x80000000;
     [StructLayout(LayoutKind.Sequential)]
     struct FileInfoByHandle {
         public FileAttributes attributes;
@@ -21,7 +21,8 @@ static class WindowsSnapshot {
     static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInfoByHandle info);
 
     static SafeFileHandle Open(string path, bool directory) {
-        var handle = CreateFile(path, directory ? ReadAttributes : GenericRead, FileShare.Read,
+        // An attributes-only handle did not prevent a rename before opening a child.
+        var handle = CreateFile(path, directory ? ReadAttributes | ListDirectory : GenericRead, FileShare.Read,
             IntPtr.Zero, FileMode.Open, OpenReparsePoint | BackupSemantics, IntPtr.Zero);
         if (handle.IsInvalid) throw new IOException();
         return handle;
@@ -43,21 +44,34 @@ static class WindowsSnapshot {
     }
 
     sealed class Snapshot {
-        public FileInfoByHandle project, parent, file;
+        public FileInfoByHandle ancestor, project, parent, file;
         public string digest;
     }
 
     // Keep every checked component open until the caller finishes its lock checks.
-    static string Capture(Snapshot previous, Snapshot current, Action locked = null) {
-        using (var project = Open("project", true)) {
+    static string Capture(Snapshot previous, Snapshot current, Action locked = null, bool pause = false) {
+        using (var ancestor = Open("workspace", true)) {
+            var reason = Inspect(ancestor, true, out current.ancestor);
+            if (reason != null) return reason;
+            if (previous != null && !Same(previous.ancestor, current.ancestor)) return "ancestor";
+            if (pause) {
+                Console.WriteLine("ancestor-held");
+                if (Console.ReadLine() != "check") return "error";
+            }
+            return CaptureProject(previous, current, locked);
+        }
+    }
+
+    static string CaptureProject(Snapshot previous, Snapshot current, Action locked) {
+        using (var project = Open(@"workspace\project", true)) {
             var reason = Inspect(project, true, out current.project);
             if (reason != null) return reason;
             if (previous != null && !Same(previous.project, current.project)) return "project";
-            using (var parent = Open(@"project\sub", true)) {
+            using (var parent = Open(@"workspace\project\sub", true)) {
                 reason = Inspect(parent, true, out current.parent);
                 if (reason != null) return reason;
                 if (previous != null && !Same(previous.parent, current.parent)) return "parent";
-                using (var file = Open(@"project\sub\item.txt", false)) {
+                using (var file = Open(@"workspace\project\sub\item.txt", false)) {
                     reason = Inspect(file, false, out current.file);
                     if (reason != null) return reason;
                     if (previous != null && !Same(previous.file, current.file)) return "file";
@@ -84,7 +98,7 @@ static class WindowsSnapshot {
         if (Capture(null, first) != "initial") throw new IOException();
         File.WriteAllText(@"control\ready", "");
         var timer = System.Diagnostics.Stopwatch.StartNew();
-        while (!File.Exists(@"project\check")) {
+        while (!File.Exists(@"request\check")) {
             if (timer.ElapsedMilliseconds > 12000) throw new TimeoutException();
             System.Threading.Thread.Sleep(20);
         }
@@ -104,9 +118,10 @@ static class WindowsSnapshot {
             var first = new Snapshot();
             if (Capture(null, first) != "initial") return 3;
             Console.WriteLine("ready");
-            if (Console.ReadLine() != "check") return 4;
+            var command = Console.ReadLine();
+            if (command != "check" && command != "pause") return 4;
             string result;
-            try { result = Capture(first, new Snapshot()); }
+            try { result = Capture(first, new Snapshot(), null, command == "pause"); }
             catch (IOException) { result = "unavailable"; }
             catch (UnauthorizedAccessException) { result = "unavailable"; }
             if (result == "released") return 0;

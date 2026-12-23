@@ -145,10 +145,10 @@ static class WindowsIsolation {
         Console.WriteLine("ready");
         var action = ReadCommand(timeout);
         if (action == "check") {
-            File.WriteAllText(@"project\check", "");
+            File.WriteAllText(@"request\check", "");
             AwaitReviewFile(process, @"control\status");
             var status = File.ReadAllText(@"control\status");
-            if (status != "match" && status != "file" && status != "content")
+            if (status != "match" && status != "file" && status != "content" && status != "ancestor")
                 throw new Exception("Unexpected review status");
             Console.WriteLine(status);
             action = ReadCommand(timeout);
@@ -272,7 +272,7 @@ static class WindowsIsolation {
                 using (var identity = WindowsIdentity.GetCurrent())
                     Check(GetTokenInformation(identity.Token, 29, out container, 4, out used));
                 if (container != 1) return 2;
-                try { File.WriteAllText(@"project\forbidden", ""); return 2; }
+                try { File.WriteAllText(@"workspace\project\forbidden", ""); return 2; }
                 catch (UnauthorizedAccessException) { }
                 WindowsSnapshot.Review();
                 return 0;
@@ -297,17 +297,20 @@ static class WindowsIsolation {
             try {
                 var identity = new SecurityIdentifier(sid);
                 Grant("bin", identity, FileSystemRights.ReadAndExecute);
-                Grant(Project, identity, review ? FileSystemRights.Read : FileSystemRights.Modify);
                 var exe = Path.GetFullPath("bin\\Worker.exe");
                 File.Copy(typeof(WindowsIsolation).Assembly.Location, exe);
                 if (review) {
                     Grant("control", identity, FileSystemRights.Modify);
-                    Directory.CreateDirectory(@"project\sub");
-                    File.WriteAllText(@"project\sub\item.txt", "initial");
+                    Grant("request", identity, FileSystemRights.Read);
+                    Grant("workspace", identity, FileSystemRights.Read);
+                    Grant("alternate", identity, FileSystemRights.Read);
+                    Directory.CreateDirectory(@"workspace\project\sub");
+                    File.WriteAllText(@"workspace\project\sub\item.txt", "initial");
                     if (crash) SuperviseCrash(marker, mode == "crash-locked");
                     else Run(sid, exe, null, null, mode == "review-short" ? 1500 : 8000);
                     return 0;
                 }
+                Grant(Project, identity, FileSystemRights.Modify);
                 Directory.CreateDirectory("sibling");
                 File.WriteAllText(Sentinel, marker);
                 File.WriteAllText("project\\input", marker);

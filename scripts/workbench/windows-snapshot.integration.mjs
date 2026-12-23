@@ -18,11 +18,14 @@ test('Windows x64 handle snapshots in a disposable project', {
   const source = fileURLToPath(new URL('WindowsSnapshot.cs', import.meta.url))
   execFileSync(compiler, ['/nologo', '/platform:x64', `/out:${exe}`, source], { cwd: root, windowsHide: true, timeout: 30000 })
   for (const [scenario, expected] of Object.entries({ unchanged: 'match', replacement: 'file',
+    ancestor: 'ancestor', ancestorJunction: 'reparse', fileSymlink: 'reparse', dirSymlink: 'reparse',
+    concurrentRename: 'match', concurrentReplacement: 'project',
     parent: 'parent', project: 'project', edit: 'content', junction: 'reparse', rootJunction: 'reparse', hardlink: 'links',
     writer: 'unavailable', missing: 'unavailable', oversized: 'size', directory: 'type' })) {
-    await t.test(scenario, async () => {
+    await t.test(scenario, async subtest => {
       const cwd = mkdtempSync(join(root, 'case-'))
-      const project = join(cwd, 'project')
+      const ancestor = join(cwd, 'workspace')
+      const project = join(ancestor, 'project')
       const parent = join(project, 'sub')
       const file = join(parent, 'item.txt')
       const sibling = join(cwd, 'sibling')
@@ -31,15 +34,37 @@ test('Windows x64 handle snapshots in a disposable project', {
       mkdirSync(sibling)
       writeFileSync(file, 'initial')
       writeFileSync(sentinel, 'private')
+      const staged = join(cwd, 'staged')
+      if (scenario === 'fileSymlink' || scenario === 'dirSymlink') {
+        const directory = scenario === 'dirSymlink'
+        try {
+          symlinkSync(directory ? sibling : sentinel, staged, directory ? 'dir' : 'file')
+        } catch (error) {
+          if (error.code !== 'EPERM') throw error
+          return subtest.skip('Windows denied symbolic link creation')
+        }
+      }
       const { SystemRoot, windir, TEMP, TMP } = process.env
       const child = spawn(exe, [], { cwd, env: { SystemRoot, windir, TEMP, TMP },
         windowsHide: true, timeout: 10000, stdio: ['pipe', 'pipe', 'inherit'] })
       const done = once(child, 'close')
       const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
       let writer
+      let replacementBlocked = false
       try {
         assert.equal((await lines.next()).value, 'ready')
-        if (scenario === 'replacement') {
+        if (scenario === 'ancestor') {
+          renameSync(ancestor, ancestor + '.old')
+          mkdirSync(ancestor)
+          renameSync(join(ancestor + '.old', 'project'), project)
+        } else if (scenario === 'ancestorJunction') {
+          renameSync(ancestor, ancestor + '.old')
+          symlinkSync(ancestor + '.old', ancestor, 'junction')
+        } else if (scenario === 'fileSymlink' || scenario === 'dirSymlink') {
+          const target = scenario === 'dirSymlink' ? parent : file
+          renameSync(target, target + '.old')
+          renameSync(staged, target)
+        } else if (scenario === 'replacement') {
           renameSync(file, file + '.old')
           writeFileSync(file, 'initial')
         } else if (scenario === 'parent' || scenario === 'project') {
@@ -63,10 +88,26 @@ test('Windows x64 handle snapshots in a disposable project', {
           renameSync(file, file + '.old')
           if (scenario === 'directory') mkdirSync(file)
         }
+        if (scenario.startsWith('concurrent')) {
+          child.stdin.write('pause\n')
+          assert.equal((await lines.next()).value, 'ancestor-held')
+          assert.throws(() => renameSync(ancestor, ancestor + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
+          if (scenario === 'concurrentReplacement') {
+            try { renameSync(project, project + '.old') } catch (error) {
+              assert.match(error.code, /^(EBUSY|EPERM|EACCES)$/)
+              replacementBlocked = true
+              subtest.diagnostic('Windows blocked the child directory rename before replacement')
+            }
+            if (!replacementBlocked) {
+              mkdirSync(project)
+              renameSync(join(project + '.old', 'sub'), parent)
+            }
+          }
+        }
         child.stdin.write('check\n')
-        assert.equal((await lines.next()).value, expected)
+        assert.equal((await lines.next()).value, replacementBlocked ? 'match' : expected)
         if (scenario === 'unchanged') {
-          for (const target of [project, parent, file])
+          for (const target of [ancestor, project, parent, file])
             assert.throws(() => renameSync(target, target + '.moved'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           assert.throws(() => writeFileSync(file, 'changed'), { code: /^(EBUSY|EPERM|EACCES)$/ })
         }
@@ -75,8 +116,10 @@ test('Windows x64 handle snapshots in a disposable project', {
         if (scenario === 'unchanged') {
           assert.equal(readFileSync(file, 'utf8'), 'initial')
           writeFileSync(file, 'changed')
-          for (const target of [file, parent, project]) renameSync(target, target + '.moved')
+          for (const target of [file, parent, project, ancestor]) renameSync(target, target + '.moved')
         }
+        if (replacementBlocked) renameSync(project, project + '.old')
+        if (scenario.startsWith('concurrent')) renameSync(ancestor, ancestor + '.moved')
         assert.equal(readFileSync(sentinel, 'utf8'), 'private')
       } finally {
         if (writer !== undefined) closeSync(writer)

@@ -24,7 +24,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
     for (const fault of ['disconnect', 'truncated', 'timeout', 'partial', 'invalid', 'crash']) {
       await t.test(`${stage} ${fault}`, async () => {
         const cwd = mkdtempSync(join(root, 'aittco-r2-'))
-        const file = join(cwd, 'project', 'sub', 'item.txt')
+        const file = join(cwd, 'workspace', 'project', 'sub', 'item.txt')
         const mode = fault === 'crash' ? `crash-${stage}` : 'review-short'
         const host = spawn(exe, [mode], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
         const done = once(host, 'close')
@@ -57,10 +57,11 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       })
     }
   }
-  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited']) {
+  for (const scenario of ['pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited', 'ancestor']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
-      const file = join(cwd, 'project', 'sub', 'item.txt')
+      const ancestor = join(cwd, 'workspace')
+      const file = join(ancestor, 'project', 'sub', 'item.txt')
       const host = spawn(exe, ['review'], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
       const done = once(host, 'close')
       const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
@@ -86,16 +87,21 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         version = null
         const reply = { runId: 'run', approvalId, decision: 'accept' }
         if (scenario !== 'pending') {
+          if (scenario === 'ancestor') {
+            renameSync(ancestor, ancestor + '.old')
+            renameSync(join(cwd, 'alternate'), ancestor)
+            renameSync(join(ancestor + '.old', 'project'), join(ancestor, 'project'))
+          }
           if (scenario === 'replaced') renameSync(file, file + '.old')
           if (scenario === 'replaced' || scenario === 'edited') writeFileSync(file, 'changed')
           host.stdin.write('check\n')
           const status = (await lines.next()).value
-          assert.equal(status, ({ replaced: 'file', edited: 'content' })[scenario] ?? 'match')
+          assert.equal(status, ({ replaced: 'file', edited: 'content', ancestor: 'ancestor' })[scenario] ?? 'match')
           if (status === 'match') {
             version = 'initial'
             assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
           }
-          if (['accepted', 'rejected', 'replaced', 'edited'].includes(scenario)) {
+          if (['accepted', 'rejected', 'replaced', 'edited', 'ancestor'].includes(scenario)) {
             const decision = scenario === 'rejected' ? 'reject' : 'accept'
             assert.equal(auth.resolve({ ...reply, decision }, call), scenario === 'accepted')
             // Even a later matching snapshot cannot revive a consumed approval.
