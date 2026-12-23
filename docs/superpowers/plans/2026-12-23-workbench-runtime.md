@@ -168,6 +168,11 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 提交前验证系统加密读回，排队记录不写原 Key。提交成功后先保存远端 ID 和待授权标记，再将绑定该任务的密文写回，提交后加密失败不重复生成。远端受理到本地保存 ID 之间仍有中断窗口。
 - [x] 已加密任务遇到 401、403 或系统无法解密时暂停。连接窗口使用当前已持久化的本站 Key 发起只读查询，校验响应状态、远端 ID 和连接代次，成功后才替换凭据。失败保留原记录。未覆盖真实网关和旧版本回滚。
 
+第九批处理提交中断。未引入服务端幂等接口或自动发现远端 ID，用户仍需从本站记录取得原 ID，并人工核对时间、提示词。匹配 ID 和访问权限不能证明远端任务对应本地原提示词。
+
+- [x] 本站桌面 H3 提交出现网络中断、超时、5xx、无效响应或冷启动缺失任务 ID 时显示提交结果待确认。已拿到 ID 后写入失败优先重试本地保存，持久失败提供 ID 和手动保存入口，禁止自动重提。
+- [x] 视频详情支持用已保存的工作台连接核对用户输入的远端 ID。确认原站点、ID 和授权后，在单个事务中检查重复关联并保存任务密文。仅恢复查询和下载，不发起新的生成请求。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
