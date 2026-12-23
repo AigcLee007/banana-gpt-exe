@@ -24,7 +24,7 @@ it.each(AGENT_TEXT_MODELS)('uses the selected login and text-only Responses requ
   expect(url).toBe('https://vip.aittco.com/v1/responses')
   expect(options).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error',
     headers: { Authorization: 'Bearer ' + key } })
-  expect(JSON.parse(String(options.body))).toEqual({ model, input: job.input, store: false, stream: false })
+  expect(JSON.parse(String(options.body))).toEqual({ model, input: job.input, store: false, stream: true })
 })
 
 it('rejects invalid fields, tools, non-text data and stale selections before network I/O', async () => {
@@ -66,3 +66,59 @@ it('rejects tool output and private error bodies without retrying', async () => 
   await expect(conn.submitAgentText(job)).rejects.toThrow(/^BAD_AGENT_RESPONSE$/)
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+const frame = (type: string, fields: object) => `data: ${JSON.stringify({ type, ...fields })}\r\n\r\n`
+const delta = (text: string) => frame('response.output_text.delta', { delta: text })
+const completed = frame('response.completed', { response: { status: 'completed', output: [message] } })
+async function streaming() {
+  const { conn, request, job } = await fixture()
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  const cancelled = vi.fn()
+  const body = new ReadableStream<Uint8Array>({ start(controller) { stream = controller }, cancel: cancelled })
+  request.mockResolvedValueOnce(Response.json({ data: [{ id: job.model }] }))
+    .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } }))
+  const chunks: string[] = []
+  const result = conn.submitAgentText(job, (text: string) => chunks.push(text))
+  const write = (value: string) => stream.enqueue(new TextEncoder().encode(value))
+  return { conn, request, job, stream, cancelled, chunks, result, write }
+}
+
+it('streams split UTF-8 before completion and returns only the final text', async () => {
+  const { stream, chunks, result, write, cancelled } = await streaming()
+  for (const byte of new TextEncoder().encode(': heartbeat\r\n\r\n' + delta('回'))) stream.enqueue(Uint8Array.of(byte))
+  await vi.waitFor(() => expect(chunks).toEqual(['回']))
+  write(frame('response.reasoning_text.delta', { delta: 'private' }) + delta('复') + completed)
+  expect(await result).toEqual({ text: '回复' })
+  expect(chunks.join('')).toBe('回复')
+  expect(cancelled).toHaveBeenCalledOnce()
+})
+
+it.each(['cancel', 'replace'])('closes the live stream on %s and drops queued updates', async action => {
+  const { conn, job, chunks, result, write, cancelled } = await streaming()
+  const rejected = expect(result).rejects.toThrow(action === 'cancel' ? 'AGENT_CANCELLED' : 'STALE_PROFILE')
+  write(delta('回'))
+  await vi.waitFor(() => expect(chunks).toEqual(['回']))
+  write(delta('迟到'))
+  if (action === 'cancel') conn.cancelAgentText(job.localId)
+  else conn.invalidate()
+  await rejected
+  expect(chunks).toEqual(['回'])
+  expect(cancelled).toHaveBeenCalledOnce()
+})
+
+it.each(['truncated', 'failed', 'mismatch', 'secret', 'tool', 'malformed', 'oversize'])(
+  'fails closed on %s without retrying or disclosing raw data', async reason => {
+    const { chunks, result, write, stream, request } = await streaming()
+    if (reason === 'truncated') write(delta('回'))
+    if (reason === 'failed') write(frame('response.failed', { error: key }))
+    if (reason === 'mismatch') write(delta('不同') + completed)
+    if (reason === 'secret') write(delta(key.slice(0, 5)) + delta(key.slice(5)))
+    if (reason === 'tool') write(frame('response.output_item.added', { item: { type: 'function_call' } }) + completed)
+    if (reason === 'malformed') write('data: {bad}\n\n')
+    if (reason === 'oversize') write(delta('a'.repeat(1024 * 1024 + 1)))
+    stream.close()
+    await expect(result).rejects.toThrow(/^BAD_AGENT_RESPONSE$/)
+    if (reason === 'secret' || reason === 'oversize') expect(chunks).toEqual([])
+    expect(request).toHaveBeenCalledTimes(2)
+  },
+)
