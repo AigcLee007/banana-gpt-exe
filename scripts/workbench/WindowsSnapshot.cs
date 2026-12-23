@@ -1,0 +1,96 @@
+// Standalone Windows x64 experiment, fixed paths under a disposable test fixture only.
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
+
+static class WindowsSnapshot {
+    const uint OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
+    const uint ReadAttributes = 0x80, GenericRead = 0x80000000;
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileInfoByHandle {
+        public FileAttributes attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME created, accessed, written;
+        public uint volume, sizeHigh, sizeLow, links, indexHigh, indexLow;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFile(string path, uint access, FileShare share,
+        IntPtr security, FileMode mode, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInfoByHandle info);
+
+    static SafeFileHandle Open(string path, bool directory) {
+        var handle = CreateFile(path, directory ? ReadAttributes : GenericRead, FileShare.Read,
+            IntPtr.Zero, FileMode.Open, OpenReparsePoint | BackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid) throw new IOException();
+        return handle;
+    }
+
+    static string Inspect(SafeFileHandle handle, bool directory, out FileInfoByHandle info) {
+        if (!GetFileInformationByHandle(handle, out info)) return "metadata";
+        if ((info.attributes & FileAttributes.ReparsePoint) != 0) return "reparse";
+        if (((info.attributes & FileAttributes.Directory) != 0) != directory) return "type";
+        if (info.indexHigh == 0 && info.indexLow == 0) return "identity";
+        if (!directory && info.links != 1) return "links";
+        if (!directory && (info.sizeHigh != 0 || info.sizeLow > 65536)) return "size";
+        return null;
+    }
+
+    static bool Same(FileInfoByHandle a, FileInfoByHandle b) {
+        return a.volume == b.volume && a.indexHigh == b.indexHigh && a.indexLow == b.indexLow &&
+            a.created.dwHighDateTime == b.created.dwHighDateTime && a.created.dwLowDateTime == b.created.dwLowDateTime;
+    }
+
+    sealed class Snapshot {
+        public FileInfoByHandle project, parent, file;
+        public string digest;
+    }
+
+    // Keep every checked component open until the caller finishes its lock checks.
+    static string Capture(Snapshot previous, Snapshot current) {
+        using (var project = Open("project", true)) {
+            var reason = Inspect(project, true, out current.project);
+            if (reason != null) return reason;
+            if (previous != null && !Same(previous.project, current.project)) return "project";
+            using (var parent = Open(@"project\sub", true)) {
+                reason = Inspect(parent, true, out current.parent);
+                if (reason != null) return reason;
+                if (previous != null && !Same(previous.parent, current.parent)) return "parent";
+                using (var file = Open(@"project\sub\item.txt", false)) {
+                    reason = Inspect(file, false, out current.file);
+                    if (reason != null) return reason;
+                    if (previous != null && !Same(previous.file, current.file)) return "file";
+                    using (var stream = new FileStream(file, FileAccess.Read))
+                    using (var sha = SHA256.Create()) {
+                        current.digest = Convert.ToBase64String(sha.ComputeHash(stream));
+                        if (stream.Position != current.file.sizeLow) return "size";
+                        if (previous == null) return "initial";
+                        if (previous.digest != current.digest) return "content";
+                        Console.WriteLine("match");
+                        return Console.ReadLine() == "release" ? "released" : "error";
+                    }
+                }
+            }
+        }
+    }
+
+    static int Main() {
+        try {
+            var fixture = new DirectoryInfo(Directory.GetCurrentDirectory());
+            if (!fixture.Name.StartsWith("case-") || !fixture.Parent.Name.StartsWith("aittco-handles-")) return 2;
+            var first = new Snapshot();
+            if (Capture(null, first) != "initial") return 3;
+            Console.WriteLine("ready");
+            if (Console.ReadLine() != "check") return 4;
+            string result;
+            try { result = Capture(first, new Snapshot()); }
+            catch (IOException) { result = "unavailable"; }
+            catch (UnauthorizedAccessException) { result = "unavailable"; }
+            if (result == "released") return 0;
+            Console.WriteLine(result);
+            return Console.ReadLine() == "release" ? 0 : 5;
+        } catch (IOException) { return 6; }
+          catch (UnauthorizedAccessException) { return 7; }
+    }
+}
