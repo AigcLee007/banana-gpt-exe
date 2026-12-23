@@ -1,3 +1,4 @@
+const { validH3 } = require('./transport.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
     event.senderFrame && event.senderFrame === main.mainFrame &&
@@ -38,12 +39,13 @@ function register(ipc, getMain, getRuntime) {
     })
   }
 }
-const publicErrors = new Set(['BAD_REQUEST','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
+const publicErrors = new Set(['BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE'])
 
 function registerConnection(ipc, getMain, getConnection) {
   const empty = args => args.length === 0
   const actions = {
+    pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],
     connectionStatus: ['status', empty],
     connect: ['connect', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     disconnect: ['disconnect', empty],

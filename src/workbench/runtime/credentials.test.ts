@@ -246,3 +246,108 @@ it('does not reactivate an older persistent account when a temporary replacement
   const replacement = reopened.save({ ...scope, apiKey: 'replacement' })
   expect(reopened.latest(scope)).toEqual(replacement)
 })
+
+const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
+const h3Task = {
+  localId: 'local-123',
+  remoteId: 'video_123',
+  profileId: 'old',
+  apiKey: key,
+}
+
+it('queries only a matching H3 task on the fixed site, even after restart', async () => {
+  const { open, filename } = fixture()
+  const calls: string[] = []
+  const request = async (url: string, init: RequestInit) => {
+    calls.push(url)
+    expect(init).toMatchObject({
+      method: 'GET',
+      redirect: 'error',
+      credentials: 'omit',
+      headers: { Authorization: 'Bearer ' + key },
+    })
+    return Response.json({
+      status: 'in_progress',
+      progress: 37,
+      error: key,
+      headers: { secret: key },
+    })
+  }
+  const vault = open()
+  const profile = { profileId: 'workbench', origin: 'https://vip.aittco.com' }
+  vault.save({ ...profile, apiKey: key })
+  for (const store of [vault, null]) {
+    const c = createConnection({
+      vault: store ?? open(),
+      request,
+      revoke() {},
+    })
+    await expect(c.pollH3(h3Task)).resolves.toEqual({
+      status: 'running',
+      progress: 37,
+    })
+    c.close()
+  }
+  expect(calls).toEqual(Array(2).fill(profile.origin + '/v1/videos/video_123'))
+  const db = new DatabaseSync(filename)
+  try {
+    expect(db.prepare('SELECT count(*) AS n FROM frozen_sources').get()?.n).toBe(1)
+  } finally {
+    db.close()
+  }
+})
+
+it('rejects mismatched accounts, forged request fields and stale H3 responses', async () => {
+  const vault = fixture().open()
+  let calls = 0
+  const c = createConnection({
+    vault,
+    revoke() {},
+    request: async () => {
+      calls++
+      return Response.json({ status: 'completed' })
+    },
+  })
+  await expect(c.pollH3(h3Task)).rejects.toThrow('NO_CREDENTIAL')
+  vault.save({
+    profileId: 'workbench',
+    origin: 'https://vip.aittco.com',
+    apiKey: key,
+  })
+  await expect(c.pollH3({ ...h3Task, apiKey: 'other' })).rejects.toThrow('PROFILE_MISMATCH')
+  for (const patch of [
+    { remoteId: '..' },
+    { remoteId: 'a/b' },
+    { url: 'https://invalid.test' },
+    { credentialRef: 'fake' },
+    { method: 'POST' },
+  ]) {
+    await expect(c.pollH3({ ...h3Task, ...patch })).rejects.toThrow('BAD_REQUEST')
+  }
+  expect(calls).toBe(0)
+  const pending = c.pollH3(h3Task)
+  c.disconnect()
+  await expect(pending).rejects.toThrow('STALE_PROFILE')
+  expect(calls).toBe(1)
+})
+
+it.each([
+  [401, 'UNAUTHORIZED'],
+  [403, 'FORBIDDEN'],
+  [429, 'RATE_LIMITED'],
+  [302, 'NETWORK_ERROR'],
+  [200, 'BAD_VIDEO'],
+])('discards H3 upstream error bodies (%i)', async (status, code) => {
+  const vault = fixture().open()
+  vault.save({
+    profileId: 'workbench',
+    origin: 'https://vip.aittco.com',
+    apiKey: key,
+  })
+  const c = createConnection({
+    vault,
+    revoke() {},
+    request: async () => Response.json({ id: 'other', status: 'completed', error: key }, { status }),
+  })
+  await expect(c.pollH3(h3Task)).rejects.toEqual(Error(code))
+})

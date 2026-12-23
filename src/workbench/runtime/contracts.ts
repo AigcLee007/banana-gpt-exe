@@ -21,6 +21,10 @@ export interface RunRequest {
 }
 export type Decision = { runId: string; approvalId: string; decision: 'accept' | 'decline' }
 export interface WorkbenchBridge {
+  pollH3(task: { localId: string; remoteId: string; profileId: string; apiKey: string }): Promise<{
+    status: 'queued' | 'running' | 'succeeded' | 'failed'
+    progress: number
+  }>
   connectionStatus(): Promise<StoredConnection | null>
   connect(key: string): Promise<ConnectionResult>
   disconnect(): Promise<void>

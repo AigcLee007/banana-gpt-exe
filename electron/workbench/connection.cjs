@@ -1,4 +1,4 @@
-const { origin, fetchModels } = require('./transport.cjs')
+const { origin, fetchModels, fetchH3, validH3 } = require('./transport.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 
 const scope = { origin, profileId: 'workbench' }
@@ -63,6 +63,22 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       } finally {
         if (!signal.aborted) seed = null
       }
+    },
+    async pollH3(task) {
+      if (!validH3(task)) throw Error('BAD_REQUEST')
+      const active = current()
+      if (!active) throw Error('NO_CREDENTIAL')
+      if (!active.persistent) throw Error('CREDENTIAL_UNAVAILABLE')
+      const apiKey = vault.resolve({ ...scope, credentialRef: active.credentialRef })
+      if (apiKey !== task.apiKey) throw Error('PROFILE_MISMATCH')
+      const binding = JSON.stringify([task.profileId, task.localId, task.remoteId])
+      const sourceId = 'h3:' + require('node:crypto').createHash('sha256').update(binding).digest('hex')
+      const { credentialRef } = vault.freeze({ ...scope, apiKey, sourceId })
+      const signal = controller.signal
+      const key = vault.resolve({ ...scope, credentialRef })
+      const result = await fetchH3(task.remoteId, key, request, signal)
+      if (signal.aborted || current()?.credentialRef !== active.credentialRef) throw Error('STALE_PROFILE')
+      return result
     },
     refresh,
     listModels: directory.listModels,
