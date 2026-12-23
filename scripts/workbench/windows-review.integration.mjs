@@ -78,13 +78,16 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
     ['unbounded', 'read'], ['zero', 'read 0'], ['negative', 'read -1'], ['extended', 'read 10001'],
     ['overflow', 'read 4294967296'], ['leading-zero', 'read 010'], ['suffix', 'read 50x'],
   ])
-  for (const scenario of ['in-transit', ...invalidFrames.keys(), ...denyBefore, 'expired-in-review', ...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
+  const fragments = ['split-run', 'split-account', 'split-project', 'split-window', 'split-navigation',
+    'split-renderer', 'split-disconnect', 'split-accepted']
+  for (const scenario of [...fragments, 'in-transit', ...invalidFrames.keys(), ...denyBefore, 'expired-in-review', ...revokeAfter, 'pending', 'locked', 'account', 'project', 'window', 'accepted', 'rejected', 'replaced', 'edited',
     'ancestor', 'junction', 'missing', 'private', 'singleFile', 'early', 'repeat', 'gone', 'busy', 'retarget']) {
     await t.test(scenario, async () => {
       const cwd = mkdtempSync(join(root, 'aittco-r2-'))
       const ancestor = join(cwd, 'workspace')
       const file = join(ancestor, 'project', 'sub', 'item.txt')
-      const host = spawn(exe, ['review'], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
+      const split = fragments.includes(scenario)
+      const host = spawn(exe, [split ? 'review-split' : 'review'], { cwd, env, windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
       const done = once(host, 'close')
       const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]()
       const run = new AbortController()
@@ -93,10 +96,21 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
       const contents = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false })
       let version = 'initial'
       let writer
+      let partialRead = false
+      function beginRead(prefix) {
+        partialRead = true
+        host.stdin.write(prefix)
+      }
+      function finishRead(rest) {
+        if (!partialRead || host.stdin.writableEnded) return false
+        host.stdin.write(rest + '\n')
+        partialRead = false
+        return true
+      }
       let stopped = 'stopped'
-      const consume = ['accepted', 'private', 'singleFile', 'repeat'].includes(scenario)
+      const consume = ['accepted', 'private', 'singleFile', 'repeat', 'split-accepted'].includes(scenario)
       const permitted = consume || revokeAfter.includes(scenario)
-      const approved = permitted || scenario === 'in-transit' || invalidFrames.has(scenario)
+      const approved = split || permitted || scenario === 'in-transit' || invalidFrames.has(scenario)
       // Offline capabilities only. Never derive network isolation from a loopback timeout.
       const scope = { runId: 'run', projectId: 'project', accountId: 'account' }
       const capabilities = { restrictedToken: true, jobObject: true, filesystemBoundary: true, networkDenied: true }
@@ -123,7 +137,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           authorize: lease.authorize,
           close() {
             lease.close()
-            if (!host.stdin.writableEnded) host.stdin.end('stop\n')
+            // EOF discards an incomplete frame. Never append a command to its bytes.
+            if (!host.stdin.writableEnded) host.stdin.end(partialRead ? undefined : 'stop\n')
           },
         },
         getState: () => ({ projectId: 'project', accountId: 'account', modelId: 'offline', mode: 'code', permission: 'ask',
@@ -193,10 +208,36 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
             if (accepted) {
               const budget = lease.readBudgetMs(scope)
               assert.equal(budget, scenario === 'in-transit' ? 100 : 2000)
-              host.stdin.write(invalidFrames.get(scenario) ?? `read ${budget}`)
-              if (scenario === 'in-transit') await delay(200)
-              host.stdin.write('\n')
-              if (!permitted) stopped = scenario === 'in-transit' ? 'stopped-expired' : 'stopped-invalid'
+              const frame = invalidFrames.get(scenario) ?? `read ${budget}`
+              if (split) {
+                // The prefix alone is a valid budget if accidentally terminated.
+                beginRead(frame.slice(0, 8))
+                assert.equal((await lines.next()).value, 'partial')
+                assert.equal(existsSync(join(cwd, 'request', 'handle')), false)
+                assert.throws(() => writeFileSync(file, 'blocked'), { code: /^(EBUSY|EPERM|EACCES)$/ })
+                if (!permitted) {
+                  if (scenario === 'split-run') run.abort()
+                  if (scenario === 'split-account') account.abort()
+                  if (scenario === 'split-project') project.abort()
+                  if (scenario === 'split-window') contents.emit('destroyed')
+                  if (scenario === 'split-navigation') contents.emit('did-start-navigation', { isMainFrame: true })
+                  if (scenario === 'split-renderer') contents.emit('render-process-gone')
+                  if (scenario === 'split-disconnect') host.stdin.end()
+                  assert.equal(host.stdin.writableEnded, true)
+                  if (scenario !== 'split-disconnect') {
+                    assert.equal(lease.readBudgetMs(scope), 0)
+                    assert.equal(version, null)
+                  }
+                  stopped = 'stopped-disconnect'
+                }
+                // Simulate a queued continuation running after cancellation.
+                assert.equal(finishRead(frame.slice(8)), permitted)
+              } else {
+                beginRead(frame)
+                if (scenario === 'in-transit') await delay(200)
+                assert.ok(finishRead(''))
+                if (!permitted) stopped = scenario === 'in-transit' ? 'stopped-expired' : 'stopped-invalid'
+              }
             }
             if (permitted) {
               assert.equal((await lines.next()).value, 'delivered')
@@ -219,7 +260,7 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
           }
         }
         if (stopped !== 'stopped') {
-          host.stdin.end()
+          if (!host.stdin.writableEnded) host.stdin.end()
           auth.revoke()
         } else if (scenario === 'account' || scenario === 'delivered-account') account.abort()
         else if (scenario === 'project' || scenario === 'delivered-project') project.abort()
@@ -230,6 +271,8 @@ test('AppContainer read review and cancellation', { skip: !windows }, async t =>
         assert.equal(auth.resolve(reply, call), false)
         assert.equal((await lines.next()).value, stopped)
         assert.deepEqual(await done, [0, null])
+        if (split) assert.equal(readFileSync(file, 'utf8'), 'initial')
+        assert.equal(existsSync(join(cwd, 'request', 'handle.tmp')), false)
         assert.equal(existsSync(join(cwd, 'request', 'handle')), permitted)
         assert.equal(existsSync(join(cwd, 'control', 'received')), permitted)
         assert.equal(existsSync(join(cwd, 'request', 'consume')), consume)

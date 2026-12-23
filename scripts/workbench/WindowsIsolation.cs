@@ -111,7 +111,7 @@ static class WindowsIsolation {
         }
     }
     // ReadLine accepts unterminated text at EOF. Require a complete, bounded frame.
-    static string ReadFrame(TextReader reader, int timeout) {
+    static string ReadFrame(TextReader reader, int timeout, bool reportPartial = false) {
         var input = System.Threading.Tasks.Task.Factory.StartNew(() => {
             var frame = new System.Text.StringBuilder();
             while (frame.Length <= 16) {
@@ -122,6 +122,8 @@ static class WindowsIsolation {
                     return frame.ToString();
                 }
                 frame.Append((char)ch);
+                // Diagnostic synchronization only. No command is accepted before LF.
+                if (reportPartial && frame.Length == 8) Console.WriteLine("partial");
             }
             return "";
         });
@@ -132,10 +134,10 @@ static class WindowsIsolation {
         int ignored;
         return ReadCommand(timeout, out ignored);
     }
-    static string ReadCommand(int timeout, out int budget) {
+    static string ReadCommand(int timeout, out int budget, bool reportPartial = false) {
         budget = 0;
         string command;
-        try { command = ReadFrame(Console.In, timeout); }
+        try { command = ReadFrame(Console.In, timeout, reportPartial); }
         catch (TimeoutException) { return "timeout"; }
         catch (AggregateException e) {
             if (e.InnerException is IOException) return "disconnect";
@@ -232,7 +234,7 @@ static class WindowsIsolation {
         Thread.Sleep(15000);
     }
 
-    static void ReviewHost(IntPtr process, ref IntPtr job, int timeout, WindowsSnapshot.WorkspaceGuard guard) {
+    static void ReviewHost(IntPtr process, ref IntPtr job, int timeout, WindowsSnapshot.WorkspaceGuard guard, bool reportPartial) {
         AwaitReviewFile(process, @"control\ready");
         guard.ReleaseForReview();
         Console.WriteLine("ready");
@@ -245,7 +247,7 @@ static class WindowsIsolation {
                 var start = DateTime.UtcNow;
                 Console.WriteLine("match");
                 int budget;
-                action = ReadCommand(timeout, out budget);
+                action = ReadCommand(timeout, out budget, reportPartial);
                 if (action == "read") {
                     if (!SendFile(process, stream, start, timer, budget)) {
                         action = "expired";
@@ -308,7 +310,7 @@ static class WindowsIsolation {
             }
         }
     }
-    static void Run(IntPtr sid, string exe, TcpListener listener, string marker, int timeout = 8000, bool supervised = false) {
+    static void Run(IntPtr sid, string exe, TcpListener listener, string marker, int timeout = 8000, bool supervised = false, bool reportPartial = false) {
         string command = listener == null ? "review-worker" : "worker " + ((IPEndPoint)listener.LocalEndpoint).Port;
         var zero = IntPtr.Zero;
         var size = zero;
@@ -335,7 +337,7 @@ static class WindowsIsolation {
             Check(ResumeThread(info.thread) != uint.MaxValue);
             if (listener == null) {
                 if (supervised) Console.WriteLine(info.pid);
-                ReviewHost(info.process, ref job, timeout, guard);
+                ReviewHost(info.process, ref job, timeout, guard, reportPartial);
                 return;
             }
             var watch = Stopwatch.StartNew();
@@ -405,7 +407,7 @@ static class WindowsIsolation {
                 return 0;
             }
             bool crash = mode == "crash-pending" || mode == "crash-locked" || mode == "crash-delivered";
-            bool review = crash || mode == "review" || mode == "review-short";
+            bool review = crash || mode == "review" || mode == "review-short" || mode == "review-split";
             if ((!review && args.Length != 0) || Directory.GetDirectories(".").Length != 0) return 2;
             IntPtr sid;
             string marker = Guid.NewGuid().ToString("N");
@@ -427,7 +429,7 @@ static class WindowsIsolation {
                     File.WriteAllText(@"workspace\project\sub\neighbor.txt", "neighbor");
                     File.WriteAllText(@"workspace\project\sub\item.txt", "initial");
                     if (crash) SuperviseCrash(marker, mode);
-                    else Run(sid, exe, null, null, mode == "review-short" ? 1500 : 8000);
+                    else Run(sid, exe, null, null, mode == "review-short" ? 1500 : 8000, reportPartial: mode == "review-split");
                     return 0;
                 }
                 Grant(Project, identity, FileSystemRights.Modify);
