@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import type { H3Account } from '../workbench/runtime/contracts'
 import { useVideoStore } from '../videoStore'
 import { useStore } from '../store'
 import { getMediaBlobUrl } from '../lib/videoDb'
@@ -68,6 +69,19 @@ export default function VideoInputBar() {
   }, [assetLibrary])
   const modelDef = getVideoModelDefinition(model)
   const modelUnavailable = isVideoModelUnavailable(model)
+  const accountBridge = modelDef?.adapter === 'h3' && typeof window !== 'undefined' &&
+    !window.__AAP__?.baseUrl && useStore.getState().settings?.activeProfileId !== 'portal-managed'
+    ? window.workbench : undefined
+  const [billing, setBilling] = useState<'legacy' | 'loading' | 'unavailable' | H3Account>('legacy')
+  const account = typeof billing === 'object' ? billing : undefined
+  const selected = billing !== 'legacy'
+  const billingBlocked = modelDef?.adapter === 'h3' && selected && (!account || !accountBridge)
+  async function selectAccount() {
+    if (!accountBridge) return
+    setBilling('loading')
+    try { setBilling(await accountBridge.h3Account()) }
+    catch { setBilling('unavailable') }
+  }
   const supportsTailFrame = Boolean(modelDef?.modes.flf2v)
   const refSpec = modelDef?.modes.ref2v
   const referenceMode = inputMode === 'reference' && Boolean(refSpec)
@@ -292,7 +306,27 @@ export default function VideoInputBar() {
         <fieldset className="min-w-0 space-y-2">
           <legend className="mb-2 text-xs font-semibold text-[color:var(--app-text-muted)]">创建设置</legend>
           <ParamRow label="数量">{modelDef?.fixedQuantity ? <span className="text-sm">1个</span> : <div className="flex h-9 flex-1 rounded-lg bg-[color:var(--app-input)] p-0.5">{[1, 2, 4].map((n) => <button key={n} type="button" onClick={() => setParams({ n })} className={`flex-1 rounded-md text-xs font-semibold ${params.n === n ? 'bg-blue-500 text-white' : 'text-[color:var(--app-text-muted)]'}`}>{n}个</button>)}</div>}</ParamRow>
-          <button data-testid="video-submit" type="button" disabled={!canGenerate || isGenerating} onClick={generateVideo} className="mt-3 w-full rounded-xl bg-blue-500 py-3 text-sm font-bold text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50">{modelUnavailable ? '模型已下线，请切换模型' : isGenerating ? '正在创建…' : referenceDurationUnknown ? '✈ 创建（费用待估算）' : modelDef?.pricePerRequestCredits !== undefined || modelDef?.pricePerSecondCredits ? `✈ 创建（${referencePricing ? '预估 ' : ''}${estimatedCreditLabel} 积分）` : '✈ 创建'}</button>
+          {accountBridge && (
+            <div className="space-y-1 rounded-lg bg-[color:var(--app-input)] px-3 py-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input type="checkbox" checked={selected} disabled={isGenerating || billing === 'loading'}
+                    onChange={event => { if (event.target.checked) void selectAccount(); else setBilling('legacy') }} />
+                  使用工作台密钥
+                </label>
+                {selected && billing !== 'loading' && (
+                  <button type="button" className="text-blue-500" disabled={isGenerating} onClick={selectAccount}>重新选择</button>
+                )}
+              </div>
+              <p aria-live="polite" className="text-[color:var(--app-text-muted)]">
+                {account ? `本站 H3 将从工作台账户 ${account.mask} 扣费` :
+                  billing === 'loading' ? '正在核对工作台连接…' :
+                  billing === 'unavailable' ? '请先在工作台连接中验证并保存密钥，再重新选择。' :
+                  '当前使用设置中的 API 配置'}
+              </p>
+            </div>
+          )}
+          <button data-testid="video-submit" type="button" disabled={!canGenerate || isGenerating || billingBlocked} onClick={() => void generateVideo(accountBridge ? account : undefined)} className="mt-3 w-full rounded-xl bg-blue-500 py-3 text-sm font-bold text-white transition hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50">{modelUnavailable ? '模型已下线，请切换模型' : isGenerating ? '正在创建…' : referenceDurationUnknown ? '✈ 创建（费用待估算）' : modelDef?.pricePerRequestCredits !== undefined || modelDef?.pricePerSecondCredits ? `✈ 创建（${referencePricing ? '预估 ' : ''}${estimatedCreditLabel} 积分）` : '✈ 创建'}</button>
           {referencePricing && <p role="status" className="mt-2 text-xs leading-relaxed text-[color:var(--app-text-muted)]">{referenceDurationUnknown ? '参考视频时长尚未读取，完整费用待估算；以实际结算为准。' : '预估包含当前素材费用，按创建数量计算，以实际结算为准。'}</p>}
         </fieldset>
       </section>

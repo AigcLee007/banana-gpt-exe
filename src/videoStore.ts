@@ -1,6 +1,6 @@
 // 视频工作台状态管理
 
-import type { WorkbenchBridge } from './workbench/runtime/contracts'
+import type { H3Account, WorkbenchBridge } from './workbench/runtime/contracts'
 import { isSiteUrl } from './workbench/runtime/migrateCredentials'
 import { eligibleH3, h3AuthorizationTarget } from './workbench/runtime/videoAudit'
 import { create } from 'zustand'
@@ -87,7 +87,7 @@ export interface VideoStoreState {
 
   uploadFile: (file: File) => Promise<string>
   compressReferenceImages: () => Promise<number>
-  generateVideo: () => Promise<void>
+  generateVideo: (account?: H3Account) => Promise<void>
   cancelTask: (id: string) => void
   deleteTask: (id: string) => Promise<void>
   toggleFavorite: (id: string) => void
@@ -465,7 +465,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     }
   },
 
-  generateVideo: async () => {
+  generateVideo: async (account) => {
     const state = get()
     if (isVideoModelUnavailable(state.model)) {
       useStore.getState().showToast('该视频模型已下线，请选择其他模型', 'info')
@@ -499,8 +499,16 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       useStore.getState().showToast(error instanceof Error ? error.message : '引用素材不可用', 'error')
       return
     }
-    const profile = getActiveApiProfile(useStore.getState().settings)
-    if (!profile.apiKey.trim()) {
+    const settings = useStore.getState().settings
+    if (account && (!account.accountId || typeof window === 'undefined' || !window.workbench ||
+        window.__AAP__?.baseUrl || modelDef?.adapter !== 'h3' || settings.activeProfileId === 'portal-managed')) {
+      useStore.getState().showToast('工作台账户不可用，未提交。请重新选择扣费账户。', 'error')
+      return
+    }
+    const profile = account
+      ? { id: 'workbench', baseUrl: 'https://vip.aittco.com/v1', apiKey: '', apiProxy: false }
+      : getActiveApiProfile(settings)
+    if (!account && !profile.apiKey.trim()) {
       useStore.getState().showToast('请先在设置 → API 配置中填写 API Key', 'error')
       return
     }
@@ -546,7 +554,13 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       id: createLocalId(), prompt, mode: resolvedMode, model, params: normalizedParams, inputs: sharedInputs, status: 'queued', adapter: modelDef?.adapter ?? 'h3', error: null, createdAt: Date.now() + index, finishedAt: null, elapsed: null, estimatedCredits, apiProfileId: profile.id, apiProfile: persistedProfile,
     }))
     try {
-      if (bridge) {
+      if (account) {
+        const current = await bridge?.h3Account().catch(() => null)
+        if (current?.accountId !== account.accountId) {
+          useStore.getState().showToast('工作台连接已变更，未提交。请重新选择扣费账户。', 'error')
+          return
+        }
+      } else if (bridge) {
         try {
           await bridge.protectH3({ localId: tasks[0].id, profileId: profile.id, remoteId: null, apiKey: profileSnapshot.apiKey })
         } catch {
@@ -570,7 +584,9 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
         submissionControllers.set(task.id, controller)
         try {
           const request = bridge ? { ...task, apiProfile: profileSnapshot } : task
-          const result = await submitVideoTask(request, controller.signal)
+          const { sealedH3: submittedKey, ...result } = account
+            ? await submitVideoTask(request, controller.signal, account.accountId)
+            : await submitVideoTask(request, controller.signal)
           submissionControllers.delete(task.id)
           if (!getActiveTask(task.id, generation)) return
           if (bridge) {
@@ -579,7 +595,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
             if (!await updateActiveTask(task.id, generation, { ...result, apiProfile: pending })) return
             let sealedH3
             try {
-              sealedH3 = await bridge.protectH3({
+              sealedH3 = account ? submittedKey : await bridge.protectH3({
                 localId: task.id, profileId: profile.id, remoteId: result.remoteTaskId, apiKey: profileSnapshot.apiKey,
               })
               if (!sealedH3) throw Error()
@@ -604,7 +620,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
             set(state => ({ tasks: state.tasks.map(item => item.id === task.id ? { ...item, receiptUnsaved: true } : item) }))
             return
           }
-          const message = formatVideoTaskError(bridge ? detail.replaceAll(profileSnapshot.apiKey, '***') : detail, undefined, task.model)
+          const message = formatVideoTaskError(bridge && profileSnapshot.apiKey ? detail.replaceAll(profileSnapshot.apiKey, '***') : detail, undefined, task.model)
           submissionFailures.push(message)
           await updateActiveTask(task.id, generation, { status: 'error', error: message, recoverable: false, finishedAt: Date.now(), elapsed: Date.now() - task.createdAt })
         } finally {

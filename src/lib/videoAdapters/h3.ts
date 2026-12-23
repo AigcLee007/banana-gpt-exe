@@ -86,7 +86,7 @@ export const h3Adapter: VideoAdapter = {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...authHeaders(profile),
+            ...(request.nativeAccount ? {} : authHeaders(profile)),
           },
           body: JSON.stringify(body),
         },
@@ -131,7 +131,7 @@ export const h3Adapter: VideoAdapter = {
         url,
         init: {
           method: 'POST',
-          headers: authHeaders(profile),
+          headers: request.nativeAccount ? {} : authHeaders(profile),
           body: form,
         },
       }

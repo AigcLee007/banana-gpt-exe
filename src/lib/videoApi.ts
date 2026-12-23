@@ -16,6 +16,7 @@ import { desktopApiFetch } from './desktopApiFetch'
 import { formatHttpApiError, HTTP_ERROR_GUIDANCE } from './apiErrors'
 
 export interface VideoRequest {
+  nativeAccount?: boolean
   task: VideoTaskRecord
   profile: VideoApiProfileSnapshot
   signal?: AbortSignal
@@ -127,17 +128,21 @@ function findVideoErrorDetail(payload: unknown): string | undefined {
 export async function submitVideoTask(
   task: VideoTaskRecord,
   signal?: AbortSignal,
-): Promise<{ remoteTaskId: string; status: 'queued' | 'running'; recoverable: boolean }> {
+  accountId?: string,
+): Promise<{ remoteTaskId: string; status: 'queued' | 'running'; recoverable: boolean; sealedH3?: string }> {
   const adapter = adapters[task.adapter]
   const profile = task.apiProfile
   if (!adapter || !profile) throw new Error('视频任务缺少有效的 API 配置')
 
   signal?.throwIfAborted()
-  const { url, init } = await adapter.buildSubmit({ task, profile, signal })
-  signal?.throwIfAborted()
   const nativeH3 = typeof window !== 'undefined' && window.workbench && !window.__AAP__?.baseUrl &&
     task.adapter === 'h3' && profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
-  if (nativeH3) return submitNativeH3(window.workbench!, task.id, profile, init.body, signal)
+  if (accountId !== undefined && (!accountId || !nativeH3 || profile.profileId !== 'workbench' || profile.apiKey)) {
+    throw Error('工作台连接已变更，请重新选择扣费账户')
+  }
+  const { url, init } = await adapter.buildSubmit({ task, profile, signal, ...(accountId ? {nativeAccount:true} : {}) })
+  signal?.throwIfAborted()
+  if (nativeH3) return submitNativeH3(window.workbench!, task.id, profile, init.body, signal, accountId)
   const response = await desktopApiFetch(url, { ...init, ...(signal ? { signal } : {}) }, profile.baseUrl)
   if (!response.ok) {
     const text = await response.text()
@@ -149,9 +154,9 @@ export async function submitVideoTask(
 
 async function submitNativeH3(
   bridge: WorkbenchBridge, localId: string, profile: VideoApiProfileSnapshot,
-  body: RequestInit['body'], signal?: AbortSignal,
+  body: RequestInit['body'], signal?: AbortSignal, accountId?: string,
 ) {
-  const ids = { localId, profileId: profile.profileId, apiKey: profile.apiKey.trim() }
+  const ids = { localId, profileId: profile.profileId, ...(accountId ? { accountId } : { apiKey: profile.apiKey.trim() }) }
   let post: H3Post
   if (typeof body === 'string') {
     if (body.length > 128 * 1024 * 1024) throw Error('视频首尾帧编码后超过 128 MiB，请压缩后提交')
@@ -176,6 +181,7 @@ async function submitNativeH3(
   try {
     const result = await bridge.submitH3(post).catch(error => {
       const code = String(error).match(/[A-Z_]+$/)?.[0]
+      if (code === 'STALE_PROFILE' || code === 'NO_CREDENTIAL') throw Error('工作台连接已变更，未提交。请重新选择扣费账户。')
       if (code === 'H3_STORAGE_FAILED') throw Error('本机无法保存提交记录，未提交。请检查磁盘空间。')
       if (code === 'CREDENTIAL_UNAVAILABLE') throw Error('无法加密视频任务密钥，未提交。')
       if (code === 'BAD_REQUEST') throw Error('视频参数或参考素材无效，未提交。')

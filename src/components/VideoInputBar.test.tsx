@@ -351,3 +351,14 @@ describe('video workbench controls from model capabilities', () => {
     expect(grok).toContain('480P')
   })
 })
+
+it('offers explicit workbench billing only for native non-managed H3', () => {
+  vi.stubGlobal('window', {workbench:{h3Account:vi.fn()}})
+  try {
+    expect(renderToStaticMarkup(<VideoInputBar />)).not.toContain('使用工作台密钥')
+    draft.state.model = 'MiniMax-H3'
+    expect(renderToStaticMarkup(<VideoInputBar />)).toContain('使用工作台密钥')
+    vi.stubGlobal('window', {workbench:{h3Account:vi.fn()},__AAP__:{baseUrl:'https://portal.test'}})
+    expect(renderToStaticMarkup(<VideoInputBar />)).not.toContain('使用工作台密钥')
+  } finally { vi.unstubAllGlobals() }
+})

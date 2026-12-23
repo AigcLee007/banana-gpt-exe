@@ -476,6 +476,39 @@ describe('new native H3 task credentials', () => {
     vi.mocked(pollVideoTask).mockReset().mockResolvedValue({ status: 'running', progress: 1 })
     return protectH3
   }
+  const account = { accountId: 'ephemeral-id', mask:'••••1234' }
+  it('uses only a selected account and saves only the task-bound ciphertext', async () => {
+    const protect = desktop()
+    clientState.settings = normalizeSettings(DEFAULT_SETTINGS)
+    vi.stubGlobal('window', { workbench: { protectH3:protect, h3Account:async () => account } })
+    vi.mocked(submitVideoTask).mockResolvedValueOnce({remoteTaskId:'accepted',status:'queued',recoverable:true,sealedH3:'v1:BBBB'})
+    await useVideoStore.getState().generateVideo(account)
+    expect(protect).not.toHaveBeenCalled()
+    expect(submitVideoTask).toHaveBeenCalledWith(expect.objectContaining({
+      apiProfile:expect.objectContaining({apiKey:'',profileId:'workbench'}),
+    }),expect.any(AbortSignal),account.accountId)
+    expect(JSON.stringify(vi.mocked(putVideoTask).mock.calls)).not.toContain(account.accountId)
+    expect(useVideoStore.getState().tasks[0].apiProfile).toMatchObject({apiKey:'',sealedH3:'v1:BBBB'})
+    expect(useVideoStore.getState().tasks[0]).not.toHaveProperty('sealedH3')
+  })
+  it('does not fall back to a configured legacy key after rotation or disconnection', async () => {
+    desktop()
+    const h3Account = vi.fn().mockResolvedValueOnce({...account,accountId:'new'}).mockRejectedValueOnce(Error('NO_CREDENTIAL'))
+    vi.stubGlobal('window', { workbench: { h3Account, protectH3:vi.fn() } })
+    await useVideoStore.getState().generateVideo(account)
+    await useVideoStore.getState().generateVideo(account)
+    expect(h3Account).toHaveBeenCalledTimes(2)
+    expect(submitVideoTask).not.toHaveBeenCalled()
+    expect(useVideoStore.getState().tasks).toHaveLength(0)
+  })
+  it('preserves an accepted ID when the selected account cannot be sealed', async () => {
+    const protect = desktop()
+    vi.stubGlobal('window',{workbench:{h3Account:async () => account,protectH3:protect}})
+    await useVideoStore.getState().generateVideo(account)
+    expect(protect).not.toHaveBeenCalled()
+    expect(useVideoStore.getState().tasks[0]).toMatchObject({remoteTaskId:'job-123',apiProfile:{needsH3Auth:true,apiKey:''}})
+    expect(pollVideoTask).not.toHaveBeenCalled()
+  })
   it('does not persist plaintext even on the first queued write', async () => {
     const protect = desktop()
     await useVideoStore.getState().generateVideo()

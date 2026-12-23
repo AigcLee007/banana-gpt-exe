@@ -121,3 +121,17 @@ it('converts multipart files into transferable H3 fields',async () => {
     }))
   } finally { build.mockRestore() }
 })
+
+it('builds a workbench H3 request without legacy credentials and refuses fallback', async () => {
+  const submitH3 = vi.fn().mockResolvedValueOnce({remoteTaskId:'remote',status:'queued',sealedH3:'v1:AAAA'})
+  native(submitH3)
+  const selected = {...submit,apiProfile:{...task.apiProfile!,profileId:'workbench',apiKey:''}}
+  expect(await submitVideoTask(selected,undefined,'account')).toMatchObject({sealedH3:'v1:AAAA'})
+  expect(submitH3.mock.calls[0][0]).toMatchObject({accountId:'account',profileId:'workbench'})
+  expect(submitH3.mock.calls[0][0]).not.toHaveProperty('apiKey')
+  submitH3.mockRejectedValueOnce(Error('STALE_PROFILE'))
+  await expect(submitVideoTask(selected,undefined,'account')).rejects.toThrow(/重新选择/)
+  vi.stubGlobal('window',{location:{protocol:'app:'}})
+  await expect(submitVideoTask(submit,undefined,'account')).rejects.toThrow()
+  expect(desktopApiFetch).not.toHaveBeenCalled()
+})
