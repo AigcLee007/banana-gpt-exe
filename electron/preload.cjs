@@ -5,6 +5,11 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
   contextBridge.exposeInMainWorld('desktopWorkbenchEnabled', true)
   if (location.href === 'app://local/index.html') {
     contextBridge.exposeInMainWorld('workbench', Object.freeze({
+      connectionStatus: () => ipcRenderer.invoke('workbench:connectionStatus'),
+      connect: key => ipcRenderer.invoke('workbench:connect', key),
+      disconnect: () => ipcRenderer.invoke('workbench:disconnect'),
+      refreshModels: () => ipcRenderer.invoke('workbench:refreshModels'),
+      listModels: request => ipcRenderer.invoke('workbench:listModels', request),
       start: request => ipcRenderer.invoke('workbench:start', request),
       stop: id => ipcRenderer.invoke('workbench:stop', id),
       replay: (id, after) => ipcRenderer.invoke('workbench:replay', id, after),

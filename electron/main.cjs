@@ -21,6 +21,19 @@ if (localWorkbench) {
 }
 let runtime = null
 let journal = null
+let connection = null
+
+function getConnection() {
+  if (connection) return connection
+  const { openVault } = require('./workbench/credentials.cjs')
+  const { createConnection } = require('./workbench/connection.cjs')
+  const vault = openVault({
+    filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
+    safeStorage: require('electron').safeStorage,
+  })
+  connection = createConnection({ vault, revoke: stopLocalCheck })
+  return connection
+}
 
 function getRuntime() {
   if (desktopUpdates?.getState().status === 'installing') throw new Error('Update in progress')
@@ -36,7 +49,7 @@ function getRuntime() {
       if (contents && !contents.isDestroyed() && contents.mainFrame.url === 'app://local/index.html') {
         contents.mainFrame.send('workbench:event', event)
       }
-    })
+    }, () => getConnection().principal())
     journal = db
     return runtime
   } catch (error) {
@@ -91,9 +104,13 @@ function createWindow() {
   win.webContents.on('did-start-navigation', details => {
     if (!details.isMainFrame) return
     desktopUpdates?.setBusy(true)
+    connection?.invalidate()
     stopLocalCheck()
   })
-  win.webContents.on('render-process-gone', stopLocalCheck)
+  win.webContents.on('render-process-gone', () => {
+    connection?.invalidate()
+    stopLocalCheck()
+  })
   win.on('close', event => {
     if (!runtime?.active()) return
     const action = dialog.showMessageBoxSync(win, {
@@ -107,6 +124,8 @@ function createWindow() {
   })
   win.on('closed', () => {
     stopLocalCheck()
+    connection?.close()
+    connection = null
     mainWindow = null
     desktopUpdates?.setBusy(true)
   })
@@ -123,7 +142,9 @@ function createWindow() {
 
 app.whenReady().then(() => {
   if (localWorkbench) {
-    require('./workbench/ipc.cjs').register(ipcMain, () => mainWindow?.webContents, getRuntime)
+    const { register, registerConnection } = require('./workbench/ipc.cjs')
+    register(ipcMain, () => mainWindow?.webContents, getRuntime)
+    registerConnection(ipcMain, () => mainWindow?.webContents, getConnection)
   }
   const feed = getUpdateFeed(process.platform, process.arch)
   const updateEnabled = app.isPackaged && !isDev && Boolean(feed)

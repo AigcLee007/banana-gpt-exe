@@ -38,4 +38,32 @@ function register(ipc, getMain, getRuntime) {
     })
   }
 }
-module.exports = { register, trusted }
+const publicErrors = new Set(['BAD_REQUEST','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
+  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE'])
+
+function registerConnection(ipc, getMain, getConnection) {
+  const empty = args => args.length === 0
+  const actions = {
+    connectionStatus: ['status', empty],
+    connect: ['connect', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
+    disconnect: ['disconnect', empty],
+    refreshModels: ['refresh', empty],
+    listModels: ['listModels', args => {
+      const req = args[0]
+      return args.length === 1 && req?.profileId === 'workbench' && !Array.isArray(req) &&
+        Object.keys(req).every(k => k === 'profileId' || k === 'refresh') &&
+        (!Object.hasOwn(req, 'refresh') || typeof req.refresh === 'boolean')
+    }],
+  }
+  for (const [channel, [method, validate]] of Object.entries(actions)) {
+    ipc.handle('workbench:' + channel, async (event, ...args) => {
+      if (!trusted(event, getMain()) || !validate(args)) throw Error('WORKBENCH_DENIED')
+      try {
+        return await getConnection()[method](...args)
+      } catch (error) {
+        throw Error(publicErrors.has(error?.message) ? error.message : 'CONNECTION_FAILED')
+      }
+    })
+  }
+}
+module.exports = { register, registerConnection, trusted }

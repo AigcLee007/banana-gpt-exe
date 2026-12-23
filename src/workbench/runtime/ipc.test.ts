@@ -113,7 +113,19 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', ()
     require: () => ({ ipcRenderer, contextBridge: { exposeInMainWorld: globals.set.bind(globals) } }),
   })
   const api = globals.get('workbench')!
-  expect(Object.keys(api).sort()).toEqual(['chooseProject', 'decide', 'onEvent', 'replay', 'start', 'stop'])
+  expect(Object.keys(api).sort()).toEqual([
+    'chooseProject',
+    'connect',
+    'connectionStatus',
+    'decide',
+    'disconnect',
+    'listModels',
+    'onEvent',
+    'refreshModels',
+    'replay',
+    'start',
+    'stop',
+  ])
   const first = vi.fn(),
     second = vi.fn()
   const off = api.onEvent(first)
@@ -146,4 +158,31 @@ it('cancels once, ignores late timers and keeps a newer run independent', () => 
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('rejects a renderer-specified URL, revision or profile and sanitizes key errors', async () => {
+  const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')
+  const { event, main } = setup()
+  const handlers = new Map()
+  const connect = vi.fn(() => {
+    throw Error('fixture-key-should-never-escape')
+  })
+  registerConnection(
+    { handle: handlers.set.bind(handlers) },
+    () => main,
+    () => ({ connect }),
+  )
+  const list = handlers.get('workbench:listModels')
+  for (const req of [
+    { profileId: 'foreign' },
+    { profileId: 'workbench', revision: 'other' },
+    { profileId: 'workbench', url: 'http://elsewhere' },
+  ]) {
+    await expect(list(event, req)).rejects.toThrow('WORKBENCH_DENIED')
+  }
+  const save = handlers.get('workbench:connect')
+  await expect(save(event, 'key', 'target')).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(save({ ...event, senderFrame: {} }, 'key')).rejects.toThrow('WORKBENCH_DENIED')
+  expect(connect).not.toHaveBeenCalled()
+  await expect(save(event, 'key')).rejects.toThrow(/^CONNECTION_FAILED$/)
 })

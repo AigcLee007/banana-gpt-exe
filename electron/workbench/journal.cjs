@@ -53,8 +53,8 @@ function openJournal(filename) {
     const readRun = db.prepare('SELECT state, last_seq FROM runs WHERE run_id = ?')
     const advance = db.prepare('UPDATE runs SET state = ?, last_seq = ? WHERE run_id = ?')
     const insert = db.prepare('INSERT INTO events (run_id, seq, kind, payload_json) VALUES (?, ?, ?, ?)')
-    const history = db.prepare(`SELECT seq, kind, payload_json FROM events
-      WHERE run_id = ? AND seq > ? ORDER BY seq`)
+    const history = db.prepare(`SELECT seq, kind, payload_json FROM events JOIN runs USING(run_id)
+      WHERE run_id = ? AND seq > ? AND (? IS NULL OR profile_id = ?) ORDER BY seq`)
     const unfinished = db.prepare("SELECT run_id FROM runs WHERE state IN ('run.started', 'run.paused')")
 
     function record(runId, kind, payload) {
@@ -78,8 +78,8 @@ function openJournal(filename) {
       append(runId, kind, payload) {
         return write(() => record(runId, kind, payload))
       },
-      replay(runId, afterSeq = 0) {
-        return history.all(runId, afterSeq).map(({ seq, kind, payload_json }) => ({
+      replay(runId, afterSeq = 0, owner = null) {
+        return history.all(runId, afterSeq, owner, owner).map(({ seq, kind, payload_json }) => ({
           runId, seq, kind, payload: JSON.parse(payload_json),
         }))
       },

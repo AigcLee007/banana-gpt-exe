@@ -1,5 +1,5 @@
 // Single active self-check. Everything emitted here is fixed, public diagnostic data.
-function createRuntime(journal, notify) {
+function createRuntime(journal, notify, principal = () => 'local') {
   let current = null
   let offline = false
 
@@ -46,7 +46,7 @@ function createRuntime(journal, notify) {
     active: () => current !== null,
     start(request) {
       if (offline || current) throw new Error('unavailable')
-      const started = journal.start(request, {
+      const started = journal.start({ ...request, profileId: principal() }, {
         threadId: request.threadId, modelId: request.modelId, engine: 'local',
       })
       const run = { id: request.runId, expected: 1 }
@@ -63,7 +63,7 @@ function createRuntime(journal, notify) {
     },
     replay(id, after) {
       if (offline) throw new Error('offline')
-      return journal.replay(id, after)
+      return journal.replay(id, after, principal())
     },
   }
 }

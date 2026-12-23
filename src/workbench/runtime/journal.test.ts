@@ -8,8 +8,14 @@ const load = createRequire(import.meta.url)
 const { DatabaseSync } = load('node:sqlite')
 const { openJournal } = load('../../../electron/workbench/journal.cjs')
 const request = {
-  runId: 'a', projectId: 'p', threadId: 't', profileId: 'u', modelId: 'm',
-  input: 'private-input-marker', permission: 'default', mode: 'chat',
+  runId: 'a',
+  projectId: 'p',
+  threadId: 't',
+  profileId: 'u',
+  modelId: 'm',
+  input: 'private-input-marker',
+  permission: 'default',
+  mode: 'chat',
 }
 const payload = { threadId: 't', modelId: 'm', engine: 'local' }
 let directory: string
@@ -55,22 +61,25 @@ it('rolls back run creation, sequence and terminal state if an event insert fail
   }
 })
 
-it.each(['run.completed', 'run.cancelled', 'run.failed'])('seals %s across restart and interrupts only unfinished runs once', kind => {
-  for (const runId of ['a', 'b', 'c']) journal.start({ ...request, runId }, payload)
-  const last = journal.append('a', kind, { summary: 'done' })
-  journal.close()
-  journal = openJournal(file)
-  journal.interrupt()
-  journal.interrupt()
-  expect(journal.append('a', 'text.delta', { text: 'late' })).toBeNull()
-  expect(journal.append('a', 'run.failed', {})).toBeNull()
-  expect(journal.replay('a', 1)).toEqual([last])
-  for (const runId of ['b', 'c']) {
-    expect(journal.replay(runId, 1)).toEqual([
-      { runId, seq: 2, kind: 'run.failed', payload: { code: 'interrupted' } },
-    ])
-  }
-})
+it.each(['run.completed', 'run.cancelled', 'run.failed'])(
+  'seals %s across restart and interrupts only unfinished runs once',
+  (kind) => {
+    for (const runId of ['a', 'b', 'c']) journal.start({ ...request, runId }, payload)
+    const last = journal.append('a', kind, { summary: 'done' })
+    journal.close()
+    journal = openJournal(file)
+    journal.interrupt()
+    journal.interrupt()
+    expect(journal.append('a', 'text.delta', { text: 'late' })).toBeNull()
+    expect(journal.append('a', 'run.failed', {})).toBeNull()
+    expect(journal.replay('a', 1)).toEqual([last])
+    for (const runId of ['b', 'c']) {
+      expect(journal.replay(runId, 1)).toEqual([
+        { runId, seq: 2, kind: 'run.failed', payload: { code: 'interrupted' } },
+      ])
+    }
+  },
+)
 
 it('refuses unknown database versions', () => {
   journal.close()
@@ -78,4 +87,10 @@ it('refuses unknown database versions', () => {
   db.exec('PRAGMA user_version = 999')
   db.close()
   expect(() => openJournal(file)).toThrow(/version/i)
+})
+
+it('does not replay another credential generation through a known run id', () => {
+  journal.start(request, payload)
+  expect(journal.replay('a', 0, request.profileId)).toHaveLength(1)
+  expect(journal.replay('a', 0, 'other')).toEqual([])
 })
