@@ -8,9 +8,12 @@
 | --- | --- |
 | 核对日期 | 2026-12-23 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
-| 已完成 | S0 第二十八批 R2，`ddaa671` 在 Windows 离线联测中确认读取指令分段传输时撤权和断连会阻止交付，正常补全仍可读取 |
-| 本批验证 | Windows x64 四组专项 88 项通过，文件与目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,185 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac。下载站清单仍为 `0.4.6-banana.28` |
-| 联测边界 | 新增 8 个实机场景。主控收到前 8 个字符后回报，6 种模拟撤权和主动关闭输入管道均阻止后半段写入，未交付句柄，工作进程退出且锁释放。正常补全可只读访问。仅覆盖未完成的指令，完整指令到达后仍不能保证撤权与复制原子同步。生产工具仍关闭 |
+| 已完成 | S0 第二十九批 R1，`5c3df14` 主进程使用工作台已保存凭据查询账单，`abc07eb` 桌面「工作台连接」新增查询和刷新余额入口，展示剩余、总计和已用积分 |
+| 本批验证 | 工作台连接和经典 API 相关 190 项通过。`npm test` 138 文件、2,195 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。Windows Electron `connection.spec.ts`、`legacy.spec.ts` 2 项通过，已检查模拟积分截图。未跑完整界面套件、未打包、未调用真实账单、未测 Mac。下载站清单仍为 `0.4.6-banana.28` |
+| 联测边界 | 桌面工作台主动查询，固定本站接口，模拟美元、美分、错误账单、迟到响应、同尾号密钥切换、移除和未保存输入。经典设置页保留原有查询。尚未核实真实账单权限和额度，生产本机工具仍关闭 |
+| 第二十八批完成 | S0 第二十八批 R2，`ddaa671` 在 Windows 离线联测中确认读取指令分段传输时撤权和断连会阻止交付，正常补全仍可读取 |
+| 第二十八批验证 | Windows x64 四组专项 88 项通过，文件与目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,185 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据和包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac。下载站清单仍为 `0.4.6-banana.28` |
+| 第二十八批联测边界 | 新增 8 个实机场景。主控收到前 8 个字符后回报，6 种模拟撤权和主动关闭输入管道均阻止后半段写入，未交付句柄，工作进程退出且锁释放。正常补全可只读访问。仅覆盖未完成的指令，完整指令到达后仍不能保证撤权与复制原子同步。生产工具仍关闭 |
 | 第二十七批完成 | S0 第二十七批 R2，`eb1169f` 复核只读租约并计算剩余毫秒数，`6c5241c` 在 Windows 离线主控复制句柄前检查时效 |
 | 第二十七批验证 | 授权、沙箱与项目模块 63/63。Windows x64 四组专项 80 项通过，文件与目录符号链接创建权限不足跳过 2 项。`npm test` 138 文件、2,185 项通过、3 项跳过。`npm run build` 成功，仍有浏览器数据与包体积警告。未发现相关临时目录或 AppContainer 配置残留。未重跑界面回归、未打包、未调用真实网关、未测 Mac。下载站清单仍为 `0.4.6-banana.28` |
 | 第二十七批联测边界 | 新增 1 项单测和 8 个实机场景。剩余 100 毫秒时延迟 200 毫秒补全指令，主控拒绝复制，另拒绝 7 种无效期限。工作进程退出，未出现交付和读取标记，文件与目录锁释放。主控从报告匹配前开始计时，可能提前拒绝。最后检查与系统复制调用仍非原子操作。使用固定临时文件、模拟能力和租约时钟，生产工具仍关闭 |
@@ -59,7 +62,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求、余额查询与旧配置。下一步从 `src/lib/api.ts` 的 `queryApiKeyBalance` 核对额度单位和入口，先用模拟账单响应验证工作台凭据引用、账户切换和异常处理。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 继续[运行时 R1](superpowers/plans/2026-12-23-workbench-runtime.md)。Nano Banana 目录的图库线路已覆盖，后续仍需迁移其他图像和 Agent 请求与旧配置。下一步梳理经典 Agent 文本请求与工作台账户的衔接，先用模拟网关验证显式选用工作台密钥、账户切换和请求取消。获授权后再核验本站真实账单。R2 在具备符号链接创建权限的环境补测，复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包和 Mac 仍待验证。平台未实测时保持禁用。R1 验收前保持真实本机工具关闭。继续核验 Gemini 真实站点 Bearer 认证、跨重启中断和 Mac 系统授权。核验本站是否支持幂等键和按请求标识查单、响应是否返回原任务 ID、下载是否跳转需获授权的隔离网关。各请求适配器支持凭据引用后再分批替换旧 Key，补齐断电恢复与 Mac 授权测试。先 `npm test -- src/workbench`、`npm run build`，再 `npx playwright test -c e2e/workbench/playwright.config.ts`。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `connection.cjs` 的 verified 默认为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 

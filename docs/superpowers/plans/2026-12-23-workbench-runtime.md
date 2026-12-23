@@ -200,6 +200,8 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 主进程按线路和尺寸确定计费模型，T3 及官方优质在 4K 使用专用后缀。文生图和参考图均使用 `/v1/images/generations`，由主进程补齐像素、比例和兼容参考字段。稳定线路的文生图走生成接口，参考图改用 `/v1/images/edits` 的 JSON 请求。拒绝 8K、遮罩和远程输入链接。参考图编码合计最多 128 MiB，T3 类最多 16 张，稳定 Pro 和 2.1 分别最多 13 和 9 张，稳定单张解码上限 20 MiB。
 - [x] 接收内嵌图片，结果链接复用 `electron/visionary-result.cjs` 限定的两个域名和路径，逐跳检查，下载不发送账户凭据或 Cookie。签名地址不通过 IPC 返回。仅接受 PNG、JPEG、WebP 下载结果，单次下载超时 15 秒。失败不重提，用户需核对本站记录。未验证真实网关、跨重启恢复或其他结果域名。
 
+- [x] 第二十九批 R1 在原生桌面「工作台连接」增加主动余额查询。`queryBalance()` 不接收参数，主进程从当前凭据读取密钥，固定访问本站 `/v1/dashboard/billing/subscription` 和 `/v1/dashboard/billing/usage`，沿用每美元 12.5 积分、分别向下取整和美分兼容。只返回总计、已用、剩余积分。模拟账单异常、密钥同尾号替换、迟到响应与移除通过。未接真实账单，经典设置页和网页仍沿用旧配置。
+
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
 
 - [x] 先写 `src/workbench/runtime/credentials.test.ts`，运行 `npx vitest run src/workbench/runtime/credentials.test.ts`，预期首次缺模块。
