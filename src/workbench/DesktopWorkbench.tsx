@@ -2,6 +2,7 @@ import { useStore } from '../store'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
 import { Icon } from './Icon'
+import { LocalCheck } from './LocalCheck'
 
 interface Props {
   prompt: string
@@ -12,6 +13,7 @@ interface Props {
 
 export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setPrompt }: Props) {
   const theme = useStore((s) => s.settings.theme)
+  const profileId = useStore((s) => s.settings.activeProfileId)
   const history = useStore((s) => s.agentConversations)
   const loaded = useStore((s) => s.agentConversationsLoaded)
   const recent = [...history].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5)
@@ -80,7 +82,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       panels={{
         browser: <div className="ats-empty">暂无预览。当前版本可在图片或视频创作页查看作品。</div>,
         changes: <div className="ats-empty">尚未接入项目文件。</div>,
-        terminal: <div className="ats-empty">此版本尚不支持执行本地命令。</div>,
+        terminal: <LocalCheck key={profileId} profileId={profileId} />,
         library: (
           <div className="ats-empty">
             <button onClick={() => onLegacy('gallery')}>打开图库</button>
@@ -88,7 +90,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>
         ),
       }}
-      status={{ browser: '未启动预览', changes: '未打开项目', terminal: '未连接终端', library: '本地创作记录' }}
+      status={{ browser: '未启动预览', changes: '未打开项目', terminal: '本地自检', library: '本地创作记录' }}
     />
   )
 }
