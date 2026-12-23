@@ -2,6 +2,8 @@
 
 import type { VideoTaskRecord, VideoApiProfileSnapshot } from './videoTypes'
 import type { VideoAdapterId } from './videoModels'
+import { eligibleH3 } from '../workbench/runtime/videoAudit'
+import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import { h3Adapter } from './videoAdapters/h3'
 import { grokAdapter } from './videoAdapters/grok'
 import { omniAdapter } from './videoAdapters/omni'
@@ -143,6 +145,32 @@ export async function submitVideoTask(
   return { remoteTaskId: taskId, status: status || 'queued', recoverable: true }
 }
 
+function desktopH3(task: VideoTaskRecord, remoteId: string) {
+  const bridge = typeof window === 'undefined' ? undefined : window.workbench
+  if (!bridge || task.adapter !== 'h3' || !isSiteUrl(task.apiProfile?.baseUrl) ||
+      task.apiProfile?.profileId === 'portal-managed' || window.__AAP__?.baseUrl) return
+  const request = eligibleH3(task)
+  if (!request || request.remoteId !== remoteId) throw Error('视频任务配置与原始记录不匹配')
+  return { bridge, request }
+}
+
+function h3Failure(error: unknown, phase: '查询' | '下载'): never {
+  const code = String(error).match(/[A-Z_]+$/)?.[0]
+  switch (code) {
+    case 'UNAUTHORIZED': throw Error(formatVideoApiError(401, '', phase))
+    case 'FORBIDDEN': throw Error(formatVideoApiError(403, '', phase))
+    case 'VIDEO_NOT_FOUND': throw Error(formatVideoApiError(404, '', phase))
+    case 'VIDEO_REDIRECT': throw Error('视频结果地址无效，已阻止跳转')
+    case 'VIDEO_TOO_LARGE': throw Error('视频文件超过 128 MiB，已停止下载')
+    case 'BAD_CONTENT': throw Error('下载结果不是视频文件或格式不受支持')
+    case 'BAD_VIDEO': throw Error('视频查询返回未知状态或任务标识不匹配')
+    case 'BAD_REQUEST':
+    case 'PROFILE_MISMATCH': throw Error('视频任务配置与原始记录不匹配')
+    case 'CREDENTIAL_UNAVAILABLE': throw Error('无法读取视频任务凭据，请检查系统加密授权')
+    default: throw Error('视频服务暂时不可用，请稍后重试')
+  }
+}
+
 export async function pollVideoTask(
   remoteTaskId: string,
   task: VideoTaskRecord,
@@ -150,6 +178,9 @@ export async function pollVideoTask(
   const adapter = adapters[task.adapter]
   const profile = task.apiProfile
   if (!adapter || !profile) throw new Error('视频任务缺少有效的 API 配置')
+
+  const desktop = desktopH3(task, remoteTaskId)
+  if (desktop) return desktop.bridge.resumeH3(desktop.request).catch(error => h3Failure(error, '查询'))
 
   const { url, init } = adapter.buildPoll(remoteTaskId, profile)
   const response = await desktopApiFetch(url, init, profile.baseUrl)
@@ -168,6 +199,13 @@ export async function downloadVideoContent(
   const adapter = adapters[task.adapter]
   const profile = task.apiProfile
   if (!adapter || !profile) throw new Error('视频任务缺少有效的 API 配置')
+
+  const desktop = desktopH3(task, remoteTaskId)
+  if (desktop) {
+    if (videoUrl) throw Error('视频结果地址无效，已阻止跳转')
+    const result = await desktop.bridge.downloadH3(desktop.request).catch(error => h3Failure(error, '下载'))
+    return new Blob([result.bytes], { type: result.mime })
+  }
 
   if (videoUrl) {
     const rawUrl = videoUrl.trim()

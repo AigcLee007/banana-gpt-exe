@@ -6,7 +6,7 @@ function validId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value)
 }
 
-function eligible(task: unknown) {
+export function eligibleH3(task: unknown) {
   if (
     !isRecord(task) ||
     task.adapter !== 'h3' ||
@@ -37,7 +37,7 @@ function eligible(task: unknown) {
 
 export async function queryH3(id: string, bridge: Pick<WorkbenchBridge, 'pollH3'>) {
   const { getVideoTask } = await import('../../lib/videoDb')
-  const task = eligible(await getVideoTask(id))
+  const task = eligibleH3(await getVideoTask(id))
   if (!task || task.localId !== id) throw Error('TASK_CHANGED')
   return bridge.pollH3(task)
 }
@@ -99,7 +99,7 @@ function scan(db: IDBDatabase, result: VideoAudit, offer?: (item: H3Candidate) =
       if (!cursor) return
       const row = cursor.value
       countTask(result, row)
-      if (offer && eligible(row)) {
+      if (offer && eligibleH3(row)) {
         offer({
           id: row.id,
           createdAt: Number.isSafeInteger(row.createdAt) ? row.createdAt : 0,

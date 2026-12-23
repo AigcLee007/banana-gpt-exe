@@ -612,7 +612,7 @@ function startPolling(taskId: string) {
           : await downloadVideoContent(task.remoteTaskId, task)
         if (!getActiveTask(taskId, generation)) return
         const videoMime = blob.type.startsWith('video/') ? blob.type : 'video/mp4'
-        const videoId = await uploadMediaFile(new File([blob], 'video.mp4', { type: videoMime }), 'generated')
+        const videoId = await uploadMediaFile(new File([blob], videoMime === 'video/webm' ? 'video.webm' : 'video.mp4', { type: videoMime }), 'generated')
         if (!getActiveTask(taskId, generation)) {
           // Only this fresh output is unreferenced; never remove existing/shared media.
           await deleteMedia(videoId)
@@ -658,7 +658,7 @@ function startPolling(taskId: string) {
       const task = getActiveTask(taskId, generation)
       if (!task) return
       const message = formatVideoTaskError(error instanceof Error ? error.message : String(error))
-      const permanent = /401|403|404|缺少|未知状态|配置|不是视频文件|结果地址无效/.test(message)
+      const permanent = /401|403|404|缺少|未知状态|配置|不是视频文件|结果地址无效|已停止下载/.test(message)
       if (permanent) {
         if (!await updateActiveTask(taskId, generation, { status: 'error', processing: false, error: message, finishedAt: Date.now(), elapsed: Date.now() - task.createdAt, recoverable: false })) return
         stopPolling(taskId)
