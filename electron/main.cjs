@@ -110,11 +110,11 @@ function createWindow() {
   win.webContents.on('did-start-navigation', details => {
     if (!details.isMainFrame) return
     desktopUpdates?.setBusy(true)
-    connection?.invalidate()
+    connection?.invalidate('navigation')
     stopLocalCheck()
   })
   win.webContents.on('render-process-gone', () => {
-    connection?.invalidate()
+    connection?.invalidate('navigation')
     stopLocalCheck()
   })
   win.on('close', event => {

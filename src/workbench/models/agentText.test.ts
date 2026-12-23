@@ -125,13 +125,15 @@ it('streams split UTF-8 before completion and returns only the final text', asyn
   expect(cancelled).toHaveBeenCalledOnce()
 })
 
-it.each(['cancel', 'replace'])('closes the live stream on %s and drops queued updates', async action => {
+it.each(['cancel', 'replace', 'navigation'])('closes the live stream on %s and drops queued updates', async action => {
   const { conn, job, chunks, result, write, cancelled } = await streaming()
-  const rejected = expect(result).rejects.toThrow(action === 'cancel' ? 'AGENT_CANCELLED' : 'STALE_PROFILE')
+  const rejected = expect(result).rejects.toThrow(action === 'cancel' ? 'AGENT_CANCELLED'
+    : action === 'navigation' ? 'AGENT_INTERRUPTED' : 'STALE_PROFILE')
   write(delta('回'))
   await vi.waitFor(() => expect(chunks).toEqual(['回']))
   write(delta('迟到'))
   if (action === 'cancel') conn.cancelAgentText(job.localId)
+  else if (action === 'navigation') conn.invalidate('navigation')
   else conn.invalidate()
   await rejected
   expect(chunks).toEqual(['回'])

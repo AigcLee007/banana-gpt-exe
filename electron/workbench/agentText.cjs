@@ -107,6 +107,7 @@ function createAgentText(request, selectedKey, lifetime) {
       const signal = AbortSignal.any([controller.signal, login, deadline])
       pending.set(localId, controller)
       function check() {
+        if (login.aborted && login.reason === 'navigation') throw Error('AGENT_INTERRUPTED')
         if (login.aborted || selectedKey(accountId) !== key) throw Error('STALE_PROFILE')
         if (controller.signal.aborted) throw Error('AGENT_CANCELLED')
         if (deadline.aborted) throw Error('TIMEOUT')

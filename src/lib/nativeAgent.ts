@@ -62,6 +62,7 @@ export async function sendTextInput(accountId: string, model: string,
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
+    if (code === 'AGENT_INTERRUPTED') throw Error(AGENT_INTERRUPTED_MESSAGE)
     if (code === 'STALE_PROFILE') throw Error('工作台连接已变更，请核对账户和请求记录后重新选择。')
     if (code === 'MODEL_UNAVAILABLE') throw Error('当前账户未授权此文本模型，请更换模型。')
     if (code === 'BAD_REQUEST') throw Error('文本格式或长度超限，请缩短内容或新建对话。')

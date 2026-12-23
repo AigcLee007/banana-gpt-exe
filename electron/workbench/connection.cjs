@@ -71,9 +71,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     return { accountId: selections.get(kind).accountId, mask: active.mask }
   }
 
-  function resetRequests() {
+  function resetRequests(reason) {
     selections.clear()
-    controller.abort()
+    controller.abort(reason)
     controller = new AbortController()
     seed = null
     authorized = 0
@@ -109,9 +109,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     account = new AbortController()
   }
 
-  function invalidate() {
+  function invalidate(reason) {
     endAccountLifetime()
-    resetRequests()
+    resetRequests(reason)
   }
 
   async function refresh() {
@@ -311,7 +311,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
     invalidate,
     close() {
       recovery.abort()
-      invalidate()
+      invalidate('navigation')
       vault.close()
     },
   }

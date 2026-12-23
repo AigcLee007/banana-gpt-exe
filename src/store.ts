@@ -4262,6 +4262,17 @@ async function executeAgentRound(
       return
     }
 
+    // A navigation may interrupt the stream before the old renderer is gone.
+    // Keep its partial reply just as we do when restoring a running round.
+    if (agentAccountId && err instanceof Error && err.message === AGENT_INTERRUPTED_MESSAGE) {
+      updateAgentConversation(conversationId, current => ({
+        ...current,
+        rounds: current.rounds.map(round => round.id === roundId && round.status === 'running'
+          ? { ...round, status: 'error', error: AGENT_INTERRUPTED_MESSAGE, finishedAt: Date.now() }
+          : round),
+      }))
+      return
+    }
     let message = formatSavedApiError(err instanceof Error ? err.message : String(err))
     const usesApiProxy = activeProfile.apiProxy ?? requestSettings.apiProxy
     const networkErrorHint = getApiRequestNetworkErrorHint(err, startedAt, usesApiProxy, activeProfile)
