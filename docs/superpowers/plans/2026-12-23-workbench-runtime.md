@@ -209,7 +209,9 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 第三十四批 R1 `0dff2bf`、`0e19530` 新版工作台新增独立加密快照。主进程用系统加密的本地随机值与本站密钥区分工作区，拒绝旧会话写入。未持久授权不启用，断开后保留密文，重新验证同一密钥后恢复。测试覆盖同尾号账户、重启、过期写入、损坏回读和发送前保存失败。
 - [x] 第三十五批 R1 `7f09cfa` 将正文拆为独立加密任务行，索引保存项目、草稿、任务属性和正文引用。旧 v1 在首次成功保存时事务迁移，模拟写入失败后可重试。已验证编辑草稿不改正文行、修改一项只替换该项正文、缺行拒绝加载。旧版客户端无法读取 v2。
 - [x] 复核 `src/lib/api.ts` 旧余额查询、`src/lib/agentApi.ts` 经典请求、`src/lib/videoApi.ts` 非工作台分支仍使用旧配置，`SettingsModal.tsx` 仍允许显式带 Key 分享。不能统一删除旧密钥。
-- [ ] 工作区总量仍限 16 MiB。IPC、校验和序列化仍处理完整工作区。后续验证大历史输入延迟、任务级 IPC、异常断电和 Mac 恢复。
+- [x] 第三十六批 R1 `b7bf920` 设置页显式选择工作台账户额度，通过 `queryBalance()` 使用主进程凭据，无 Key 输入也可查询。失败不回退旧配置，切换配置或关闭设置丢弃迟到结果。网页和手动查询旧 Key 的路径保留。模拟账单通过，未接真实账单。
+- [x] 第三十六批 `53352b7` 已保存工作区的当前任务通过 `saveDraft` 单独传输草稿，校验会话、任务、长度、工作区字节上限和敏感输入。保存失败重试全量。Windows Electron 首轮 1 MiB 正文、11 组 IPC 与加密保存往返中位数为完整 24.8 ms、草稿 8.7 ms，复跑分别为 15.9 ms 和 6.1 ms，回读一致。未含渲染耗时。
+- [ ] 工作区总量仍限 16 MiB。发送、流式正文、项目和任务元数据变更仍传完整工作区。后续验证多任务长历史、异常断电和 Mac 恢复。
 - [ ] 其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
 
 **新建** `electron/workbench/credentials.cjs`、`electron/workbench/transport.cjs`、`src/workbench/runtime/migrateCredentials.ts`。**修改** `src/main.tsx`、`src/store.ts`、`src/videoStore.ts`、`src/lib/apiProfiles.ts`、`src/lib/videoTypes.ts`、`src/lib/videoDb.ts`、`src/lib/localWorkspaceData.ts`、`src/components/SettingsModal.tsx` 和下列请求入口。
@@ -297,6 +299,7 @@ function verdict({ mode, permission, tool, allowed }) {
 module.exports = { verdict }
 ```
 
+- [x] 第三十六批 R2 `e1cf8c0` 主进程 `projectSelection` 绑定当前工作区会话与任务。用临时目录、模拟对话框验证切换、归档、重开、完整保存失败和登出均撤销既有预检及待返回对话框。固定项目保留预检。未开放渲染端选择、读写或执行。
 - [ ] `chooseProject` 只使用系统选目录对话框，主进程持有根目录与真实文件身份。拒绝以磁盘根、凭据目录、系统目录或未授权的其他项目作为普通输入。检查规范路径、目标父目录、符号链接、NTFS junction、重解析点、大小写和重命名竞态。执行前重验文件身份，无法证明目标仍在范围内则拒绝。
 - [ ] 默认项目读仅限已选项目的非敏感文件。对话模式禁本机工具；计划模式可分析和生成变更建议，不创建文件。写入、命令、上传、外发、付费、系统控制分别展示目标、参数、差异、费用、权限及实际影响。审批记录绑定运行、工具调用、参数、目标状态、时限和窗口；参数变化、超时、重放、取消、撤权必须拒绝。对外提交、删除与支付永远保留单次确认。
 - [ ] Windows 选用受限令牌、文件访问边界与作业对象控制进程树，macOS 评估受限 helper 或隔离虚拟环境，分别验证目录读取、写入、网络和进程控制。单设工作目录、限制命令名称或 Electron 渲染沙箱均不能作为命令隔离证据。无法建立隔离时保留只读分析与差异预览，禁止执行。
