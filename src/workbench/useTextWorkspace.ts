@@ -56,6 +56,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   const [login, setLogin] = useState<StoredConnection | null>(null)
   const [snapshot, setSnapshot] = useState<WorkspaceData>()
   const [warning, setWarning] = useState('')
+  const [waitBeforeDowngrade, setWaitBeforeDowngrade] = useState(false)
   const [folder, setFolder] = useState<Folder>(emptyFolder)
   const folderRequest = useRef(0)
   function clearFolder() {
@@ -118,6 +119,9 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     // A skipped streaming frame changes the UI, not the acknowledged offset.
     // Overlapping writes of different kinds fall back to a complete snapshot.
     const revision = ++owner.revision
+    // Older readers cannot open a workspace while any task has unmerged fragments.
+    const running = data.tasks.some(task => task.turns.at(-1)?.status === 'running')
+    if (running) setWaitBeforeDowngrade(true)
     const persisted = owner.persisted
     const draftOnly = !!persisted && owner.pending !== 'other' && draft !== undefined
     const previous = replyId && !owner.pending ? persisted?.tasks.find(t => t.id === replyId)?.turns.at(-1) : undefined
@@ -145,6 +149,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       if (current.current === owner && owner.revision === revision) {
         owner.pending = undefined
         owner.persisted = acknowledged
+        if (!running) setWaitBeforeDowngrade(false)
         setWarning('')
       }
       return current.current === owner
@@ -165,6 +170,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     let live = true
     setLogin(null)
     setSnapshot(undefined)
+    setWaitBeforeDowngrade(false)
     setWarning('')
     clearFolder()
     async function load() {
@@ -186,8 +192,9 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       const owner: Session = { session, data: initial, runs: new Map(), revision: 0 }
       current.current = owner
       if (guest.current.guestDraft) guest.current.clearGuest('')
-      const needsSave = !data || Boolean(guest.current.guestDraft) ||
-        data.tasks.some(task => task.turns.some(turn => turn.status === 'running'))
+      const interrupted = data?.tasks.some(task => task.turns.some(turn => turn.status === 'running'))
+      if (interrupted) setWaitBeforeDowngrade(true)
+      const needsSave = !data || Boolean(guest.current.guestDraft) || interrupted
       if (needsSave) await commit(owner, initial)
       else {
         owner.persisted = initial
@@ -308,7 +315,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     }
   }
   return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
-    folder, changeFolder, previewFolder,
+    folder, changeFolder, previewFolder, waitBeforeDowngrade,
     stop: () => {
       if (!active) return
       current.current?.runs.get(active.id)?.abort()

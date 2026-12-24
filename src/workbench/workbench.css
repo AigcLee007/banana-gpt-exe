@@ -1436,6 +1436,7 @@ html:has(#root > #atstudio) {
 #atstudio .ats-create button { padding: 5px 10px; font-size: var(--xs); }
 #atstudio .ats-create button[type=submit] { background: var(--lav); color: var(--ac); }
 #atstudio .ats-save-warning { padding: 12px; color: var(--red); background: var(--soft); border-radius: 8px; }
+#atstudio .ats-version-note { padding: 8px 12px; background: var(--soft); border-radius: 8px; font-size: 13px; }
 #atstudio .ats-nav > .ats-label:has(~ .ats-tree) { margin-top: 9px; }
 #atstudio .ats-tree .ats-label { margin-top: 10px; }
 #atstudio .ats-tree .ats-n { gap: 6px; padding-left: 8px; min-height: 31px; }

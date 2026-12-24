@@ -172,6 +172,26 @@ it('keeps the updater busy during a background turn and only updates its origina
   act(() => root.unmount())
 })
 
+it('warns across tasks until the final reply or a recovery snapshot is saved', async () => {
+  const { root, submitAgentText, saveReply } = await mount()
+  let finish!: (value: { text: string }) => void, reject!: () => void
+  submitAgentText.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  saveReply.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+  expect(state.waitBeforeDowngrade).toBe(false)
+  await act(async () => state.draft('测试'))
+  await act(async () => { void state.send(choice) })
+  await act(async () => state.create('local'))
+  expect(state.waitBeforeDowngrade).toBe(true)
+  await act(async () => finish({ text: '完成' }))
+  expect(state.waitBeforeDowngrade).toBe(true)
+  await act(async () => reject())
+  expect(state.warning).toContain('未保存')
+  expect(state.waitBeforeDowngrade).toBe(true)
+  await act(async () => state.draft('恢复保存'))
+  expect(state.waitBeforeDowngrade).toBe(false)
+  act(() => root.unmount())
+})
+
 it('keeps same-name tasks independent, restores drafts and always has a visible selection', async () => {
   const { root, submitAgentText } = await mount()
   const a = state.active!.id

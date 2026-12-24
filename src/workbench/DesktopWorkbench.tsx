@@ -154,6 +154,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         }} />}
         timeline={<>
           {warning && <p className="ats-save-warning" role="alert">{warning}</p>}
+          {workspace.waitBeforeDowngrade && <p className="ats-version-note" role="status">
+            旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
+          </p>}
           {active?.turns.length ? <TextTimeline key={active.id} conversation={active} /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>
             <p>{login?.persistent ? '选择文本模型，在工作台开始对话。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
