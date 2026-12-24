@@ -3,12 +3,28 @@ import { _electron, expect, test } from '@playwright/test'
 // Exercise the local build in a fresh profile. Run npm run build first.
 for (const enabled of [false, true])
   test('Electron desktop flag ' + enabled, async ({}, info) => {
+    const executablePath = process.env.WORKBENCH_PACKED_EXE
     const app = await _electron.launch({
-      args: ['--user-data-dir=' + info.outputPath('profile'), '.'],
+      executablePath,
+      args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: enabled ? '1' : '0' },
     })
     try {
       const win = await app.firstWindow()
+      await win.waitForURL('app://local/index.html')
+      expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(Boolean(executablePath))
+      const prefs = await app.evaluate(({ BrowserWindow }) => {
+        const contents = BrowserWindow.getAllWindows()[0].webContents
+        const { sandbox, nodeIntegration, contextIsolation, webSecurity } =
+          Reflect.get(contents, 'getLastWebPreferences').call(contents)
+        return { sandbox, nodeIntegration, contextIsolation, webSecurity }
+      })
+      expect(prefs).toEqual({ sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true })
+      expect(await win.evaluate(() => ({
+        bridge: Boolean(Reflect.get(window, 'workbench')),
+        node: typeof Reflect.get(window, 'require') === 'function',
+        ipc: Boolean(Reflect.get(window, 'ipcRenderer')),
+      }))).toEqual({ bridge: enabled, node: false, ipc: false })
       const shell = win.locator('[data-wb="frame"]')
       const back = win.getByRole('button', { name: '返回工作台' })
       if (!enabled) {
