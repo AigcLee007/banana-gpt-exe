@@ -96,6 +96,8 @@ export interface WorkbenchBridge {
   queryBalance(): Promise<AccountBalance>
   listModels(request: { profileId: string; refresh?: boolean }): Promise<ModelDescriptor[]>
   start(request: RunRequest): Promise<{ runId: string }>
+  startExample(id: string, scenario: import('../toolSimulation').Scenario): Promise<{ runId: string }>
+  resumeExample(id: string): Promise<void>
   stop(runId: string): Promise<void>
   decide(answer: Decision): Promise<void>
   replay(runId: string, afterSeq: number): Promise<WorkbenchEvent[]>

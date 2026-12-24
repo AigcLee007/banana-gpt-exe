@@ -45,6 +45,8 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       queryBalance: () => ipcRenderer.invoke('workbench:queryBalance'),
       listModels: request => ipcRenderer.invoke('workbench:listModels', request),
       start: request => ipcRenderer.invoke('workbench:start', request),
+      startExample: (id, scenario) => ipcRenderer.invoke('workbench:startExample', id, scenario),
+      resumeExample: id => ipcRenderer.invoke('workbench:resumeExample', id),
       stop: id => ipcRenderer.invoke('workbench:stop', id),
       replay: (id, after) => ipcRenderer.invoke('workbench:replay', id, after),
       decide: answer => ipcRenderer.invoke('workbench:decide', answer),

@@ -31,7 +31,10 @@ function getConnection() {
     filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
     safeStorage: require('electron').safeStorage,
   })
-  connection = createConnection({ vault, revoke: stopLocalCheck, folder: {
+  connection = createConnection({ vault, revoke() {
+    runtime?.closeExamples()
+    stopLocalCheck()
+  }, folder: {
     userData: app.getPath('userData'),
     dialog: { showOpenDialog(options) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
@@ -66,6 +69,7 @@ function getRuntime() {
 
 function stopLocalCheck() {
   try { runtime?.cancelActive() } catch {
+    runtime?.closeExamples()
     // An interrupted run is reconciled on the next successful database open.
     journal?.close()
     journal = null
@@ -129,6 +133,7 @@ function createWindow() {
     if (action === 0) win.minimize()
   })
   win.on('closed', () => {
+    runtime?.closeExamples()
     stopLocalCheck()
     connection?.close()
     connection = null
@@ -226,6 +231,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  runtime?.closeExamples()
   desktopUpdates?.dispose()
   stopLocalCheck()
   journal?.close()

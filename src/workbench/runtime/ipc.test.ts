@@ -82,7 +82,7 @@ function setup() {
   const frame = { url: 'app://local/index.html' }
   const main = { mainFrame: frame, isDestroyed: () => false }
   const event = { sender: main, senderFrame: frame }
-  const runtime = { start: vi.fn(), replay: vi.fn(), stop: vi.fn() }
+  const runtime = { start: vi.fn(), replay: vi.fn(), stop: vi.fn(), startExample: vi.fn(), resumeExample: vi.fn() }
   const handlers = new Map()
   register(
     { handle: handlers.set.bind(handlers) },
@@ -97,6 +97,20 @@ function setup() {
     call: (name: string, ...args: unknown[]) => handlers.get('workbench:' + name)(event, ...args),
   }
 }
+it('accepts only fixed example names and UUIDs from the local main frame', () => {
+  const { frame, runtime, call } = setup()
+  for (const scenario of ['custom', { name: 'completed' }, null, '']) {
+    expect(() => call('startExample', request.runId, scenario)).toThrow()
+  }
+  expect(() => call('startExample', request.runId, 'completed', {})).toThrow()
+  expect(() => call('resumeExample', 'bad')).toThrow()
+  call('startExample', request.runId, 'completed')
+  call('resumeExample', request.runId)
+  frame.url = 'app://local/preview.html'
+  expect(() => call('resumeExample', request.runId)).toThrow()
+  expect(runtime.startExample).toHaveBeenCalledOnce()
+  expect(runtime.resumeExample).toHaveBeenCalledOnce()
+})
 it('accepts only the current local main frame', () => {
   const { frame, main, event, call } = setup()
   expect(trusted(event, main)).toBe(true)
@@ -171,12 +185,14 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'refreshModels',
     'releaseProject',
     'replay',
+    'resumeExample',
     'resumeH3',
     'saveDraft',
     'saveReply',
     'saveWorkspace',
     'sealH3',
     'start',
+    'startExample',
     'stop',
     'submitAgentText',
     'submitH3',

@@ -1,5 +1,6 @@
 const { validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { validLookup, validLocalId } = require('./h3Submit.cjs')
+const { examples } = require('./simulations.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
     event.senderFrame && event.senderFrame === main.mainFrame &&
@@ -23,6 +24,8 @@ function validRequest(req) {
 }
 function register(ipc, getMain, getRuntime) {
   const validators = {
+    startExample: args => args.length === 2 && validId(args[0]) && examples.has(args[1]),
+    resumeExample: args => args.length === 1 && validId(args[0]),
     start: args => args.length === 1 && validRequest(args[0]),
     stop: args => args.length === 1 && validId(args[0]),
     replay: args => args.length === 2 && validId(args[0]) && Number.isSafeInteger(args[1]) && args[1] >= 0,
