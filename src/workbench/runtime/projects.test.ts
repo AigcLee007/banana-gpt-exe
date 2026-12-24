@@ -175,6 +175,30 @@ it('bounds preview in a large directory and reports complete results at exactly 
   expect(large.limit).toBe('display')
 })
 
+it.each(['link', 'edit', 'replace'])('discards the preview when a listed file changes before delivery (%s)', async action => {
+  const scope = await select()
+  const fs = load('node:fs') as typeof import('node:fs')
+  const close: () => Promise<void> = fs.Dir.prototype.close
+  const file = join(root, 'a.txt')
+  let changed = false
+  const hook = vi.spyOn(fs.Dir.prototype, 'close').mockImplementationOnce(async function (this: import('node:fs').Dir) {
+    await close.call(this)
+    if (action === 'link') linkSync(file, join(sibling, 'alias'))
+    else if (action === 'edit') writeFileSync(file, 'changed')
+    else {
+      renameSync(file, join(sibling, 'previous'))
+      writeFileSync(file, 'replacement')
+    }
+    changed = true
+  })
+  try {
+    await expect(scope.preview()).rejects.toThrow('PROJECT_UNAVAILABLE')
+    expect(changed).toBe(true)
+    expect(scope.inspect('a.txt')).toBeNull()
+    await expect(scope.preview()).rejects.toThrow('PROJECT_UNAVAILABLE')
+  } finally { hook.mockRestore() }
+})
+
 it('rejects a swapped root and never reuses the revoked preview', async () => {
   const scope = await select()
   const moved = join(base, 'moved')

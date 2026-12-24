@@ -67,6 +67,7 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
         if (revoked || directoryChain(root) !== original) throw Error()
         const before = fs.lstatSync(root, { bigint: true })
         const entries = []
+        const versions = []
         let scanned = 0, limit
         const dir = await fs.promises.opendir(root, { bufferSize: 16 })
         try {
@@ -80,14 +81,21 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
             const folder = item.isDirectory()
             if (!folder && !item.isFile()) continue
             if (directoryChain(root) !== original) throw Error()
-            if (!identity(path.join(root, name), folder)) continue
+            const version = identity(path.join(root, name), folder)
+            if (!version) continue
             if (entries.length === 50) { limit = 'display'; break }
+            versions.push(version)
             entries.push({ name, kind: folder ? 'folder' : 'file' })
           }
         } finally {
           await dir.close()
         }
-        if (revoked || directoryChain(root) !== original ||
+        // A directory timestamp alone cannot detect changes to a listed file
+        // or a new hard link in another directory. Keep identities main-only.
+        if (revoked || directoryChain(root) !== original) throw Error()
+        if (entries.some(({ name, kind }, i) =>
+          identity(path.join(root, name), kind === 'folder') !== versions[i])) throw Error()
+        if (directoryChain(root) !== original ||
             fs.lstatSync(root, { bigint: true }).ctimeNs !== before.ctimeNs) throw Error()
         entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, 'zh-CN') : a.kind === 'folder' ? -1 : 1)
         return limit ? { entries, truncated: true, limit } : { entries, truncated: false }
