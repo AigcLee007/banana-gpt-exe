@@ -187,6 +187,17 @@ app.whenReady().then(() => {
         path.join(app.getPath('userData'), 'workbench', 'runtime.sqlite'), storage, id)
     } catch { throw Error('Media index unavailable') }
   })
+  ipcMain.handle('desktop-media:beginDelete', (event, storage, id) => {
+    if (!isTrustedUpdateSender(event, mainWindow?.webContents)) throw Error('Untrusted media request')
+    try {
+      return require('./workbench/media/retention.cjs').beginDelete(
+        path.join(app.getPath('userData'), 'workbench', 'runtime.sqlite'), storage, id, event.sender.id)
+    } catch { throw Error('Media index unavailable') }
+  })
+  ipcMain.handle('desktop-media:finishDelete', (event, token) => {
+    if (!isTrustedUpdateSender(event, mainWindow?.webContents)) throw Error('Untrusted media request')
+    return require('./workbench/media/retention.cjs').finishDelete(token, event.sender.id)
+  })
   const feed = getUpdateFeed(process.platform, process.arch)
   const updateEnabled = app.isPackaged && !isDev && Boolean(feed)
   // Only packaged Windows x64 clients get a network-capable updater.

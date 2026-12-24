@@ -67,6 +67,10 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
 }
 
 if (typeof process !== 'undefined' && process.isMainFrame && location.href === 'app://local/index.html') {
+  contextBridge.exposeInMainWorld('desktopMediaDeletion', {
+    begin: (storage, id) => ipcRenderer.invoke('desktop-media:beginDelete', storage, id),
+    finish: token => ipcRenderer.invoke('desktop-media:finishDelete', token),
+  })
   contextBridge.exposeInMainWorld('desktopMayDeleteMedia', (storage, id) =>
     ipcRenderer.invoke('desktop-media:mayDelete', storage, id))
 }

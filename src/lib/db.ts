@@ -1,4 +1,4 @@
-import { mayDeleteMedia } from './mediaRetention'
+import { withMediaDeletion } from './mediaRetention'
 import type { AgentConversation, ColorAssistantHistoryOutcome, ColorAssistantHistoryRecord, ColorEditRecord, TaskRecord, StoredImage, StoredImageThumbnail } from '../types'
 import type { ColorAdjustments } from './colorGrading'
 import { normalizeColorEditMetadata } from './colorEditVersions'
@@ -317,8 +317,7 @@ export async function getColorEditVersions(sourceImageId: string): Promise<Color
 }
 
 export async function deleteImage(id: string): Promise<undefined> {
-  if (!await mayDeleteMedia('images', id)) return undefined
-  return getAllColorEditRecords().then(async (edits) => {
+  return withMediaDeletion('images', id, () => getAllColorEditRecords().then(async (edits) => {
     if (edits.some((edit) => edit.id === id || edit.sourceImageId === id || edit.parentImageId === id)) return undefined
     return openDB().then(
     (db) =>
@@ -340,12 +339,11 @@ export async function deleteImage(id: string): Promise<undefined> {
         tx.onabort = () => reject(tx.error ?? new Error('数据库事务已中止'))
       }),
     )
-  })
+  }))
 }
 
 export async function clearImages(): Promise<undefined> {
-  if (!await mayDeleteMedia('images', null)) throw Error('请先检查工作台素材引用，已保留图片。')
-  return openDB().then(
+  return withMediaDeletion('images', null, () => openDB().then(
     (db) =>
       new Promise((resolve, reject) => {
         const tx = db.transaction([STORE_IMAGES, STORE_THUMBNAILS, STORE_COLOR_EDITS, STORE_COLOR_ASSISTANT_HISTORY], 'readwrite')
@@ -357,7 +355,7 @@ export async function clearImages(): Promise<undefined> {
         tx.onerror = () => reject(tx.error)
         tx.onabort = () => reject(tx.error ?? new Error('数据库事务已中止'))
       }),
-  )
+  ))
 }
 
 // ===== Image hashing & dedup =====

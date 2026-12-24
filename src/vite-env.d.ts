@@ -9,6 +9,10 @@ declare const __UPSTREAM_URL__: string | undefined
 declare const __AITTCO_UPSTREAM_URL__: string | undefined
 
 interface Window {
+  readonly desktopMediaDeletion?: {
+    begin(storage: 'images' | 'media', id: string | null): Promise<string | null>
+    finish(token: string): Promise<boolean>
+  }
   readonly desktopMayDeleteMedia?: (storage: 'images' | 'media', id: string | null) => Promise<boolean>
   readonly desktopWorkbenchEnabled?: boolean
 }
