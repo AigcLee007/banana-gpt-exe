@@ -1037,6 +1037,50 @@ it('migrates v1 atomically and leaves both encrypted histories untouched on draf
   expect(() => store().read()).toThrow('CREDENTIAL_UNAVAILABLE')
 })
 
+it('retains v3 until the last task merges and rolls back a failed checkpoint across tasks', () => {
+  const { workspaceStorage } = createRequire(import.meta.url)('../../../electron/workbench/workspaceStorage.cjs')
+  const { safeStorage } = fixture()
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => db.close())
+  const store = () => workspaceStorage(db, safeStorage, scope, key)
+  const data = { active: 'a', projects: [{ id: 'p', name: '项目' }], tasks: ['a', 'b'].map(id => ({
+    id, project: 'p', draft: id, turns: [{ prompt: id, answer: '', status: 'running', error: '' }],
+  })) }
+  const session = store()
+  session.write(data)
+  function check(version: number, rows: number) {
+    const sealed = db.prepare('SELECT sealed FROM workspace_snapshots').get()!.sealed as Uint8Array
+    expect(JSON.parse(safeStorage.decryptString(Buffer.from(sealed))).version).toBe(version)
+    expect(db.prepare('SELECT ref FROM workspace_histories').all()).toHaveLength(rows)
+    expect(store().read()).toEqual(data)
+  }
+  function append(index: number, status = 'running') {
+    const { id, turns: [turn] } = data.tasks[index]
+    const delta = id + '🌱'
+    session.writeReply(id, { count: 1, offset: turn.answer.length, delta, status, error: '' })
+    turn.answer += delta
+    turn.status = status
+  }
+  for (let i = 0; i < 32; i++) {
+    append(0)
+    if (i < 2) append(1)
+  }
+  data.tasks[0].draft = '新草稿'
+  session.writeDraft('a', '新草稿')
+  check(3, 36)
+  db.exec(`CREATE TRIGGER fail BEFORE UPDATE ON workspace_snapshots BEGIN SELECT RAISE(ABORT,'full'); END`)
+  expect(() => append(0)).toThrow('full')
+  check(3, 36)
+  db.exec('DROP TRIGGER fail')
+  append(0)
+  check(3, 4)
+  append(0)
+  append(1, 'done')
+  check(3, 3)
+  append(0, 'done')
+  check(2, 2)
+})
+
 it('does not reserialize the growing answer to charge a new fragment', () => {
   const { workspaceStorage } = createRequire(import.meta.url)('../../../electron/workbench/workspaceStorage.cjs')
   const db = new DatabaseSync(':memory:')

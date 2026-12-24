@@ -27,7 +27,7 @@ async function open(info: TestInfo) {
   }
 }
 
-for (const count of [32, 33, 34]) test(`abrupt exit after fragment ${count} restores exactly one interrupted reply`, async ({}, info) => {
+for (const count of [32, 33, 34]) test(`abrupt exit after fragment ${count} restores each interrupted reply once`, async ({}, info) => {
   test.setTimeout(90000)
   const { app, page } = await open(info)
   let killed = false
@@ -39,12 +39,16 @@ for (const count of [32, 33, 34]) test(`abrupt exit after fragment ${count} rest
       await api.saveWorkspace(session, { active: 't', projects: [{ id: 'p', name: '项目' }],
         tasks: [{ id: 't', project: 'p', draft: '保留草稿', turns: [
           { prompt: '未完成的回复', answer: '', status: 'running', error: '' },
-        ] }] })
+        ] }, ...(count === 33 ? [{ id: 'b', project: 'p', draft: '后台草稿', turns: [
+          { prompt: '后台任务', answer: '', status: 'running' as const, error: '' },
+        ] }] : [])] })
       let offset = 0
       for (let i = 0; i < count; i++) {
         const delta = `第${i}段🌱`
         await api.saveReply(session, 't', { count: 1, offset, delta, status: 'running', error: '' })
         offset += delta.length
+        if (count === 33 && i === 31)
+          await api.saveReply(session, 'b', { count: 1, offset: 0, delta: '后台🌱', status: 'running', error: '' })
       }
     }, count)
     const closed = app.waitForEvent('close')
@@ -60,7 +64,9 @@ for (const count of [32, 33, 34]) test(`abrupt exit after fragment ${count} rest
       await expect(hint).toHaveCount(1)
       await expect(hint).toContainText('未自动重发')
       const data = await reopened.page.evaluate(async () => (await window.workbench!.openWorkspace()).data)
-      expect(data?.tasks).toMatchObject([{ id: 't', draft: '保留草稿', turns: [{ answer, status: 'error' }] }])
+      expect(data?.active).toBe('t')
+      expect(data?.tasks).toMatchObject([{ id: 't', draft: '保留草稿', turns: [{ answer, status: 'error' }] },
+        ...(count === 33 ? [{ id: 'b', draft: '后台草稿', turns: [{ answer: '后台🌱', status: 'error', error: '上次请求已中断' }] }] : [])])
       expect(await reopened.app.evaluate(() => Reflect.get(globalThis, 'posts'))).toBe(0)
     } finally { await reopened.app.close() }
   }
