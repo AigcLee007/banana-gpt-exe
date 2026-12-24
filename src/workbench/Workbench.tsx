@@ -21,7 +21,9 @@ type Props = {
   profile: ReactNode
   projects: ReactNode
   timeline: ReactNode | ((open: (panel: Panel) => void) => ReactNode)
-  panels: Record<Panel, ReactNode>
+  panels: Record<Exclude<Panel, 'library'>, ReactNode> & {
+    library: ReactNode | ((locate: (id: string) => void) => ReactNode)
+  }
   status: Record<Panel, string>
   branch?: string
   changes?: number
@@ -51,6 +53,23 @@ export function Workbench(props: Props) {
   const { prompt, setPrompt } = props
   const input = useRef<HTMLTextAreaElement>(null)
   const compose = useRef<HTMLDivElement>(null)
+  const timeline = useRef<HTMLDivElement>(null)
+  function locateSnippet(id: string) {
+    const target = timeline.current?.querySelector<HTMLDetailsElement>(`details[data-snippet="${CSS.escape(id)}"]`)
+    if (!target) return
+    setView('both')
+    requestAnimationFrame(() => {
+      if (!timeline.current?.contains(target)) return
+      target.open = true
+      const summary = target.querySelector('summary')
+      summary?.focus({ preventScroll: true })
+      summary?.scrollIntoView({ block: 'center' })
+    })
+  }
+  function renderPanel(id: Panel) {
+    const content = props.panels[id]
+    return typeof content === 'function' ? content(locateSnippet) : content
+  }
   function start() {
     setMenu(null)
     setView('both')
@@ -174,7 +193,7 @@ export function Workbench(props: Props) {
           </header>
           <div className="ats-work" data-wb="work">
             <main className="ats-chat" data-wb="chat">
-              <div className="ats-timeline" data-wb="timeline">
+              <div className="ats-timeline" data-wb="timeline" ref={timeline}>
                 {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}
               </div>
               <div className="ats-compose" data-wb="compose" ref={compose}>
@@ -297,7 +316,7 @@ export function Workbench(props: Props) {
                     data-p={id}
                     className={id === 'browser' ? 'ats-live' : 'ats-extra'}
                   >
-                    {props.panels[id]}
+                    {renderPanel(id)}
                   </div>
                 ))}
               </div>

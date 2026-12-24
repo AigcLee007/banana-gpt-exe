@@ -103,7 +103,7 @@ export function TextTimeline({ conversation }: { conversation: TextTask }) {
         {blocks.length ? <>
           {blocks.map((code, i) => <div key={code.start}>
             <div className="ats-text">{answer.slice(blocks[i - 1]?.end ?? 0, code.start).trim()}</div>
-            <details className="ats-snippet">
+            <details className="ats-snippet" data-snippet={`${index + 1}-${i + 1}`}>
               <summary>查看代码 · {snippetLabel(code, i)}</summary>
               <pre className="ats-code">{code.content}</pre>
             </details>

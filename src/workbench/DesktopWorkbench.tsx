@@ -212,14 +212,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
             <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} {...replay} />
           </div>,
-          library: (
+          library: locate => (
             <div className="ats-empty ats-library">
               {previewReady ? <figure className="ats-composition">
                 <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />
                 <figcaption>构图预览 · 480 × 270</figcaption>
                 <p>当前任务的离线示例，未写入图库。</p>
               </figure> : <p>暂无示例素材。在终端完成工具回放后，可在这里查看构图。</p>}
-              <TaskSnippets key={codeKey} entries={entries} />
+              <TaskSnippets key={codeKey} entries={entries} locate={locate} />
               <button onClick={() => onLegacy('gallery')}>打开图库</button>
               <button onClick={() => onLegacy('video')}>查看视频</button>
             </div>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { taskAssets } from './taskAssets'
 
-export function TaskSnippets({ entries }: { entries: ReturnType<typeof taskAssets> }) {
+export function TaskSnippets({ entries, locate }: { entries: ReturnType<typeof taskAssets>; locate: (id: string) => void }) {
   const [language, filter] = useState('')
   const [id, select] = useState('')
   const languages = [...new Set(entries.map(entry => entry.language))]
@@ -19,6 +19,7 @@ export function TaskSnippets({ entries }: { entries: ReturnType<typeof taskAsset
       <select aria-label="选择任务片段" value={current.id} onChange={event => select(event.target.value)}>
         {visible.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
       </select>
+      <button onClick={() => locate(current.id)}>定位原回复</button>
     </div>
     <pre className="ats-code" key={current.id} tabIndex={0}>{current.content}</pre>
   </section>
