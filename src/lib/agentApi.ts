@@ -1,3 +1,4 @@
+import { AGENT_INTERRUPTED_MESSAGE } from './nativeAgent'
 import { DEFAULT_AGENT_MAX_TOOL_ROUNDS, DEFAULT_STREAM_PARTIAL_IMAGES, type ApiProfile, type AppSettings, type ResponsesApiResponse, type ResponsesOutputItem, type TaskParams } from '../types'
 import { AGENT_FIXED_MODEL } from './bananaModels'
 import { isMidjourneyModel } from './midjourneyModels'
@@ -704,6 +705,7 @@ async function classicRequest(account: ClassicAccount, model: string, input: unk
     return payload
   } catch (error) {
     throwIfAborted(signal)
+    if (String(error).endsWith('AGENT_INTERRUPTED')) throw Error(AGENT_INTERRUPTED_MESSAGE)
     if (String(error).endsWith('MODEL_UNAVAILABLE')) throw Error('工作台账户未授权此文本模型。')
     if (String(error).endsWith('STALE_PROFILE')) throw Error('工作台账户已变更，请核对记录后重新选择。')
     throw Error('未能确认工作台请求结果，请先核对本站记录，避免重复扣费。')

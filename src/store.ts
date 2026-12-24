@@ -4320,7 +4320,7 @@ async function executeAgentRound(
 
     // A navigation may interrupt the stream before the old renderer is gone.
     // Keep its partial reply just as we do when restoring a running round.
-    if (agentAccountId && err instanceof Error && err.message === AGENT_INTERRUPTED_MESSAGE) {
+    if ((agentAccountId || imageTool?.textId) && err instanceof Error && err.message === AGENT_INTERRUPTED_MESSAGE) {
       updateAgentConversation(conversationId, current => ({
         ...current,
         rounds: current.rounds.map(round => round.id === roundId && round.status === 'running'

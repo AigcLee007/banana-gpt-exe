@@ -3,8 +3,9 @@ import type {} from '../../src/workbench/runtime/contracts'
 
 for (const unified of [false, true]) test(unified ? 'classic unified account handles title and two tool results without legacy credentials'
   : 'classic tools keep legacy text separate from imported image credentials', async ({}, info) => {
-  const app = await _electron.launch({ args: ['--user-data-dir=' + info.outputPath('profile'), '.'],
+  const launch = () => _electron.launch({ args: ['--user-data-dir=' + info.outputPath('profile'), '.'],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' } })
+  let app = await launch()
   try {
     await app.evaluate(() => {
       const images: string[] = []
@@ -19,6 +20,12 @@ for (const unified of [false, true]) test(unified ? 'classic unified account han
           if (body.tools) turns.push(body.input.filter((item: { type: string }) => item.type === 'function_call_output')
             .map((item: { call_id: string }) => item.call_id))
           const n = body.tools ? turns.length : 0
+          if (n > 4) return new Promise<Response>((_, reject) => {
+            init!.signal!.addEventListener('abort', () => {
+              Reflect.set(globalThis, 'abortedTurn', n)
+              reject(Error('cancelled'))
+            }, { once: true })
+          })
           if (n > 3) return new Response(null, { status: 502 })
           return Response.json({ status: 'completed', output: [n === 1 || n === 2 ?
             { type: 'function_call', name: 'generate_image', call_id: 'c' + n, arguments: JSON.stringify({ id: 'i' + n, prompt: 'cup' + n }) }
@@ -76,6 +83,35 @@ for (const unified of [false, true]) test(unified ? 'classic unified account han
       await expect(page.getByText(/未能确认工作台请求结果/).first()).toBeVisible()
       expect(await app.evaluate(() => Reflect.get(globalThis, 'turns'))).toEqual([[], ['c1'], ['c1', 'c2'], ['c1', 'c2']])
       expect(await page.evaluate(() => Reflect.get(window, 'legacyAttempt'))).toBeUndefined()
+      for (const n of [5, 6, 7]) {
+        await prompt.fill('等待第' + n + '轮')
+        await prompt.press('Enter')
+        await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'turns').length)).toBe(n)
+        if (n === 5) await page.getByRole('button', { name: '停止生成', exact: true }).first().click()
+        if (n === 6) {
+          await page.evaluate(() => window.workbench!.disconnect())
+          await expect(page.getByText(/工作台账户已变更/).first()).toBeVisible()
+          await page.evaluate(() => window.workbench!.importProfile('offline-images-2222'))
+          await page.getByRole('button', { name: '选择生图账户' }).click()
+          await expect(page.getByText(/统一从/)).toBeVisible()
+        }
+        if (n < 7) await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'abortedTurn'))).toBe(n)
+      }
+      await app.close()
+      app = await launch()
+      await app.evaluate(() => {
+        Reflect.set(globalThis, 'posts', 0)
+        globalThis.fetch = async (_, init) => {
+          if (init?.method === 'POST') Reflect.set(globalThis, 'posts', Reflect.get(globalThis, 'posts') + 1)
+          return Response.json({ data: [] })
+        }
+      })
+      const restored = await app.firstWindow()
+      await restored.locator('[data-wb="nav"],[data-wb="top"]').getByRole('button', { name: '打开经典 Agent' }).click()
+      await expect(restored.getByText(/上次请求已中断，未自动重发/).first()).toBeVisible()
+      await expect(restored.getByLabel('工作台扣费范围')).toHaveValue('all')
+      await expect(restored.getByText(/请重新选择工作台生图账户/).first()).toBeVisible()
+      expect(await app.evaluate(() => Reflect.get(globalThis, 'posts'))).toBe(0)
       return
     }
     for (const n of [2, 4]) {

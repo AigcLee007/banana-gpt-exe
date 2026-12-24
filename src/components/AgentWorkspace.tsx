@@ -1110,7 +1110,7 @@ export default function AgentWorkspace() {
                 const round = conversation.rounds.find((item) => item.id === message.roundId)
                 const isAssistant = message.role === 'assistant'
                 // A reload can occur before the assistant placeholder is saved.
-                const showInterrupted = round?.workbenchText && round.status === 'error' &&
+                const showInterrupted = (round?.workbenchText || round?.workbenchUnified) && round.status === 'error' &&
                   round.error === AGENT_INTERRUPTED_MESSAGE && activeMessages[messageIndex + 1]?.roundId !== round.id
                 const isStreamingAssistant = isAssistant && round?.status === 'running'
                 const isEditing = !isAssistant && round?.id === agentEditingRoundId
