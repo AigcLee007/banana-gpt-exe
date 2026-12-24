@@ -15,6 +15,19 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
     })
     try {
+      // The first connectionStatus call captures fetch before the page is visible.
+      // Abort the test if that connection already exists in this fresh profile.
+      await app.evaluate(({ app }) => {
+        const fs = process.getBuiltinModule('fs')
+        const path = process.getBuiltinModule('path')
+        if (fs.existsSync(path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite')))
+          throw Error('Video fixture initialized after the connection')
+        globalThis.fetch = (url, init) => {
+          const handler = Reflect.get(globalThis, 'videoFixtureFetch')
+          if (!handler) throw Error('Video fixture not ready')
+          return handler(url, init)
+        }
+      })
       const page = await app.firstWindow()
       await page.route(/^https?:/, (route) => route.abort())
       const open = page.getByRole('button', { name: '视频创作', exact: true }).first()
@@ -77,7 +90,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
       await app.evaluate((_, data) => {
         const calls: string[] = []
         Object.assign(globalThis, { videoFixtureCalls: calls })
-        globalThis.fetch = async (url, init) => {
+        const handler: typeof fetch = async (url, init) => {
           calls.push(String(init?.method) + ' ' + url)
           if (init?.method === 'POST' && url === 'https://vip.aittco.com/v1/videos' &&
               new Headers(init.headers).get('Authorization') === 'Bearer test-video-only' &&
@@ -101,6 +114,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
             return new Response(new Uint8Array(data))
           throw Error('unexpected URL')
         }
+        Reflect.set(globalThis, 'videoFixtureFetch', handler)
       }, bytes)
       if (interrupted) {
         await page.evaluate(() => window.workbench!.connect('test-video-only'))
