@@ -5,6 +5,7 @@ import { useStore } from '../store'
 import { CodePreview, firstCodeBlock, TextPicker, TextTimeline, type TextChoice } from './TextChat'
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
 import { ProjectTree } from './ProjectTree'
+import { directoryChanges } from './directoryChanges'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
@@ -25,31 +26,29 @@ function FolderEntries({ preview, previous }: ReturnType<typeof useTextWorkspace
   const [changesOnly, setChangesOnly] = useState(false)
   if (!preview) return null
   const baseline = !preview.truncated && !previous?.truncated ? previous : undefined
-  const key = (entry: typeof preview.entries[number]) => `${entry.kind}:${entry.name}`
-  const before = new Set(baseline?.entries.map(key))
-  const now = new Set(preview.entries.map(key))
-  const removed = baseline?.entries.filter(entry => !now.has(key(entry))) ?? []
-  const added = baseline ? preview.entries.filter(entry => !before.has(key(entry))) : []
-  const changes = [...added, ...removed]
+  const rows = directoryChanges(preview, previous)
+  const changes = rows.filter(row => row.change)
+  const count = (kind: 'added' | 'removed' | 'type') => changes.filter(row => row.change === kind).length
   const filtered = changesOnly && changes.length > 0
   const limit = preview.limit === 'scan' ? '仅检查前 200 项' :
     preview.limit === 'display' ? '已达到 50 项显示上限' : '仅显示部分条目'
   return <div className="ats-dir">
     <header aria-live="polite">
       <strong>当前可见 {preview.entries.length} 项</strong>
-      {preview.truncated ? limit : baseline ? `新增 ${added.length} · 移除 ${removed.length}` : '本地只读'}
+      {preview.truncated ? limit : baseline ? `新增 ${count('added')} · 移除 ${count('removed')} · 类型变化 ${count('type')}` : '本地只读'}
       {changes.length > 0 && <button aria-pressed={filtered} onClick={() => setChangesOnly(!filtered)}>
         {filtered ? '显示全部' : '只看变化'}
       </button>}
     </header>
-    {!now.size && !removed.length && <p>{preview.truncated ? '已检查的条目中没有可显示的内容' : '没有可显示的条目'}</p>}
+    {!rows.length && <p>{preview.truncated ? '已检查的条目中没有可显示的内容' : '没有可显示的条目'}</p>}
     <ul aria-label="目录预览">
-      {(filtered ? changes : [...changes, ...preview.entries.filter(entry => !added.includes(entry))]).map(entry =>
-        <li key={key(entry)}>
+      {(filtered ? changes : rows).map(entry =>
+        <li key={entry.name}>
           <Icon name={entry.kind} />
           <bdi className="truncate" title={entry.name}>{entry.name}</bdi>
-          {removed.includes(entry) ? <small className="removed">移除</small> :
-            added.includes(entry) ? <small className="added">新增</small> :
+          {entry.change === 'removed' ? <small className="removed">移除</small> :
+            entry.change === 'added' ? <small className="added">新增</small> :
+            entry.change === 'type' ? <small>{entry.kind === 'folder' ? '文件 → 文件夹' : '文件夹 → 文件'}</small> :
               <small>{entry.kind === 'folder' ? '文件夹' : '文件'}</small>}
         </li>)}
     </ul>
