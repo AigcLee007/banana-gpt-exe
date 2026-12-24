@@ -1,6 +1,54 @@
 import { _electron, expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
+test('desktop example survives refresh and is interrupted once across restart without resubmission', async ({}, info) => {
+  test.setTimeout(90000)
+  const profile = '--user-data-dir=' + info.outputPath('example-profile')
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
+  const launch = () => _electron.launch({
+    executablePath,
+    args: executablePath ? [profile] : [profile, '.'],
+    env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
+  })
+  const app = await launch()
+  let id = ''
+  try {
+    const page = await app.firstWindow()
+    const tab = page.getByRole('tab', { name: '终端' })
+    const panel = page.getByRole('region', { name: '工具回放' })
+    await tab.click()
+    await panel.getByText('开始回放').click()
+    await expect(panel.getByText('继续模拟')).toBeVisible()
+    id = await page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('workbench:example:'))!)!)
+    expect(id).toBeTruthy()
+    await page.reload()
+    await tab.click()
+    await expect(panel.getByText('继续模拟')).toBeVisible()
+    expect(await page.evaluate(id => window.workbench!.replay(id, 0), id)).toHaveLength(5)
+  } finally {
+    await app.close()
+  }
+  const reopened = await launch()
+  try {
+    const page = await reopened.firstWindow()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await page.reload()
+      await page.getByRole('tab', { name: '终端' }).click()
+      const panel = page.getByRole('region', { name: '工具回放' })
+      await expect(panel.getByRole('status')).toContainText('已中断')
+      await expect(panel.getByText('继续模拟')).toHaveCount(0)
+      const events = await page.evaluate(id => window.workbench!.replay(id, 0), id)
+      expect(events.map(e => e.kind)).toEqual([
+        'run.started', 'tool.started', 'tool.progress', 'tool.completed', 'run.paused', 'run.failed',
+      ])
+      expect(events.at(-1)?.payload.code).toBe('interrupted')
+      if (attempt) await panel.screenshot({ path: info.outputPath('interrupted.png') })
+    }
+  } finally {
+    await reopened.close()
+  }
+})
+
 test('offline tool replay stops, pauses before the next call and restarts cleanly', async ({}, info) => {
   const profile = '--user-data-dir=' + info.outputPath('replay-profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
