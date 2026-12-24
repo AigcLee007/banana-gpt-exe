@@ -43,7 +43,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await button('工作台连接').click()
         await page.getByLabel('本站 API Key', { exact: true }).fill(key)
         await button('验证并保存').click()
-        await expect(page.getByText('网关返回 1 个模型')).toBeVisible()
+        await expect(page.getByText('网关返回 1 个模型')).toBeVisible({ timeout: 15000 })
         await button('关闭').click()
         await expect(picker).toHaveText('选择模型')
       }

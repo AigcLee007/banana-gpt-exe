@@ -118,7 +118,7 @@ test('reuse the current site profile only by explicit request and keep historica
     expect(await page.evaluate(() => window.workbench!.connectionStatus())).toBeNull()
     const reuse = page.getByRole('button', { name: '使用当前本站配置' })
     await reuse.click()
-    await expect(page.getByText(/网关返回 1 个模型/)).toBeVisible()
+    await expect(page.getByText(/网关返回 1 个模型/)).toBeVisible({ timeout: 15000 })
     const query = page.getByRole('button', { name: '查询 H3 进度' })
     await query.click()
     await expect(page.getByText('生成中 · 42%')).toBeVisible()

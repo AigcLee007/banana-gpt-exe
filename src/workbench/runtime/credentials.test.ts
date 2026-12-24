@@ -248,6 +248,28 @@ it('does not reactivate an older persistent account when a temporary replacement
 })
 
 const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
+
+it.each(['disconnect', 'storage unavailable'])('never saves a pending Windows login after %s', async reason => {
+  const vault = fixture().open()
+  const save = vi.spyOn(vault, 'save')
+  let release!: () => void, fail!: (error: Error) => void, waiting!: () => void
+  const ready = new Promise<void>((resolve, reject) => { release = resolve; fail = reject })
+  const started = new Promise<void>(resolve => { waiting = resolve })
+  const connection = createConnection({ vault, revoke() {},
+    request: async () => Response.json({ data: [{ id: 'mock' }] }),
+    waitForProfileStorage() { waiting(); return ready },
+  })
+  const pending = connection.connect(key)
+  await started
+  expect(save).not.toHaveBeenCalled()
+  if (reason === 'disconnect') {
+    connection.disconnect()
+    release()
+  } else fail(Error('CREDENTIAL_UNAVAILABLE'))
+  await expect(pending).rejects.toThrow(reason === 'disconnect' ? 'STALE_PROFILE' : 'CREDENTIAL_UNAVAILABLE')
+  expect(save).not.toHaveBeenCalled()
+  expect(connection.status()).toBeNull()
+})
 const h3Task = {
   localId: 'local-123',
   remoteId: 'video_123',

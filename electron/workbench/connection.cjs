@@ -15,7 +15,7 @@ function sourceFor(task) {
 }
 
 // Never infer protocols from model names. Populate verified only after gateway qualification.
-function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), revoke, folder }) {
+function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), revoke, folder, waitForProfileStorage }) {
   // Legacy video recovery is independent of the workbench login. Never substitute
   // the active login for the original task key or persist new keys on auto-resume.
   const routes = textRoutes(verified)
@@ -269,6 +269,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       } catch (error) {
         // A damaged prior version must not block saving a freshly verified replacement.
         if (requirePersistent || error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
+      }
+      if (!unchanged && waitForProfileStorage) {
+        await waitForProfileStorage(signal)
+        if (signal.aborted) throw Error('STALE_PROFILE')
       }
       const item = unchanged ? previous : vault.save({ ...scope, apiKey: key }, requirePersistent)
       if (!unchanged) {

@@ -23,6 +23,24 @@ let runtime = null
 let journal = null
 let connection = null
 
+// Windows safeStorage can already round-trip in memory while Chromium's
+// first Local State write is still pending. Never report a durable login then.
+async function waitForProfileStorage(signal) {
+  if (process.platform !== 'win32' || !require('electron').safeStorage.isEncryptionAvailable()) return
+  const file = path.join(app.getPath('userData'), 'Local State')
+  const { readFile } = require('node:fs/promises')
+  const { setTimeout: delay } = require('node:timers/promises')
+  for (let attempt = 0; attempt < 120 && !signal.aborted; attempt++) {
+    try {
+      if (JSON.parse(await readFile(file, 'utf8'))?.os_crypt?.encrypted_key) return
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) break
+    }
+    await delay(100)
+  }
+  throw Error(signal.aborted ? 'STALE_PROFILE' : 'CREDENTIAL_UNAVAILABLE')
+}
+
 function getConnection() {
   if (connection) return connection
   const { openVault } = require('./workbench/credentials.cjs')
@@ -31,7 +49,7 @@ function getConnection() {
     filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
     safeStorage: require('electron').safeStorage,
   })
-  connection = createConnection({ vault, revoke() {
+  connection = createConnection({ vault, waitForProfileStorage, revoke() {
     runtime?.closeExamples()
     stopLocalCheck()
   }, folder: {

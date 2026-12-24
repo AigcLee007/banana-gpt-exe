@@ -140,7 +140,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
         await page.getByRole('button', { name: '工作台连接' }).click()
         await page.getByLabel('本站 API Key').fill('test-video-only')
         await page.getByRole('button', { name: '验证并保存' }).click()
-        await expect(page.getByText(/系统加密存储/)).toBeVisible()
+        await expect(page.getByText(/系统加密存储/)).toBeVisible({ timeout: 15000 })
         await page.getByRole('button', { name: '检查旧版数据' }).click()
         if (paused) {
           await page.getByRole('button', { name: '重新授权此任务' }).click()

@@ -48,7 +48,7 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
     const secret = 'offline-credential-1234'
     await key.fill(secret)
     await save.click()
-    await expect(page.getByText(/网关返回 2 个模型/)).toBeVisible()
+    await expect(page.getByText(/网关返回 2 个模型/)).toBeVisible({ timeout: 15000 })
     await expect(key).toHaveValue('')
     const status = await page.evaluate(() => window.workbench!.connectionStatus())
     expect(status?.mask).toBe('••••1234')

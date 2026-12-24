@@ -37,7 +37,7 @@ test('one site login switches between three native text protocols with history',
     await page.getByRole('button', { name: '工作台连接' }).click()
     await page.getByLabel('本站 API Key', { exact: true }).fill('offline-unified-4510')
     await page.getByRole('button', { name: '验证并保存' }).click()
-    await expect(page.getByText('网关返回 4 个模型')).toBeVisible()
+    await expect(page.getByText('网关返回 4 个模型')).toBeVisible({ timeout: 15000 })
     await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click()
     const picker = page.locator('[data-wb="model"]')
     const menu = page.locator('[data-wb="menu"]')
