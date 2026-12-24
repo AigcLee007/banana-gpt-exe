@@ -30,15 +30,17 @@ function FolderEntries({ preview, previous }: ReturnType<typeof useTextWorkspace
   const added = baseline ? preview.entries.filter(entry => !before.has(key(entry))) : []
   const changes = [...added, ...removed]
   const filtered = changesOnly && changes.length > 0
+  const limit = preview.limit === 'scan' ? '仅检查前 200 项' :
+    preview.limit === 'display' ? '已达到 50 项显示上限' : '仅显示部分条目'
   return <div className="ats-dir">
     <header aria-live="polite">
       <strong>当前可见 {preview.entries.length} 项</strong>
-      {preview.truncated ? '仅显示部分条目' : baseline ? `新增 ${added.length} · 移除 ${removed.length}` : '本地只读'}
+      {preview.truncated ? limit : baseline ? `新增 ${added.length} · 移除 ${removed.length}` : '本地只读'}
       {changes.length > 0 && <button aria-pressed={filtered} onClick={() => setChangesOnly(!filtered)}>
         {filtered ? '显示全部' : '只看变化'}
       </button>}
     </header>
-    {!now.size && !removed.length && <p>没有可显示的条目</p>}
+    {!now.size && !removed.length && <p>{preview.truncated ? '已检查的条目中没有可显示的内容' : '没有可显示的条目'}</p>}
     <ul aria-label="目录预览">
       {(filtered ? changes : [...changes, ...preview.entries.filter(entry => !added.includes(entry))]).map(entry =>
         <li key={key(entry)}>

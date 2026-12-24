@@ -1,6 +1,6 @@
 import { launchOffline } from './offline'
 import { expect, test } from '@playwright/test'
-import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {} from '../../src/workbench/runtime/contracts'
 
@@ -166,6 +166,16 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(files.locator('li')).toHaveCount(2)
         await button('显示全部').click()
         await expect(files.locator('li')).toHaveCount(6)
+        const extra = Array.from({ length: 250 }, (_, i) => join(directory, `item-${i}.txt`))
+        for (const path of extra) writeFileSync(path, '', { flag: 'wx' })
+        await button('刷新预览').click()
+        await expect(files.locator('li')).toHaveCount(50)
+        await expect(page.getByText('已达到 50 项显示上限')).toBeVisible()
+        await expect(button('只看变化')).toHaveCount(0)
+        for (const path of extra) unlinkSync(path)
+        await button('刷新预览').click()
+        await expect(files.locator('li')).toHaveCount(5)
+        await expect(button('只看变化')).toHaveCount(0)
         await button('更换目录').click()
         await expect(button('更换目录')).toBeEnabled()
         await expect(heading).toBeVisible()
