@@ -157,20 +157,30 @@ Windows x64 免安装环境定向 12 项通过，未重跑全套 45 项。浅色
 - `npm test -- --maxWorkers=3` 160 文件 2418 通过、3 跳过。`npm run build` 成功，仍有浏览器数据和包体积提示。`node --test scripts/workbench/*.test.mjs` 18 项通过。下方定向 15 项通过，未跑全部端到端用例。`check-probes.mjs` 缺 Responses、Messages、Gemini 三份真实报告。Codex 实际任务、安装环境隔离及 Mac 权限待验，S0 未通过。
 - 应用 `0701db9` 的 Windows x64 免安装包核对 134 个文件一致，`app.asar` SHA-256 为 `6475213047CEB33924C4F4C2EC758F0FD114F5234F482222D4CAF899766394AB`。启动器自检通过，日志在 `output/workbench/r111-e2e.log`。未签名、重建 NSIS、部署或发布。
 
+## 第 112–116 批 Windows 离线验收
+
+2026-12-24，自动审批拦截递归删除后，核对固定目录、链接和文件类型，逐文件清理第 107 批旧解包文件和 Vite 缓存，共约 493 MiB。复查两处文件数均为零，留下空目录。保留第 111 批体验包、历史 NSIS 和已有配置。
+
+- 第 112–113 批同一主进程按源、封面和整库清空登记删除操作，IndexedDB 写入结束后释放。重叠操作互不解除，窗口丢失通知时保守拦截至重启。跨进程及删除完成后绑定前复查仍待补。
+- 第 114–115 批 Electron 首次录制只有 110 字节，无法解码。改由 Playwright 录制 320 × 180 无声 WebM，桌面端先确认可读，再从无尺寸、时长、封面的源记录中恢复预览。早期出现过主进程测试 Promise 被回收，后续先等待页面就绪。实测缺失索引、JPEG 封面按需回填，保留已有字段和原件，取消、替换和已移除时不写。其他编码、批量迁移仍待验证。
+- 第 116 批通过两个日志连接验证单次审批不重复锁额、未知状态保留额度、已结算占用、额度刚好足够、撤销、变更请求和跨账号拒绝。使用人工构造的离线审批记录，未连接模型、真实账单或扣费接口。
+- 全量 `npm test -- --maxWorkers=3` 160 文件 2422 通过、3 跳过。`npm run build` 成功，仍有浏览器数据和包体积提示。`node --test scripts/workbench/*.test.mjs` 18 项通过。`check-probes.mjs` 缺 Responses、Messages、Gemini 真实报告。Codex 实际任务、安装隔离与 Mac 权限仍待验，S0 未通过。
+- 下方 Windows 与浏览器定向 16 项通过，未跑全套端到端。日志 `output/workbench/r116-e2e.log`，启动器自检通过，D 盘余约 3.67 GiB。应用 `f6a2019`，Windows x64 未签名免安装包 134 文件一致。`app.asar` SHA-256 为 `AE993961A023FA5416953DBD097501706696EB2685B0819D6FA6D88A72D789CD`。未重建 NSIS、部署或发布。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r111-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r116-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `B57AD3DF360EF9F8476B3125CD55D73279C7841539B1749ACDF7FE4FCF3C196B`。构建取自 `0701db9` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `D19B6E767B55DAAF37ACF4DE1F61914F9B0238DA5BF2BCFA03A06CA81B6CD14F`。构建取自 `f6a2019` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
 $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r111-pack
-node scripts/workbench/check-packed.mjs output/workbench/r111-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r116-pack
+node scripts/workbench/check-packed.mjs output/workbench/r116-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r111-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts retention.spec.ts history.spec.ts project-assets.spec.ts --workers=2 --output output/workbench/r111-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r116-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts retention.spec.ts history.spec.ts project-assets.spec.ts --workers=2 --output output/workbench/r116-final
 ```
 
 ### 三态实测与设计差异

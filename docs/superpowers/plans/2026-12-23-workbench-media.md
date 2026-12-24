@@ -129,7 +129,9 @@ export function resolveAsset(link: AssetLink, projectId: string, allowed: boolea
 - [ ] 用一个相同图片绑定两个项目，删除一个会话、重新开启客户端、删除另一个项目，依次验证源图可读、封面可读、未跨项目泄露。运行 `npm test -- src/workbench/media/assets.test.ts src/lib/videoAssetBridge.test.ts src/lib/videoAssetLibrary.test.ts src/store.workspaceHydration.test.ts src/videoAssetStore.test.ts`。拟提交 `feat: bind studio assets to projects without duplicating media`。
 
 - [x] 第 108–110 批 `46b4ad6`、`435cd04`、`a791396` 通过当前会话和任务读取本项目未移除的绑定，每组 12 项。本机复核归属、分辨率和存储记录，按需显示缩略图及视频封面。界面未开放绑定操作。
-- [ ] 验证删除与绑定并发保护、历史实体批量回填和真实视频解码。保持已移除记录有效，避免恢复已删除媒体。
+- [x] 第 112–113 批 `6a8178b`、`e8816a0` 在同一主进程登记删除中的源、封面及整库清空，覆盖重叠操作、窗口归属、事务失败和重开日志。丢失结束通知时保持拦截至进程退出。仍需覆盖多进程和删除后使用过期验证结果绑定的情况。
+- [x] 第 114–115 批 `f6a52f5`、`0b748ff` 对本地 WebM 解码并按需回填视频索引和 JPEG 封面。IndexedDB 事务复核移除状态、来源时间、类型、大小和可用哈希，保留已有字段，不重写媒体原件。
+- [ ] 验证跨进程删除与绑定保护、历史实体批量回填和其他视频格式。缺少稳定时间和大小时仅在内存预览。相同时间、大小且无哈希的替换仍需更强的来源标识。
 
 ## C3 · 扣费确认、去重和故障恢复
 
@@ -189,6 +191,7 @@ module.exports = { recover }
 
 - [x] 第 103 批 `b939211` 创建 `workbench_media` 和两个唯一约束，按账号、项目、任务只读恢复未结束记录。测试使用本机临时库，未接远端。
 - [x] 第 104 批 `b91ddc6` 在已有 `project_assets` 上迁移 `media_task_id` 和输出序号唯一索引，校验账号、项目、任务、来源运行及保存状态。移除后仍阻止重复登记，历史无任务号的引用保留。
+- [x] 第 116 批 `f6a2019` 使用离线审批记录验证 `BEGIN IMMEDIATE` 内按运行锁额、扣除已有占用和实扣、核验模型及价格版本、重复动作返回原任务号、撤销及账号变化拒绝。两个日志连接顺序争用同一额度，未发起网络请求。批准记录仅由测试写入，规范请求生成、审批入口、真实提交与对账仍未接通。
 - [ ] 每次付费请求由主进程分配独立 `mediaTaskId`，一轮工具产生多个计费请求时先拆分并固定 `ordinal`，同一个请求返回多张图片只登记一笔。
 
 ```sql
