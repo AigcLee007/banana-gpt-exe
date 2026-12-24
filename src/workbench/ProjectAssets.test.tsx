@@ -51,3 +51,16 @@ it('cancels an unfinished local read on task change', async () => {
   expect(host.textContent).toContain('当前项目暂无绑定素材')
   act(() => root.unmount())
 })
+
+it('releases local poster URLs when the panel unmounts', async () => {
+  const { host, render, root } = setup()
+  const revoke = vi.spyOn(URL, 'revokeObjectURL')
+  list.mockResolvedValueOnce({ items: [link], more: false })
+  vi.mocked(restoreAssetMetadata).mockResolvedValueOnce({ ...item, preview: new Blob(['poster'], { type: 'image/png' }) })
+  await render('t')
+  const src = host.querySelector('img')!.src
+  expect(src).toMatch(/^blob:/)
+  act(() => root.unmount())
+  expect(revoke).toHaveBeenCalledWith(src)
+  revoke.mockRestore()
+})

@@ -1534,3 +1534,6 @@ html:has(#root > #atstudio) {
   overflow: hidden;
   white-space: nowrap;
 }
+#atstudio .ats-project-assets figure { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+#atstudio .ats-project-assets figure > :first-child { width: 84px; height: 56px; flex: none; object-fit: contain; border-radius: 8px; background: var(--soft); display: grid; place-items: center; font-size: var(--xs); }
+#atstudio .ats-project-assets .ats-folder-buttons { margin-top: 10px; }

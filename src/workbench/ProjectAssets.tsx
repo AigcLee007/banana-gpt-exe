@@ -4,6 +4,19 @@ import { restoreAssetMetadata } from './media/history'
 type Asset = NonNullable<Awaited<ReturnType<typeof restoreAssetMetadata>>>
 type Page = { items: Asset[], missing: number, more: boolean }
 
+function Cover({ preview }: Pick<Asset, 'preview'>) {
+  const [url, setUrl] = useState<string>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!(preview instanceof Blob)) return
+    const src = URL.createObjectURL(preview)
+    setUrl(src)
+    return () => URL.revokeObjectURL(src)
+  }, [preview])
+  const src = typeof preview === 'string' ? preview : url
+  return src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : <span>暂无预览</span>
+}
+
 export function ProjectAssets({ session, task, projectId }: { session: string, task: string, projectId: string }) {
   const [index, setIndex] = useState(0)
   const [revision, refresh] = useState(0)
@@ -16,7 +29,7 @@ export function ProjectAssets({ session, task, projectId }: { session: string, t
       const items: Asset[] = []
       for (const link of links.items) {
         if (signal.aborted) return
-        const asset = await restoreAssetMetadata(link, projectId, signal).catch(() => null)
+        const asset = await restoreAssetMetadata(link, projectId, signal, true).catch(() => null)
         if (asset) items.push(asset)
       }
       if (!signal.aborted) setPage({ items, missing: links.items.length - items.length, more: links.more })
@@ -37,6 +50,7 @@ export function ProjectAssets({ session, task, projectId }: { session: string, t
         page.missing ? `${page.missing} 项素材暂不可用` : !page.items.length ? (index ? '本组已清空' : '当前项目暂无绑定素材') : null}
     </div>
     {result?.items.map(asset => <figure key={asset.assetId}>
+      <Cover preview={asset.preview} />
       <figcaption>{asset.storage === 'images' ? '图片' : '视频'} · {asset.width} × {asset.height}
         {asset.durationMs != null && ` · ${asset.durationMs / 1000} 秒`}</figcaption>
     </figure>)}
