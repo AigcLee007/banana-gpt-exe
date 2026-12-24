@@ -95,6 +95,14 @@ test('offline tool replay stops, pauses before the next call and restarts cleanl
     await expect(panel.getByRole('status')).toContainText('回放完成')
     await expect(panel.getByText('已完成')).toHaveCount(2)
     await expect(page.getByRole('button', { name: '运行本地自检' })).toBeEnabled()
+    await page.reload()
+    await page.getByRole('tab', { name: '素材' }).click()
+    const composition = page.getByRole('img', { name: /离线示例构图/ })
+    await expect(composition).toBeVisible()
+    await page.getByRole('tab', { name: '终端' }).click()
+    await scenario.selectOption('failed')
+    await page.getByRole('tab', { name: '素材' }).click()
+    await expect(composition).toHaveCount(0)
   } finally {
     await app.close()
   }

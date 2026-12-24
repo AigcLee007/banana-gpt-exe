@@ -11,6 +11,8 @@ import { Workbench } from './Workbench'
 import { Icon } from './Icon'
 import { LocalCheck } from './LocalCheck'
 import { ToolActivity, ToolReplay, useReplay } from './ToolReplay'
+import { hasExamplePreview } from './toolTimeline'
+import composition from './example-composition.svg'
 
 interface Props {
   prompt: string
@@ -68,6 +70,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     ? desktopExamples(window.workbench, profileId) : toolSessions(), [profileId, generation, session])
   const replayTask = JSON.stringify([active?.project, active?.id])
   const replay = useReplay(openReplay, replayTask)
+  const previewReady = hasExamplePreview(replay.view)
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
   const completed = active?.turns.slice().reverse().find(turn => turn.status === 'done')
@@ -200,12 +203,17 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>,
           library: (
             <div className="ats-empty">
+              {previewReady ? <figure className="ats-composition">
+                <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />
+                <figcaption>构图预览 · 480 × 270</figcaption>
+                <p>当前任务的离线示例，未写入图库。</p>
+              </figure> : <p>暂无示例素材。在终端完成工具回放后，可在这里查看构图。</p>}
               <button onClick={() => onLegacy('gallery')}>打开图库</button>
               <button onClick={() => onLegacy('video')}>查看视频</button>
             </div>
           ),
         }}
-        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: '本地创作记录' }}
+        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: previewReady ? '本任务 · 1 张示例构图' : '本任务 · 暂无示例素材' }}
       />
     </>
   )

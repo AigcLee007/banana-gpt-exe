@@ -1302,6 +1302,10 @@ html:has(#root > #atstudio) {
 #atstudio .ats-activity summary { cursor: pointer; padding: 4px 0; }
 #atstudio .ats-activity span { float: right; }
 #atstudio .ats-activity span, #atstudio .ats-activity p { color: var(--sub); font-size: var(--xs); }
+#atstudio .ats-composition { margin: 0 auto 16px; text-align: left; line-height: 1.7; }
+#atstudio .ats-composition img { display: block; width: 100%; max-width: 480px; height: auto; border-radius: 12px; }
+#atstudio .ats-composition figcaption { margin-top: 12px; color: var(--text); font-weight: 600; }
+#atstudio .ats-composition p { font-size: var(--xs); }
 #atstudio .ats-diagnostics {
   width: min(100%, 560px);
   margin: 0 auto;

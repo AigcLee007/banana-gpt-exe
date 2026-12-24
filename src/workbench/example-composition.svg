@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#b8d8ce"/><stop offset=".58" stop-color="#fff0ca"/>
+    </linearGradient>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#548f83"/><stop offset="1" stop-color="#cfdfbf"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h480v270H0z"/>
+  <circle cx="337" cy="85" r="39" fill="#fff7da"/>
+  <path fill="#91bbac" d="M0 84Q48 61 90 100T176 96Q226 58 280 105T398 87L480 47V230H0Z"/>
+  <path fill="url(#mist)" d="M0 121Q44 136 107 101Q149 80 202 127T338 124Q407 83 480 108V237H0Z"/>
+  <path fill="#fff9dd" opacity=".55" d="M38 149Q216 130 318 153L442 145Q311 183 38 149Z"/>
+  <path fill="#38786a" d="M0 114Q90 110 178 176T480 168V270H0Z"/>
+  <path fill="#20594f" d="M0 238Q89 199 213 197T480 126V270H0Z"/>
+  <path fill="#113e39" d="M0 186Q101 175 256 238Q394 201 480 200V270H0Z"/>
+  <g fill="none" stroke="#294e47" stroke-width="1.8" stroke-linecap="round">
+    <path d="M141 56q6-3 11 4q3-8 10-8M171 45q4-1 7 3q3-5 7-5M119 73q4-1 7 3q3-5 7-5"/>
+  </g>
+</svg>

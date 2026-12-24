@@ -14,6 +14,10 @@ export type ToolView = {
   reason?: string
 }
 
+export function hasExamplePreview(view?: ToolView) {
+  return view?.status === 'completed' && view.calls.some(call => call.id === 'preview' && call.status === 'completed')
+}
+
 export function toolTimeline(runId: string, update: (view: ToolView) => void) {
   const pending = new Map<number, WorkbenchEvent>()
   const calls = new Map<string, ToolCall>()

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { toolTimeline, type ToolView } from './toolTimeline'
+import { hasExamplePreview, toolTimeline, type ToolView } from './toolTimeline'
 
 function fixture() {
   const views: ToolView[] = []
@@ -40,4 +40,14 @@ it('pauses until explicit resume and retains failures', () => {
   send(6, 'tool.completed')
   send(7, 'run.failed')
   expect(views[6]).toMatchObject({ status: 'failed', calls: [{ status: 'failed' }] })
+})
+
+it('shows the example composition only after both the preview and the replay complete', () => {
+  const preview = { id: 'preview', name: '生成构图预览', status: 'completed' as const, progress: 100 }
+  expect(hasExamplePreview()).toBe(false)
+  for (const status of ['running', 'paused', 'failed', 'cancelled'] as const)
+    expect(hasExamplePreview({ status, calls: [preview] })).toBe(false)
+  expect(hasExamplePreview({ status: 'completed', calls: [{ ...preview, id: 'size' }] })).toBe(false)
+  expect(hasExamplePreview({ status: 'completed', calls: [{ ...preview, status: 'failed' }] })).toBe(false)
+  expect(hasExamplePreview({ status: 'completed', calls: [preview] })).toBe(true)
 })
