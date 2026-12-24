@@ -25,6 +25,7 @@
   "dependencies": {
     "@fal-ai/client": "^1.10.0",
     "@streamdown/math": "^1.0.2",
+    "ajv": "6.15.0",
     "core-js": "^3.49.0",
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.2",

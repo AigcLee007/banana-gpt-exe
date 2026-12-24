@@ -1,3 +1,18 @@
+const Ajv = require('ajv')
+
+function compileTools(tools) {
+  const validators = new Map()
+  const ajv = new Ajv({ ownProperties: true, strictKeywords: true, strictNumbers: true, logger: false })
+  try {
+    for (const { name, parameters } of tools) {
+      if (typeof name !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/.test(name) ||
+          validators.has(name) || parameters?.type !== 'object' || parameters.$async) throw Error()
+      validators.set(name, ajv.compile(parameters))
+    }
+  } catch { throw Error('BAD_REQUEST') }
+  return validators
+}
+
 function canUseTools(route) {
   return Array.isArray(route?.engines) && route.engines.includes('general') &&
     ['responses', 'messages', 'gemini'].includes(route.protocol) &&
@@ -6,10 +21,12 @@ function canUseTools(route) {
 
 // Only the main process supplies definitions and the executor. No IPC handler.
 async function runTools({ route, config, signal, check, turn, key }) {
-  const { tools, execute, maxCalls = 8, maxRounds = 4, maxTokens = 32768 } = config
+  const { execute, maxCalls = 8, maxRounds = 4, maxTokens = 32768 } = config
+  const tools = structuredClone(config.tools)
   if (!canUseTools(route) || !Array.isArray(tools) || !tools.length || typeof execute !== 'function' ||
       ![maxCalls, maxRounds, maxTokens].every(n => Number.isSafeInteger(n) && n > 0) ||
       maxCalls > 32 || maxRounds > 16) throw Error('BAD_REQUEST')
+  const validators = compileTools(tools)
   const history = [], seen = new Set(), visible = []
   let inputTokens = 0, outputTokens = 0
   const stop = new AbortController()
@@ -37,6 +54,7 @@ async function runTools({ route, config, signal, check, turn, key }) {
           inputTokens + outputTokens >= maxTokens) throw Error('TOOL_BUDGET')
       for (const call of calls) {
         if (seen.has(call.id)) throw Error('BAD_AGENT_RESPONSE')
+        if (validators.get(call.name)?.(call.args) !== true) throw Error('BAD_TOOL_ARGUMENTS')
         seen.add(call.id)
       }
       const results = new Map()
