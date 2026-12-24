@@ -8,6 +8,9 @@
 | --- | --- |
 | 核对日期 | 2026-12-24 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
+| 第 66–70 批 | `c19e6d8` [S0 验收清单](workbench-s0.md)，`3b0eea5` 脱敏报告模板，`95b29a6` 三协议离线两轮工具，`d2792b3` 首增量停止与错误禁止重发，`a956fc3` 本机 Codex `0.180.0-alpha.5.1` 11 个协议方法和事件及初始化握手。用户指定只做离线和本机验证，未发起 Codex 模型任务。缺三份有效真实报告，S0 未通过 |
+| 第 71–75 批 | `354d41e` 桌面安全设置，`280d5eb` 打包回归与文件比对，`e3c107b` [Mac 验收单](workbench-mac-acceptance.md)，`552fe78` 20 项交付记录检查。`15e82ee` 修复视频测试接管过晚，`5f36bde` 修复暂停后强制退出丢失运行编号，`9a25d4d` S1 三态四面板体验入口 `scripts/workbench/preview-win.cmd`。仅本地未签名调试包和 NSIS 测试包，未安装、部署、发布或切换站点清单 |
+| 第 75 批验证 | `npm test -- --maxWorkers=3` 149 文件 2368 通过、3 跳过。构建通过，旧浏览器数据、混合导入和包体积警告仍在。Windows 独立专项 88 通过，符号链接 2 跳过，网络隔离未证实。离线报告、工具链、交付检查 6 项通过。首次完整回归 6 项失败，视频测试虚拟凭据查询可能到达站点。修复后重新打包，ASAR 比对 130 文件，完整 Playwright 41 项通过，截图 `output/workbench/r75-final/`。详见 [故障与最终复测](workbench-s0.md#故障与最终复测) |
 | 第 61–65 批 | `4774319` 主进程固定离线示例写入 SQLite，`a7bbeb8` 限定启动和继续接口、撤权及退出中断，`8899106` 游标补齐和终态恢复，`1a92c37` 桌面终端按配置、项目和任务保存运行编号，`5a49ea0` Windows 刷新、重启和再次刷新回归。主进程按账户校验，任务关联在界面层。仅四种固定示例，最多 17 个未结束示例，无桌面桥时仍用内存模拟。未开放真实工具，S0 未整体验收 |
 | 第 65 批验证 | `npm test -- --maxWorkers=3` 149 文件，2350 通过、3 跳过。`npm run build` 成功，浏览器数据、混合导入及包体积警告仍在。第 60 批桌面命令输出改为 `output/workbench/r65`，Windows Electron 12 项、固定视觉 3 项通过。暂停刷新保留 5 条记录，正常退出重开后仅追加一次中断，再刷新无重发。已核对 `output/workbench/r65/runtime-desktop-example-su-a43fb-estart-without-resubmission/interrupted.png`。未测断电、Mac、真实网关、计费和本机工具。未部署、打包、发布或切换清单 |
 | 第 56–60 批 | U3 `3c118ba` 按调用编号归并乱序事件，`1b0f773` 渲染进程离线示例执行器，`0e8b958` 隔离任务并保留暂停示例，`ae75f66` 终端显示进度、失败详情和继续模拟，`c9dfbf3` Windows 跨任务回归。当前会话最多保留 16 个已切走的暂停示例，刷新或重启清空。未接主进程通用工具，S0 未整体验收 |
@@ -100,12 +103,12 @@
 | 第十四批打包 | Windows x64 调试目录 `output/workbench/r1-banana/win-unpacked/`，app.asar 内 electron 与 dist 共 115 个文件逐一比对一致。直接运行打包 EXE，connection、legacy、recovery、runtime、image-account、video-account 和 video-recovery 场景 22/22 通过。已清理一份旧调试包、46 个测试配置目录和两处构建缓存，保留最新调试包和截图 |
 | 备份 | 按每轮规则推送开发分支。交接文件自身的提交与远端同步状态以 Git 核对为准 |
 | 续接规则 | 每个独立任务单独提交。阶段结束或每轮开发收尾时更新进度并推送到同一开发分支，核实远端。原目录有 4 份更早的未跟踪计划，与工作台无关，不纳入本次备份 |
-| 上线状态 | 仅备份开发代码和资料，未合入 `main`、未部署服务器、已构建 Windows 免安装调试目录，未构建或发布正式安装包、未切换下载站清单 |
+| 上线状态 | 仅备份开发代码和资料，未合入 `main`、未部署服务器。Windows 免安装调试目录和 NSIS 测试包仅在本地，未构建或发布正式安装包、未切换下载站清单 |
 
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 第 66 批继续[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)和[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)。优先补主进程任务归属、暂停容量回收、示例日志写入故障及进程异常退出恢复验证，保持禁止自动重发。复跑 `npm test -- --maxWorkers=3`、`npm run build` 和第 65 批桌面回归。保留旧配置依赖，补断电恢复、分段写盘性能、大目录与替换竞态验证。R2 在具备符号链接创建权限的环境复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包、Mac 授权待验证，保持真实本机工具关闭。获授权后核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 第 76 批先检查磁盘余量和 [S0 缺口](workbench-s0.md)。继续[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)和[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)，优先补主进程任务归属、暂停容量回收、示例日志写入故障及离线测试网络隔离。保持禁止自动重发。复跑 `npm test -- --maxWorkers=3`、`npm run build` 和第 75 批打包回归。保留旧配置依赖，补断电恢复、分段写盘性能、大目录与替换竞态验证。R2 在具备符号链接创建权限的环境复跑 Windows 专项。网络隔离、安装版和 Mac 授权待验证，保持真实本机工具关闭。真实联测待另行授权及明确预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `providers/verified.cjs` 新增线路清单为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 

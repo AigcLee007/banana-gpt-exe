@@ -25,7 +25,7 @@ Q1–Q3 是正式发布前的集成与验收，合计 12–20 人日。A1–A2 �
 
 ## Q1 · 离线集成和失败演练（4–6 人日）
 
-- [ ] 先在 `scripts/workbench/gate.test.mjs` 创建发布前判定测试，执行 `node --test scripts/workbench/gate.test.mjs`，预期缺少 gate 模块。
+- [x] 第 74 批 `552fe78` 先在 `scripts/workbench/gate.test.mjs` 创建发布前判定测试，执行 `node --test scripts/workbench/gate.test.mjs`，已观察到缺少 gate 模块。
 
 ```js
 import { test } from 'node:test'
@@ -41,7 +41,7 @@ test('真实账单和 Mac Intel 证据都不可省略', () => {
 })
 ```
 
-- [ ] 加入 `scripts/workbench/gate.mjs`，复跑上面的命令，应有 1 项通过。判定仅检查记录完整性，负责人还须打开证据确认来源和实际结果。
+- [x] 加入 `scripts/workbench/gate.mjs`，复跑 2 项通过。覆盖 20 个键、旧构建、空引用和非布尔结果。判定仅检查记录完整性，负责人还须打开证据确认来源和实际结果。
 
 ```js
 export const keys=['V1','V2','V3','legacy','singleKey','nativeRoutes','codex',
@@ -61,6 +61,8 @@ export function missing(rows, build) {
 - [ ] 在同一提交上分别执行 `npm test`、`node --test electron/workbench/media/ledger.test.cjs scripts/workbench/gate.test.mjs`、`npm run build`、`npx playwright test -c e2e/workbench/playwright.config.ts`、`npm run desktop:pack`。任何失败均保留原始日志和最短复现场景，不用跳过测试消除失败。建议提交 `test: gate workbench integration and fault recovery`。
 
 ## Q2 · 真机、真实计费与视觉签收（5–9 人日）
+
+第 73 批 `e3c107b` 已准备 [Mac 双架构验收单](../../workbench-mac-acceptance.md)。Windows 免安装调试包证据见 [S0 验收记录](../../workbench-s0.md)。Windows 安装版及两个 Mac 安装环境均未签收。
 
 - [ ] 先执行 Q3 的测试包构建段。每个版本使用独立验收表，列为编号、提交哈希、安装包哈希、环境、动作、预期、实测、证据位置、复核人、结论。无实机、无授权线路或无费用证据标记未验证。修复后换提交，记录受影响测试，最终同一候选重新核验。
 - [ ] 以下 20 个键与 Q1 一致，每个编号均要求独立证据。报告不保存用户原始项目、真实密钥、环境变量、完整请求头、屏幕私人内容或签名下载地址。

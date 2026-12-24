@@ -93,6 +93,7 @@ for (const s of scenes) test(s.file, async ({ page }, info) => {
 
 - [x] 用 `npx playwright test -c e2e/workbench/playwright.config.ts visual.spec.ts` 观察缺少 frame 的失败。配置文件内 cwd 要解析为仓库根目录，在 Windows 和 CI 上核对实际工作目录。若有无关进程占用 5198，改测试端口并保持两处一致，不停止用户的进程。
 - [x] 新建 `e2e/workbench/index.html` 和 `e2e/workbench/scene.tsx`。按基准第 3 节向测试专用数据源注入项目、模型、时间和事件。离线场景通过 `iframe[data-wb-preview]` 嵌入 `preview.html`，用两幅 SVG 和真实 DOM 排出云岫首页，第三幅 SVG 作视频封面。测试服务监听 5198，样例地址文本为 localhost:5173。真实客户端使用 R6 独立预览，另采集整窗截图。等必要素材加载、字体就绪、面板渲染、布局稳定再置 `data-ready`。正式构建扫描 `dist`，不得包含测试账号、测试任务、模拟服务。
+- [x] 第 75 批 `9a25d4d` Windows x64 免安装体验包实测双栏、对话和工作区聚焦，切换四个面板保留草稿，展开固定离线示例详情。三态截图与差异见 [S0 验收记录](../../workbench-s0.md)。U6 真实任务及正式安装环境待验。
 - [ ] U1–U5 每次重跑，逐块修正差异，U6 必须三态全部通过并逐图复核。差异报告留在 `output/workbench/visual`。建议提交 `test: compare workbench against approved desktop scenes`，只提交依赖和 `e2e/workbench/` 下的源文件。
 
 ## U1 · 外壳、路由和窗口框架（4–5 人日）
