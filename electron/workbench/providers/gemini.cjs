@@ -49,7 +49,8 @@ module.exports = function gemini(model, input, session) {
       const usage = frame.usageMetadata
       return { delta, result: {
         text: text.trim(), calls, inputTokens: usage?.promptTokenCount,
-        outputTokens: usage?.totalTokenCount - usage?.promptTokenCount,
+        outputTokens: Number.isSafeInteger(usage?.totalTokenCount)
+          ? usage.totalTokenCount - usage.promptTokenCount : undefined,
         continuation: results => [
           { role: 'model', parts: native },
           { role: 'user', parts: calls.map(({ name, id, nativeId }) => ({

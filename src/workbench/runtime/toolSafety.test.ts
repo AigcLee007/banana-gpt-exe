@@ -6,6 +6,12 @@ const tool = { name: 'find', parameters: { type: 'object', additionalProperties:
   properties: { q: { type: 'string', minLength: 1 }, limit: { type: 'integer', minimum: 1, maximum: 5 } } } }
 const call = { name: 'find', args: { q: 'ok' }, id: 'a' }
 const reply = { text: '', calls: [call, { ...call, id: 'b' }], inputTokens: 1, outputTokens: 2 }
+it.each([null, -1, 1.1, '3', Number.MAX_SAFE_INTEGER + 1])('stops on invalid usage %j', async outputTokens => {
+  const f = fixture()
+  f.turn.mockResolvedValue({ ...reply, outputTokens })
+  await expect(runTools(f)).rejects.toThrow('TOOL_USAGE_UNKNOWN')
+  expect(f.config.execute).not.toHaveBeenCalled()
+})
 it.each(['failure', 'invalid'])('cancels a sibling on %s and ignores late results', async mode => {
   const f = fixture()
   const continuation = vi.fn()

@@ -41,9 +41,10 @@ async function runTools({ route, config, signal, check, turn, key }) {
       const result = await turn({ tools, history })
       check()
       const { text, calls } = result
-      if ((!calls.length && !text) || ![result.inputTokens, result.outputTokens].every(n =>
-        Number.isSafeInteger(n) && n >= 0) || text.includes(key) || JSON.stringify(calls).includes(key))
+      if ((!calls.length && !text) || text.includes(key) || JSON.stringify(calls).includes(key))
         throw Error('BAD_AGENT_RESPONSE')
+      if (![result.inputTokens, result.outputTokens].every(n => Number.isSafeInteger(n) && n >= 0))
+        throw Error('TOOL_USAGE_UNKNOWN')
       inputTokens += result.inputTokens
       outputTokens += result.outputTokens
       if (inputTokens + outputTokens > maxTokens) throw Error('TOOL_BUDGET')

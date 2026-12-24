@@ -38,7 +38,7 @@ function authorize(request: Awaited<ReturnType<typeof setup>>['request'], respon
 
 const tools = [{ name: 'lookup', description: 'lookup', parameters: { type: 'object' } }]
 const config = () => ({ tools, execute: vi.fn(async ({ id }: { id: string }) => ({ value: id })) })
-function stream(protocol: string, ids: string[], incomplete = false) {
+function stream(protocol: string, ids: string[], incomplete = false, omitUsage = false) {
   const usage = { input_tokens: 5, output_tokens: 2 }
   const frames: object[] = []
   if (protocol === 'messages') {
@@ -61,7 +61,9 @@ function stream(protocol: string, ids: string[], incomplete = false) {
     frames.push({ type: 'response.output_item.done', item: output[0] })
     if (!incomplete) frames.push({ type: 'response.completed', response: { status: 'completed', usage, output } })
   }
-  const bytes = new TextEncoder().encode(frames.map(f => `data: ${JSON.stringify(f)}\r\n\r\n`).join(''))
+  const encode = (frame: object) => JSON.stringify(frame, (k, v) =>
+    omitUsage && ['usage', 'usageMetadata'].includes(k) ? undefined : v)
+  const bytes = new TextEncoder().encode(frames.map(f => `data: ${encode(f)}\r\n\r\n`).join(''))
   return new Response(new ReadableStream({ start(controller) {
     for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
     controller.close()
@@ -74,6 +76,15 @@ it('requires tools in the verified catalog before posting', async () => {
   expect(request).toHaveBeenCalledOnce()
 })
 for (const protocol of ['messages', 'gemini', 'responses']) {
+  it.each([false, true])(`${protocol} pauses when usage is missing, after first round %s`, async afterFirst => {
+    const { conn, job, request } = await setup(protocol, true)
+    const options = config()
+    if (afterFirst) authorize(request, stream(protocol, ['first']))
+    authorize(request, stream(protocol, ['next'], false, true))
+    await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow('TOOL_USAGE_UNKNOWN')
+    expect(options.execute).toHaveBeenCalledTimes(Number(afterFirst))
+    expect(request).toHaveBeenCalledTimes(afterFirst ? 5 : 3)
+  })
   it(`${protocol} maintains native order over two tool rounds and split UTF-8`, async () => {
     const { conn, job, request } = await setup(protocol, true)
     for (const ids of [['a', 'b'], ['c'], []]) authorize(request, stream(protocol, ids))
