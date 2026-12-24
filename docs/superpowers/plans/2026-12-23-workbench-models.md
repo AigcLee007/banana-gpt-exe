@@ -10,7 +10,7 @@
 
 ---
 
-[返回主计划](2026-12-23-workbench.md) · 计划基线 `5e4c1d8` · 预计 7–11 人日。预估包含测试与预研，不含外部网关改造、厂商授权等待、正式引擎和凭据库。M1 检查脚本、M2/M3 目录和 M4 选择逻辑已完成离线测试。真实线路及完整发送流程仍待联调。
+[返回主计划](2026-12-23-workbench.md) · 计划基线 `5e4c1d8` · 预计 7–11 人日。预估包含测试与预研，不含外部网关改造、厂商授权等待、正式引擎和凭据库。M1 检查脚本、M2/M3 目录和 M4 选择逻辑已完成离线测试。三协议纯文本发送已完成 Windows 模拟联测。真实线路及工具回传仍待联调。
 
 ## 本轮验证
 
@@ -201,6 +201,9 @@ module.exports = { createDirectory }
 - [ ] 与宿主联调时，配置切换、登出、401、403 均调用 `clear(profileId)` 并清除旧菜单；在开流前再次核实本次绑定的配置和凭据代次。通过延迟 A 的响应再切 B、同配置换 Key、断网后重启、过期 5 分钟、执行时服务端即时撤权五个场景，检查旧列表不回填、旧会话只读、重新选模前不发送请求。
 
 ## M4 · 将展示交给工作台，保留旧功能（1–2 人日）
+
+- [x] 第四十一批 `7c9d90a` 及第四十五批 `422338f`。`providers/textRoutes.cjs` 过滤唯一、支持通用引擎的文本流线路。`textOptions` 与发送分别获取本站授权，按工作区隔离选择。经典 Agent 仍只允许原有两个 Responses ID。三栏菜单支持跨协议续聊、停止和撤权拦截。测试入口 `e2e/workbench/providers.fixture.cjs` 仅在隔离 Electron 中注入模拟模型。
+- [ ] `node scripts/workbench/check-probes.mjs` 三份报告均缺失。`providers/verified.cjs` 正式新增线路清单保持空数组，原有两条 GPT 兼容路径照旧。获准联测后复核每个 ID、上游和计费证据，再按 M2 格式随主进程分发。不得从模型名猜测协议。
 
 - [x] 在 `src/workbench/models/selection.test.ts` 写入以下测试，运行 `npm test -- src/workbench/models/selection.test.ts`，预期缺少 selection.ts。
 

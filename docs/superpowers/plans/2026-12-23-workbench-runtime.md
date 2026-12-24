@@ -216,6 +216,7 @@ CREATE TABLE IF NOT EXISTS effects(
 - [x] 第三十七批 R1 `7fa8b33` 通过 `saveReply` 只传末轮新增文字、状态和错误，核对工作区会话、任务、轮数、运行状态、字符偏移及容量。事务失败回滚，未确认、写入重叠或改写已存前缀时回退全量。已测 1 MiB 历史下两段正文间保存草稿和回读。
 - [x] 第三十九批 R1 `09cc839` `workspaceStorage.cjs` 保留 v1/v2 读取。运行中使用 v3 加密索引和有序分段，校验账户、任务、父引用、轮数及偏移。最多保留 32 段，下一段或结束时事务合并，所有任务合并后写回 v2。旧客户端无法读未合并的 v3。单测覆盖两个 1 MiB 历史、草稿、重开、回滚、缺段拒绝。`3fe5dcc` Windows Electron 验证 1 MiB 历史下重开、续写和草稿一致。
 - [x] 第三十九批 R1 `cf55a1c` 经典 Agent 在新对话中可显式选择工作台账户供 `generate_image`、`generate_image_batch` 使用，复用支持的本站图库线路。工具配置不带旧 Key，对话只保存模式标记，切号或模型不匹配拒绝，结果异常中止后续循环，禁止直接重试。独立纯文本模式保持不变。模拟单测覆盖两类工具，Windows Electron 验证选择及互斥。
+- [x] 第四十批 `4a94c54`、`03a799d` 验证经典 Agent 单图、批量工具与不同文字账户的隔离，失败无重发。工具模式的文字、标题和搜索仍待迁移。
 - [ ] 工作区仍限 16 MiB，发送前和元数据变更仍传完整工作区。补充断电、Mac、分段写盘性能和旧版本降级验证。
 - [ ] 其余 Agent 工具、联网、图像和旧配置迁移仍待完成。
 
@@ -313,6 +314,9 @@ module.exports = { verdict }
 - [ ] 用临时项目、兄弟目录和唯一测试哨兵文件验证两个引擎、MCP、定时任务与子进程均不能读取或覆盖兄弟目录、权限库、系统配置；网络默认拒绝，审批后只允许指定目标。拒绝或停机后没有子进程继续写入。保留各平台脱敏审计和拒绝截图。提交建议 `feat: enforce project scopes and single-use approvals`。
 
 ## R3　通用引擎与原生多轮
+
+- [x] 第四十二至四十四批 `8a167b1`、`db02e7a`、`4e05f9e` 在 `agentText.cjs` 复用受限纯文本调度。三个适配器分别校验 Responses 完成事件、Messages 内容块与 end_turn、Gemini 唯一候选与 STOP。仅提交成功历史与当前问题，复用主进程停止、超时、分片凭据保护。`general.test.ts` 离线验证 18 项。
+- [ ] R3 原生工具定义、回传和多步引擎仍未完成。真实本站 Bearer 鉴权、版本头和流事件需按 M0 核实。
 
 **新建** `electron/workbench/general.cjs`、`electron/workbench/providers/messages.cjs`、`electron/workbench/providers/gemini.cjs`、`electron/workbench/providers/responses.cjs`。网关子计划已定义的目录和传输代码直接复用，禁止在 UI 各写一套。
 
