@@ -4,7 +4,7 @@
 
 | 退出条件 | 已有证据 | 待补证据及未通过时的处理 |
 | --- | --- | --- |
-| 桌面主框架能打开 | 第 65 批 Windows Electron 12 项和视觉对照 3 项通过 | 用当前代码的独立调试包复测，保留经典入口 |
+| 桌面主框架能打开 | 第 65 批 Windows Electron 12 项和视觉对照 3 项通过 | 第 85 批已在 Windows x64 调试包复测，保留经典入口。安装版和 Mac 仍待测 |
 | 三家原生协议 | 三个适配器有离线测试，`check-probes.mjs` 未找到三份有效报告 | 核验实际路由、账户授权、使用权、连续两次工具调用、取消、断流和账单。未验证的线路不进入正式目录 |
 | Codex 能力 | 本机 CLI 可启动 | 记录候选版本和协议，实测写入批准与拒绝、中断、恢复及账单。未过前不开放 Codex 路线 |
 | 安装环境隔离 | 以往 Windows 独立临时目录实验验证了部分文件边界 | 在安装环境验证文件、进程树、网络和窗口授权，分别记录 Windows x64、Mac arm64 和 x64。证据不足的平台保持本机工具关闭 |
@@ -46,19 +46,47 @@ node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/window
 
 `e2e/workbench/offline.ts` 为测试进程设置 Chromium 域名解析限制，启动后拦截默认会话网络请求、Node TCP 连接及未配置的 fetch。工作台开关两态验证三条拦截路径。未验证启动拦截前的全部流量、其他进程或系统级隔离。三份真实网关报告、物理断电、安装版和 Mac 权限仍待验收。
 
+## 第 77–85 批 Windows 本机验证
+
+2026-12-24，S0 仍在进行。第 85 批最终应用代码为 `b95eb05`，使用 `r85b-pack`。`r85-pack` 是复现自动更新弹窗问题的旧构建，不用于体验。
+
+| 验证 | 实测与限制 |
+| --- | --- |
+| 长回复 | 已有 1 MiB 回复追加 67 段，逐段等待加密保存。65 个普通段 IPC 往返中位数由第 76 批包的 13.2 ms 降为 7.4 ms，P95 从 19.9 ms 降为 14.0 ms。第 33、66 段合并耗时 41.9、49.4 ms。另一次定向复测中位数 10.6 ms，P95 为 19.3 ms，合并为 47.3、76.3 ms。各次系统负载不同，仅为本机样本。草稿、所有增量及最后一段回读一致 |
+| 强制退出 | 新 Windows 配置首次保存后立即退出曾导致重新打开时登录不可用。首次持久化改为等待系统加密配置可读，最多轮询约 12 秒，超时拒绝保存。未修复已有损坏配置。分别在第 32、33、34 段提交后结束测试主进程，连续重启两次，已提交前缀与草稿一致，各一次中断，未重复 POST |
+| 事务中断 | `node --test scripts/workbench/checkpoint.integration.mjs` 在第 33 段合并事务删除首条旧记录后结束独立进程。SQLite 完整性通过，重开时为基线加 32 段，重新合并后只剩一行历史。仅用合成编码验证数据库事务，未测物理断电 |
+| 旧版读取 | 在内存数据库使用 `1b1baae` 的原始 v2 存储模块创建任务，新代码写入 35 段，每次均可读。旧模块能读取第 33 段合并结果及第 35 段完成结果，其他 33 次均拒绝未合并的 v3。旧模块回写草稿后新模块可读。未验证整套客户端降级，有未合并记录时不要降级 |
+| 项目预览 | 25 项专项通过，覆盖千项目录、仅检查前 200 项、显示上限 50 项、扫描后文件编辑、替换与新增硬链接。Electron 另测临时增加 250 项后恢复，不显示虚假增删。仅校验元数据，路径复查与后续操作之间仍可能发生变化 |
+| Windows 隔离 | 专项 90 项，88 通过，文件与目录符号链接创建被系统拒绝而跳过 2 项。相邻目录边界和进程清理生效，IPv4 回环超时，网络隔离未证实。当前无 Windows Sandbox 可执行程序或已授权隔离安装环境，真实本机工具保持关闭 |
+| 网关及 Codex | 6 项离线检查通过。CLI `0.180.0-alpha.5.1` 初始化成功，检查 11 个方法与事件，模型任务 0 次。`check-probes.mjs` 仍缺 Responses、Messages、Gemini 三份有效报告。真实路由、工具调用、扣费与恢复待联测，Mac 双架构未验收 |
+
+### 第 85 批构建与复测
+
+首轮 `r85-final` 20 项通过、25 项失败。离线自动检查更新约在启动 10 秒后弹窗，遮挡经典 Agent、账户及其他交互。`b95eb05` 保留工作台检查失败状态，后台检查失败不主动打开对话框。手动检查仍显示结果，下载和安装失败仍提示。保留 `output/workbench/r85-e2e.log` 与 `r85b-e2e.log` 供核对。
+
+最终 `npm test -- --maxWorkers=3` 149 文件，2385 通过、3 跳过。`npm run build` 成功，仍有浏览器数据与包体积提示。`check-packed.mjs` 比对 130 个文件一致。修复版用本地端口 5199 和两个工作进程复测，Playwright 45 项全部通过，其中打包版 37 项、独立 Electron 模拟协议 1 项、浏览器 7 项。结果在 `output/workbench/r85b-final/`。浅色、深色、模型菜单像素差异分别为 0.628%、0.635%、0.767%。下方复跑命令使用默认端口及单工作进程。
+
+本地未签名 NSIS 测试安装包 `output/workbench/r85b-nsis/artifacts/aittco-0.4.6-banana.28-win-x64.exe`，130349104 字节，SHA-256 为 `91ba9283434b74e0beebbe01c95680b21173730e4832514f2306c5f07ec3ce8f`。从独立调试目录副本构建，使用 `--publish never`。校验脚本 8 项测试通过。清单版本、文件名、大小、两处 SHA-512 及内嵌主程序、`app.asar` 与本机调试目录匹配，混入旧构建时正确拒绝。已清理两份重复打包副本。未安装、覆盖升级、发布或切换清单。
+
+```powershell
+node --test scripts/workbench/check-nsis.test.mjs scripts/workbench/checkpoint.integration.mjs
+node scripts/workbench/check-nsis.mjs output/workbench/r85b-nsis/artifacts output/workbench/r85b-pack/win-unpacked
+```
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r76-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r85b-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `F7F7384BC8E9EFA6535336688EA9D3D337F4A6AA385C1FEFB528EE032A9686D4`。构建取自 `1d66c19` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `EB60523EC981C85B14F18B472D231B24F9703A4FBA4BBD10E79C3ED8D7705A66`。构建取自 `b95eb05` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r76-pack
-node scripts/workbench/check-packed.mjs output/workbench/r76-pack/win-unpacked/resources/app.asar
+$env:CSC_IDENTITY_AUTO_DISCOVERY='false'
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r85b-pack
+node scripts/workbench/check-packed.mjs output/workbench/r85b-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r76-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r76-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r85b-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r85b-final
 ```
 
 ### 三态实测与设计差异
