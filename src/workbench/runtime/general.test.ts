@@ -74,3 +74,34 @@ it.each([
   expect(JSON.stringify(publish.mock.calls)).not.toContain(key.slice(0, 3))
   expect(request).toHaveBeenCalledTimes(3)
 })
+const candidate = (parts: object[], finishReason?: string) => ({ candidates: [{ content: { role: 'model', parts }, finishReason }] })
+it('uses Gemini SSE, maps assistant history and hides thought parts', async () => {
+  const { conn, request, job } = await setup('gemini')
+  authorize(request, events(candidate([{ thought: true, text: key }, { text: '春' }]), candidate([{ text: '茶' }], 'STOP')))
+  const publish = vi.fn()
+  expect(await conn.submitAgentText(job, publish)).toEqual({ text: '春茶' })
+  expect(publish.mock.calls).toEqual([['春'], ['茶']])
+  const [url, init] = request.mock.calls[2]
+  expect(url).toBe('https://vip.aittco.com/v1beta/models/route:streamGenerateContent?alt=sse')
+  expect(JSON.parse(String(init.body))).toEqual({ contents: [
+    { role: 'user', parts: [{ text: '甲' }] }, { role: 'model', parts: [{ text: '乙' }] },
+    { role: 'user', parts: [{ text: '丙' }] }], generationConfig: { candidateCount: 1 } })
+})
+it.each([candidate([{ text: 'a' }]), candidate([{ text: 'a' }], 'SAFETY'), candidate([{ functionCall: {} }], 'STOP'),
+  candidate([{ thought: true, text: key }], 'STOP'), { promptFeedback: { blockReason: 'SAFETY' } }, { candidates: [{}, {}] },
+])('fails closed on incomplete or non-text Gemini output %#', async frame => {
+  const { conn, request, job } = await setup('gemini')
+  authorize(request, events(frame))
+  await expect(conn.submitAgentText(job)).rejects.toThrow('BAD_AGENT_RESPONSE')
+  expect(request).toHaveBeenCalledTimes(3)
+})
+it.each(['messages', 'gemini', 'responses'])('interrupts %s when its workspace closes', async protocol => {
+  const { conn, request, job, session } = await setup(protocol)
+  const cancel = vi.fn()
+  authorize(request, new Response(new ReadableStream({ cancel }), { headers: { 'Content-Type': 'text/event-stream' } }))
+  const rejected = expect(conn.submitAgentText(job)).rejects.toThrow('STALE_PROFILE')
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+  conn.leaveWorkspace(session)
+  await rejected
+  expect(cancel).toHaveBeenCalledOnce()
+})

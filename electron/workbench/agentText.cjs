@@ -5,6 +5,7 @@ const { validLocalId } = require('./h3Submit.cjs')
 const providers = {
   responses: require('./providers/responses.cjs'),
   messages: require('./providers/messages.cjs'),
+  gemini: require('./providers/gemini.cjs'),
 }
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field))
