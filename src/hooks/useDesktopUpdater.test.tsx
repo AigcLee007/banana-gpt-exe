@@ -41,6 +41,24 @@ afterEach(async () => {
 const mount = async () => { await act(async () => root.render(<Probe />)) }
 
 describe('native update lifecycle', () => {
+  it('keeps background check failures quiet in the workbench but shows manual and download failures', async () => {
+    const failure = { status: 'error', currentVersion: '1.0.0', errorStage: 'check' } as const
+    vi.stubGlobal('desktopWorkbenchEnabled', true)
+    try {
+      await mount()
+      await act(async () => listener({ status: 'checking', currentVersion: '1.0.0' }))
+      await act(async () => listener(failure))
+      expect(result.state).toEqual(failure)
+      expect(result.visible).toBe(false)
+      bridge.check = vi.fn().mockResolvedValue(failure)
+      await act(async () => result.check())
+      expect(result.visible).toBe(true)
+      await act(async () => result.dismiss())
+      await act(async () => listener({ ...failure, errorStage: 'download' }))
+      expect(result.visible).toBe(true)
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('handles settings check, backgrounds progress, resurfaces completion and cleans up listeners', async () => {
     await mount()
     expect(result.native).toBe(true)
