@@ -1,5 +1,6 @@
 const { origin, fetchModels, readJson } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
+const classicTools = require('./providers/classicTools.cjs')
 
 const providers = {
   responses: require('./providers/responses.cjs'),
@@ -82,12 +83,14 @@ function createAgentText(request, selection) {
       pending.get(id)?.abort()
     },
     async submitAgentText(job, publish = () => {}) {
-      if (!valid(job) || pending.has(job.localId)) throw Error('BAD_REQUEST')
+      const classic = exact(job, ['accountId', 'imageId', 'localId', 'model', 'input', 'instructions', 'tools']) &&
+        validLocalId(job.imageId) && validLocalId(job.accountId) && validLocalId(job.localId)
+      if ((!classic && !valid(job)) || pending.has(job.localId)) throw Error('BAD_REQUEST')
       const { localId, accountId, model, input } = job
-      const { key, routes, signal: login } = selection(accountId)
+      const { key, routes, signal: login } = selection(accountId, classic ? job.imageId : undefined)
       const route = routes.find(row => row.modelId === model)
       if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
-      const provider = providers[route.protocol](model, input)
+      const provider = classic ? classicTools(job) : providers[route.protocol](model, input)
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(120000)
       const signal = AbortSignal.any([controller.signal, login, deadline])
@@ -116,7 +119,7 @@ function createAgentText(request, selection) {
           const codes = { 401: 'UNAUTHORIZED', 402: 'INSUFFICIENT_BALANCE', 403: 'FORBIDDEN', 429: 'RATE_LIMITED' }
           throw Error(codes[response.status] || 'AGENT_RESULT_UNKNOWN')
         }
-        if (response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
+        if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
           const result = await readStream(response, key, signal, publish, provider)
           check()
           return result

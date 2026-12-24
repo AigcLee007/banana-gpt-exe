@@ -26,6 +26,26 @@ async function fixture(models = AGENT_TEXT_MODELS.map(item => item.model)) {
   return { conn, request, job }
 }
 
+it('binds classic tool and title requests to both selections and rejects unsafe continuations', async () => {
+  const { conn, request, job } = await fixture()
+  const imageId = (await conn.imageAccount()).accountId
+  const tools = ['generate_image', 'generate_image_batch', 'continue_generation']
+    .map(name => ({ name, type: 'function', strict: true }))
+  const turn = { ...job, imageId, instructions: 'draw', tools }
+  await expect(conn.submitAgentText({ ...turn, imageId: 'stale' })).rejects.toThrow('STALE_PROFILE')
+  await expect(conn.submitAgentText({ ...turn, tools: [{ type: 'web_search' }] })).rejects.toThrow('BAD_REQUEST')
+  await expect(conn.submitAgentText({ ...turn, url: 'other' })).rejects.toThrow('BAD_REQUEST')
+  expect(request).not.toHaveBeenCalled()
+  expect(await conn.submitAgentText({ ...turn, tools: [] })).toEqual({ output: [message] })
+  expect(JSON.parse(String(request.mock.calls[1][1].body))).toMatchObject({ max_output_tokens: 32 })
+  const call = { type: 'function_call', name: 'generate_image', arguments: '{}', call_id: 'c' }
+  for (const output of [[call, call], [{ ...call, name: 'other' }], [{ ...call, arguments: JSON.stringify({ key }) }]]) {
+    request.mockResolvedValueOnce(Response.json({ data: [{ id: job.model }] }))
+      .mockResolvedValueOnce(Response.json({ status: 'completed', output }))
+    await expect(conn.submitAgentText(turn)).rejects.toThrow('BAD_AGENT_RESPONSE')
+  }
+})
+
 it('limits workspace text choices to supported, currently authorized IDs and checks again on send', async () => {
   const { conn, request, job } = await fixture(['gpt-6-astra'])
   request.mockResolvedValueOnce(Response.json({ data: [{ id: 'gpt-6-astra' }, { id: 'unknown', private: key }] }))

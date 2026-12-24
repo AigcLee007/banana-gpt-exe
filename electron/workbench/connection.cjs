@@ -287,9 +287,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         .map(({ modelId, displayName, protocol }) => ({ modelId, displayName, protocol }))
       return { ...selected, models: options.map(row => row.modelId), options }
     },
-    ...createAgentText(request, id => {
+    ...createAgentText(request, (id, imageId) => {
       const modern = selections.get('text')?.accountId === id
       const key = selectedKey(modern ? 'text' : 'agent', id)
+      if (imageId && (modern || selectedKey('image', imageId) !== key)) throw Error('STALE_PROFILE')
       return { key, routes: modern ? routes : classic,
         signal: modern ? AbortSignal.any([controller.signal, workspace.lifetime.signal]) : controller.signal }
     }),
