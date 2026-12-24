@@ -13,6 +13,7 @@ test('classic tools keep legacy text separate from imported image credentials', 
         if (url === 'https://vip.aittco.com/v1/models') return Response.json({ data: [{ id: 'gemini-3-pro-image-preview' }] })
         if (url !== 'https://vip.aittco.com/v1beta/models/gemini-3-pro-image-preview:generateContent') throw Error('wrong route')
         images.push(JSON.parse(String(init?.body)).contents[0].parts[0].text)
+        if (images.length > 3) return new Response(null, { status: 502 })
         const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
         return Response.json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data } }] } }] })
       }
@@ -39,8 +40,9 @@ test('classic tools keep legacy text separate from imported image credentials', 
         if (!headers.get('X-Desktop-Api-Target')?.endsWith('/responses') || headers.get('Authorization') !== 'Bearer offline-text-1111') throw Error('wrong text login')
         const title = !JSON.parse(String(init?.body)).tools
         const n = title ? 0 : ++turn
-        const name = n === 1 ? 'generate_image' : 'generate_image_batch'
-        const args = n === 1 ? { id: 'a', prompt: 'cup' } : { images: [{ id: 'b', prompt: 'tea' }, { id: 'c', prompt: 'leaf' }] }
+        Reflect.set(window, 'textTurns', turn)
+        const name = n !== 3 ? 'generate_image' : 'generate_image_batch'
+        const args = n !== 3 ? { id: 'a', prompt: 'cup' } : { images: [{ id: 'b', prompt: 'tea' }, { id: 'c', prompt: 'leaf' }] }
         return Response.json({ output: [n % 2 ? { type: 'function_call', name, call_id: 'call' + n, arguments: JSON.stringify(args) }
           : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '完成第' + n + '步' }] }] })
       }
@@ -53,6 +55,15 @@ test('classic tools keep legacy text separate from imported image credentials', 
       await expect(page.getByText('完成第' + n + '步', { exact: true }).first()).toBeVisible({ timeout: 8000 })
     }
     expect((await app.evaluate(() => Reflect.get(globalThis, 'images'))).sort()).toEqual(['cup', 'leaf', 'tea'])
+    await prompt.fill('模拟结果未知')
+    await prompt.press('Enter')
+    await expect(page.getByText(/请先核对本站记录/).first()).toBeVisible()
+    await page.evaluate(() => window.workbench!.disconnect())
+    await prompt.fill('失效账户')
+    await prompt.press('Enter')
+    await expect(page.getByText(/工作台生图账户或模型已变更/).first()).toBeVisible()
+    expect(await page.evaluate(() => Reflect.get(window, 'textTurns'))).toBe(5)
+    expect(await app.evaluate(() => Reflect.get(globalThis, 'images').length)).toBe(4)
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('offline-images-')
   } finally { await app.close() }
 })
