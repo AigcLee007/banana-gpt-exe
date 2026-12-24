@@ -69,6 +69,8 @@ export async function sendTextInput(accountId: string, model: string,
     if (code === 'INSUFFICIENT_BALANCE') throw Error('工作台账户余额不足。')
     if (code === 'UNAUTHORIZED' || code === 'FORBIDDEN') throw Error('请检查工作台密钥与模型权限。')
     if (code === 'RATE_LIMITED') throw Error('请求过于频繁，请稍后重试。')
+    if (code === 'TIMEOUT') throw Error('工作台文本请求超时，未自动重发。请先核对本站记录，避免重复扣费。')
+    if (code === 'AGENT_SERVICE_UNAVAILABLE') throw Error('工作台文本服务暂不可用（503），未自动重发。请先核对本站记录，避免重复扣费。')
     throw Error('未能确认文本请求结果，请先核对本站记录，避免重复扣费。')
   } finally {
     active = false

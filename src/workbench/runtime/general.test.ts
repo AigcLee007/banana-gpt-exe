@@ -79,7 +79,7 @@ it('requires tools in the verified catalog before posting', async () => {
 for (const protocol of ['messages', 'gemini', 'responses']) {
   it.each([
     [401, 'UNAUTHORIZED'], [402, 'INSUFFICIENT_BALANCE'], [403, 'FORBIDDEN'],
-    [429, 'RATE_LIMITED'], [503, 'AGENT_RESULT_UNKNOWN'],
+    [429, 'RATE_LIMITED'], [503, 'AGENT_SERVICE_UNAVAILABLE'],
   ] as const)(`${protocol} never retries HTTP %i or dispatches tools`, async (status, code) => {
     const { conn, job, request, scope } = await setup(protocol, true)
     const options = config(scope)
@@ -251,4 +251,15 @@ it.each(['messages', 'gemini', 'responses'])('interrupts %s when its workspace c
   conn.leaveWorkspace(session)
   await rejected
   expect(cancel).toHaveBeenCalledOnce()
+})
+
+it.each([['TIMEOUT', '超时'], ['AGENT_SERVICE_UNAVAILABLE', '503']])('explains %s without repeating a chargeable request', async (code, hint) => {
+  const { sendTextInput } = await import('../../lib/nativeAgent')
+  const submitAgentText = vi.fn().mockRejectedValue(Error(`private: ${code}`))
+  vi.stubGlobal('window', { workbench: { submitAgentText } })
+  try {
+    await expect(sendTextInput('a', 'route', input as { role: 'user' | 'assistant'; content: string }[],
+      new AbortController().signal, vi.fn())).rejects.toThrow(new RegExp(`^工作台.*${hint}.*未自动重发.*核对本站记录`))
+    expect(submitAgentText).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals() }
 })

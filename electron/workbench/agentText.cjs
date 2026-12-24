@@ -120,7 +120,8 @@ function createAgentText(request, selection) {
         check()
         if (!response.ok || response.redirected) {
           await response.body?.cancel().catch(() => {})
-          const codes = { 401: 'UNAUTHORIZED', 402: 'INSUFFICIENT_BALANCE', 403: 'FORBIDDEN', 429: 'RATE_LIMITED' }
+          const codes = { 401: 'UNAUTHORIZED', 402: 'INSUFFICIENT_BALANCE', 403: 'FORBIDDEN',
+            429: 'RATE_LIMITED', 503: 'AGENT_SERVICE_UNAVAILABLE' }
           throw Error(codes[response.status] || 'AGENT_RESULT_UNKNOWN')
         }
         if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
