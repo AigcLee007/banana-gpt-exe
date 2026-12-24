@@ -93,8 +93,11 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   function setTask(owner, data) {
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
+    const previous = owner.toolScope
+    owner.toolScope = task ? new AbortController() : null
     owner.task = task?.id
     owner.project = task?.project
+    previous?.abort()
     release(owner)
   }
   function closeWorkspace() {
@@ -204,6 +207,12 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       if (workspace.task !== task) throw Error('STALE_PROFILE')
       release(workspace)
     },
+    // Main-process only. A switch away and back must not revive an old run.
+    toolScope(session, task) {
+      activeStorage(session)
+      if (!workspace.toolScope || workspace.task !== task) throw Error('STALE_PROFILE')
+      return workspace.toolScope.signal
+    },
     leaveWorkspace(session) {
       if (workspace?.session === session) closeWorkspace()
     },
@@ -287,12 +296,15 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         .map(({ modelId, displayName, protocol }) => ({ modelId, displayName, protocol }))
       return { ...selected, models: options.map(row => row.modelId), options }
     },
-    ...createAgentText(request, (id, imageId) => {
+    ...createAgentText(request, (id, imageId, toolConfig) => {
       const modern = selections.get('text')?.accountId === id
       const key = selectedKey(modern ? 'text' : 'agent', id)
       if (imageId && (modern || selectedKey('image', imageId) !== key)) throw Error('STALE_PROFILE')
+      if (toolConfig && (!modern || !workspace.toolScope || toolConfig.scope !== workspace.toolScope.signal))
+        throw Error('STALE_PROFILE')
       return { key, routes: modern ? routes : classic,
-        signal: modern ? AbortSignal.any([controller.signal, workspace.lifetime.signal]) : controller.signal }
+        signal: modern ? AbortSignal.any([controller.signal, workspace.lifetime.signal,
+          ...(toolConfig ? [workspace.toolScope.signal] : [])]) : controller.signal }
     }),
     ...createImages(request, recovery.signal, id => selectedKey('image', id)),
     ...createSubmissions(vault, request, recovery.signal, sourceFor, id => selectedKey('h3', id)),

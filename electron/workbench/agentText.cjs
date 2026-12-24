@@ -88,7 +88,7 @@ function createAgentText(request, selection) {
         validLocalId(job.imageId) && validLocalId(job.accountId) && validLocalId(job.localId)
       if ((!classic && !valid(job)) || pending.has(job.localId)) throw Error('BAD_REQUEST')
       const { localId, accountId, model, input } = job
-      const { key, routes, signal: login } = selection(accountId, classic ? job.imageId : undefined)
+      const { key, routes, signal: login } = selection(accountId, classic ? job.imageId : undefined, toolConfig)
       const route = routes.find(row => row.modelId === model)
       if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
       if (toolConfig && classic) throw Error('BAD_REQUEST')

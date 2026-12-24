@@ -12,14 +12,15 @@ async function setup(protocol = 'responses', allowTools = false) {
     { ...row('tools'), engines: ['codex'], capabilities: ['text', 'stream', 'tools'] }]
   const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data:
     ['route', 'unknown', 'dup', 'bad/path', 'tools'].map(id => ({ id, protocol: 'gemini' })) }))
+  const data = { active: 'a', tasks: [{ id: 'a', project: 'one' }, { id: 'b', project: 'two' }] }
   const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key,
-    workspace: () => ({ read: () => null }) }
+    workspace: () => ({ read: () => data, write: vi.fn() }) }
   const conn = createConnection({ vault, request, verified })
   const { session } = conn.openWorkspace()
   const { options, accountId } = await conn.textOptions(session)
   expect(options).toEqual([{ modelId: 'route', displayName: 'route', protocol }])
   const job = { accountId, localId: 'turn', model: 'route', input }
-  return { conn, job, request, session }
+  return { conn, job, request, session, data, scope: conn.toolScope(session, 'a') }
 }
 it('separates trusted workspace routes from classic and expires them on close', async () => {
   const { conn, job, request, session } = await setup()
@@ -37,7 +38,7 @@ function authorize(request: Awaited<ReturnType<typeof setup>>['request'], respon
 }
 
 const tools = [{ name: 'lookup', description: 'lookup', parameters: { type: 'object' } }]
-const config = () => ({ tools, execute: vi.fn(async ({ id }: { id: string }) => ({ value: id })) })
+const config = (scope: AbortSignal) => ({ scope, tools, execute: vi.fn(async ({ id }: { id: string }) => ({ value: id })) })
 function stream(protocol: string, ids: string[], incomplete = false, omitUsage = false) {
   const usage = { input_tokens: 5, output_tokens: 2 }
   const frames: object[] = []
@@ -71,14 +72,14 @@ function stream(protocol: string, ids: string[], incomplete = false, omitUsage =
 }
 
 it('requires tools in the verified catalog before posting', async () => {
-  const { conn, job, request } = await setup('messages')
-  await expect(conn.submitAgentText(job, undefined, config())).rejects.toThrow('BAD_REQUEST')
+  const { conn, job, request, scope } = await setup('messages')
+  await expect(conn.submitAgentText(job, undefined, config(scope))).rejects.toThrow('BAD_REQUEST')
   expect(request).toHaveBeenCalledOnce()
 })
 for (const protocol of ['messages', 'gemini', 'responses']) {
   it.each([false, true])(`${protocol} pauses when usage is missing, after first round %s`, async afterFirst => {
-    const { conn, job, request } = await setup(protocol, true)
-    const options = config()
+    const { conn, job, request, scope } = await setup(protocol, true)
+    const options = config(scope)
     if (afterFirst) authorize(request, stream(protocol, ['first']))
     authorize(request, stream(protocol, ['next'], false, true))
     await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow('TOOL_USAGE_UNKNOWN')
@@ -86,10 +87,10 @@ for (const protocol of ['messages', 'gemini', 'responses']) {
     expect(request).toHaveBeenCalledTimes(afterFirst ? 5 : 3)
   })
   it(`${protocol} maintains native order over two tool rounds and split UTF-8`, async () => {
-    const { conn, job, request } = await setup(protocol, true)
+    const { conn, job, request, scope } = await setup(protocol, true)
     for (const ids of [['a', 'b'], ['c'], []]) authorize(request, stream(protocol, ids))
     const publish = vi.fn()
-    const options = config()
+    const options = config(scope)
     let finish!: () => void
     options.execute.mockImplementation(async ({ id }) => {
       if (id === 'a') await new Promise<void>(resolve => { finish = resolve })
@@ -112,8 +113,8 @@ for (const protocol of ['messages', 'gemini', 'responses']) {
     expect(results).toEqual([{ value: 'a' }, { value: 'b' }, { value: 'c' }])
   })
   it.each(['partial', 'replay', 'budget', 'rounds', 'calls', 'revoked'])(`${protocol} stops on %s`, async mode => {
-    const { conn, job, request } = await setup(protocol, true)
-    const options = { ...config(), maxTokens: mode === 'budget' ? 7 : 100, maxRounds: 1, maxCalls: 1 }
+    const { conn, job, request, scope } = await setup(protocol, true)
+    const options = { ...config(scope), maxTokens: mode === 'budget' ? 7 : 100, maxRounds: 1, maxCalls: 1 }
     authorize(request, stream(protocol, mode === 'calls' ? ['a', 'b'] : ['a'], mode === 'partial'))
     if (mode === 'replay') options.maxCalls = options.maxRounds = 2
     if (mode === 'replay' || mode === 'rounds') authorize(request, stream(protocol, [mode === 'replay' ? 'a' : 'b']))
@@ -123,18 +124,28 @@ for (const protocol of ['messages', 'gemini', 'responses']) {
     expect(options.execute).toHaveBeenCalledTimes(['replay', 'rounds', 'revoked'].includes(mode) ? 1 : 0)
   })
 }
-it.each(['cancel', 'leave'])('interrupts a pending executor on %s', async mode => {
-  const { conn, job, request, session } = await setup('messages', true)
+it.each(['cancel', 'leave', 'switch', 'project'])('interrupts a pending executor on %s', async mode => {
+  const { conn, job, request, session, data, scope } = await setup('messages', true)
   authorize(request, stream('messages', ['a']))
   const execute = vi.fn(async (_call: unknown, signal: AbortSignal) => new Promise(() => {
     expect(signal.aborted).toBe(false)
   }))
-  const result = conn.submitAgentText(job, undefined, { tools, execute })
+  const result = conn.submitAgentText(job, undefined, { tools, execute, scope })
   await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
   if (mode === 'cancel') conn.cancelAgentText(job.localId)
-  else conn.leaveWorkspace(session)
+  else if (mode === 'leave') conn.leaveWorkspace(session)
+  else {
+    conn.saveWorkspace(session, data)
+    expect(scope.aborted).toBe(false)
+    conn.saveWorkspace(session, mode === 'switch' ? { ...data, active: 'b' }
+      : { ...data, tasks: [{ id: 'a', project: 'two' }] })
+    conn.saveWorkspace(session, data)
+    expect(conn.toolScope(session, 'a')).not.toBe(scope)
+    expect(scope.aborted).toBe(true)
+  }
   await expect(result).rejects.toThrow(mode === 'cancel' ? 'AGENT_CANCELLED' : 'STALE_PROFILE')
   expect(execute.mock.calls[0][1].aborted).toBe(true)
+  if (scope.aborted) await expect(conn.submitAgentText(job, undefined, config(scope))).rejects.toThrow('STALE_PROFILE')
   expect(request).toHaveBeenCalledTimes(3)
 })
 it('sends an authorized Responses alias with alternating text only', async () => {
