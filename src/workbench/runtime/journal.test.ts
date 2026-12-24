@@ -309,3 +309,31 @@ it('reads pending jobs for the original active task after restart without changi
   expect(pending('u', 'p', 'other')).toEqual([])
   expect(pending()).toEqual(jobs)
 })
+
+it('migrates existing links and binds each saved task output once within its original scope', () => {
+  const { signal } = new AbortController()
+  const refs = (owner = 'u', projectId = 'p', threadId = 't') => createRuntime(journal, vi.fn(),
+    () => owner, () => ({ projectId, threadId, signal })).assets()
+  journal.start(request, payload)
+  refs().bind(image)
+  journal.close()
+  const db = new DatabaseSync(file)
+  try {
+    db.exec(`DROP INDEX IF EXISTS project_asset_output`)
+    if (db.prepare('PRAGMA table_info(project_assets)').all().some((row: { name: string }) => row.name === 'media_task_id')) {
+      db.exec('ALTER TABLE project_assets DROP COLUMN media_task_id')
+    }
+    db.exec(`INSERT INTO workbench_media VALUES ('m1','p','t','a','call',0,'workbench','u','m','offline','v1','approved',NULL,'saving',500,NULL,'local1')`)
+  } finally { db.close() }
+  journal = openJournal(file)
+  const output = { ...video, mediaTaskId: 'm1' }
+  expect(refs().list()[0]).toMatchObject({ ...image, mediaTaskId: null })
+  for (const scope of [refs('b'), refs('u', 'q'), refs('u', 'p', 'other')]) expect(() => scope.bind(output)).toThrow()
+  expect(() => refs().bind({ ...output, mediaTaskId: 'missing' })).toThrow()
+  expect(refs().bind(output)).toBe(true)
+  expect(refs().bind(output)).toBe(false)
+  expect(() => refs().bind(video)).toThrow()
+  expect(refs().remove('v')).toBe(true)
+  expect(() => refs().bind({ ...output, assetId: 'duplicate' })).toThrow()
+  expect(refs().bind({ ...output, assetId: 'second', outputIndex: 1 })).toBe(true)
+})
