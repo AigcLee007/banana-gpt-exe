@@ -20,7 +20,7 @@ type Props = {
   title: string
   profile: ReactNode
   projects: ReactNode
-  timeline: ReactNode
+  timeline: ReactNode | ((open: (panel: Panel) => void) => ReactNode)
   panels: Record<Panel, ReactNode>
   status: Record<Panel, string>
   branch?: string
@@ -175,7 +175,7 @@ export function Workbench(props: Props) {
           <div className="ats-work" data-wb="work">
             <main className="ats-chat" data-wb="chat">
               <div className="ats-timeline" data-wb="timeline">
-                {props.timeline}
+                {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}
               </div>
               <div className="ats-compose" data-wb="compose" ref={compose}>
                 <textarea

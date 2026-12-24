@@ -158,8 +158,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           workspace.select(id)
           setChoice(undefined)
         }} />}
-        timeline={<>
-          {replay.view && <ToolActivity view={replay.view} />}
+        timeline={open => <>
+          {replay.view && <ToolActivity key={replayTask} view={replay.view} locate={id => {
+            open('terminal')
+            replay.locate(id)
+          }} />}
           {warning && <p className="ats-save-warning" role="alert">{warning}</p>}
           {workspace.waitBeforeDowngrade && <p className="ats-version-note" role="status">
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。

@@ -94,6 +94,12 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(activity).toContainText('已暂停')
         await activity.getByText('检查画布尺寸').click()
         await expect(activity.getByText(/1920 × 1080/)).toBeVisible()
+        await page.getByRole('tab', { name: '预览' }).click()
+        await button('切换预览区').click()
+        await activity.getByRole('button', { name: '在终端查看' }).click()
+        await expect(terminal).toHaveAttribute('aria-selected', 'true')
+        await expect(replay.locator('summary').filter({ hasText: '检查画布尺寸' })).toBeFocused()
+        await expect(replay.getByText(/1920 × 1080/)).toBeVisible()
         const paused = await page.evaluate(() => {
           const key = Object.keys(localStorage).find(k => k.startsWith('workbench:example:'))!
           return localStorage.getItem(key)!

@@ -17,6 +17,7 @@ export function useReplay(open: ReturnType<typeof toolSessions>, task: string) {
   const [record, setRecord] = useState<{ owner: typeof owner; scenario: Scenario; view?: ToolView }>()
   const { scenario, view } = record?.owner === owner ? record : { scenario: 'TOOL_USAGE_UNKNOWN' as const, view: undefined }
   const session = useRef<ReturnType<typeof open> | null>(null)
+  const results = useRef(new Map<string, HTMLDetailsElement>())
   useEffect(() => {
     let live = true
     const current = owner.open(owner.task, (scenario, view) => {
@@ -26,7 +27,17 @@ export function useReplay(open: ReturnType<typeof toolSessions>, task: string) {
     return () => { live = false; current.close() }
   }, [owner])
   return {
-    view, scenario,
+    view, scenario, results,
+    locate(id: string) {
+      const target = results.current.get(id)
+      if (!target) return
+      requestAnimationFrame(() => {
+        if (!target.isConnected || results.current.get(id) !== target) return
+        target.open = true
+        target.querySelector('summary')?.focus()
+        target.scrollIntoView({ block: 'nearest' })
+      })
+    },
     select(next: Scenario) { session.current?.reset(); setRecord({ owner, scenario: next }) },
     start() { setRecord({ owner, scenario }); session.current?.start(scenario) },
     resume() { session.current?.resume() },
@@ -34,17 +45,18 @@ export function useReplay(open: ReturnType<typeof toolSessions>, task: string) {
   }
 }
 
-export function ToolActivity({ view }: { view: ToolView }) {
+export function ToolActivity({ view, locate }: { view: ToolView; locate: (id: string) => void }) {
   return <section className="ats-activity" aria-label="本任务工具记录">
     <h3><Icon name="term" />离线模拟 · {view.status === 'paused' ? '已暂停' : labels[view.status]}</h3>
     {view.calls.map(call => <details key={call.id}>
       <summary>{call.name}<span>{call.status === 'running' ? `${call.progress}%` : labels[call.status]}</span></summary>
       <p>{call.result ?? (call.status === 'running' ? '正在处理示例数据…' : '未返回结果')}</p>
+      {call.result && <button onClick={() => locate(call.id)}>在终端查看</button>}
     </details>)}
   </section>
 }
 
-export function ToolReplay({ scenario, view, select, start, stop, resume }: ReturnType<typeof useReplay>) {
+export function ToolReplay({ scenario, view, select, start, stop, resume, results }: ReturnType<typeof useReplay>) {
   const running = view?.status === 'running'
   const paused = view?.status === 'paused'
   return (
@@ -64,7 +76,10 @@ export function ToolReplay({ scenario, view, select, start, stop, resume }: Retu
         {tools.map(({ toolCallId, name }) => {
           const call = view.calls.find(item => item.id === toolCallId)
           return <li key={toolCallId} data-status={call?.status}>
-            {call?.result ? <details>
+            {call?.result ? <details ref={element => {
+              if (element) results.current.set(toolCallId, element)
+              else results.current.delete(toolCallId)
+            }}>
               <summary>{name}</summary>
               <p>{call.result}</p>
             </details> : name}

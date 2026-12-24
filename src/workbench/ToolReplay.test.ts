@@ -2,8 +2,23 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
-import { useReplay } from './ToolReplay'
+import { ToolActivity, useReplay } from './ToolReplay'
 import type { toolSessions } from './toolSessions'
+
+it('links only available results to their own terminal call', () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const locate = vi.fn()
+  act(() => root.render(createElement(ToolActivity, { locate, view: { status: 'running', calls: [
+    { id: 'size', name: '尺寸', result: '480', progress: 100, status: 'completed' },
+    { id: 'preview', name: '预览', progress: 40, status: 'running' },
+  ] } })))
+  expect(host.querySelectorAll('button')).toHaveLength(1)
+  host.querySelector('button')!.click()
+  expect(locate).toHaveBeenCalledWith('size')
+  act(() => root.unmount())
+})
 
 it('shares one task subscription and ignores stale callbacks after leaving and returning', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
