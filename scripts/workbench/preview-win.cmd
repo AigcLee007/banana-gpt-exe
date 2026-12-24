@@ -1,7 +1,7 @@
 @echo off
 setlocal
 chcp 65001 >nul
-set "PREVIEW_ROOT=%~dp0..\..\output\workbench\r76-pack"
+set "PREVIEW_ROOT=%~dp0..\..\output\workbench\r85b-pack"
 set "PREVIEW_EXE=%PREVIEW_ROOT%\win-unpacked\艾特智绘.exe"
 if not exist "%PREVIEW_EXE%" (
   echo Missing the Windows workbench preview. See docs/workbench-s0.md.
