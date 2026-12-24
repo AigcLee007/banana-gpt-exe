@@ -77,6 +77,38 @@ it('requires tools in the verified catalog before posting', async () => {
   expect(request).toHaveBeenCalledOnce()
 })
 for (const protocol of ['messages', 'gemini', 'responses']) {
+  it.each([
+    [401, 'UNAUTHORIZED'], [402, 'INSUFFICIENT_BALANCE'], [403, 'FORBIDDEN'],
+    [429, 'RATE_LIMITED'], [503, 'AGENT_RESULT_UNKNOWN'],
+  ] as const)(`${protocol} never retries HTTP %i or dispatches tools`, async (status, code) => {
+    const { conn, job, request, scope } = await setup(protocol, true)
+    const options = config(scope)
+    authorize(request, new Response('private response', { status }))
+    await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(new RegExp(`^${code}$`))
+    expect(options.execute).not.toHaveBeenCalled()
+    expect(request.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+  })
+  it(`${protocol} cancels immediately after the first visible delta without replay`, async () => {
+    const { conn, job, request } = await setup(protocol)
+    const frames = protocol === 'responses'
+      ? [{ type: 'response.output_text.delta', delta: '茶' }]
+      : protocol === 'gemini' ? [{ candidates: [{ content: { parts: [{ text: '茶' }] } }] }]
+      : [{ type: 'message_start', message: { role: 'assistant', content: [] } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '茶' } }]
+    const cancel = vi.fn()
+    const body = new ReadableStream({
+      start(controller) {
+        for (const frame of frames)
+          controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`))
+      }, cancel,
+    })
+    authorize(request, new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    const publish = vi.fn(() => conn.cancelAgentText(job.localId))
+    await expect(conn.submitAgentText(job, publish)).rejects.toThrow('AGENT_CANCELLED')
+    expect(publish.mock.calls).toEqual([['茶']])
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(request.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+  })
   it.each([false, true])(`${protocol} pauses when usage is missing, after first round %s`, async afterFirst => {
     const { conn, job, request, scope } = await setup(protocol, true)
     const options = config(scope)
