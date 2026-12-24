@@ -1,0 +1,43 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { toolSessions } from './toolSessions'
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
+
+it('restores a paused example only to the original task and redirects subsequent events', () => {
+  const open = toolSessions()
+  const old = vi.fn(), other = vi.fn(), next = vi.fn()
+  const first = open('project/a', old)
+  first.start('TOOL_BUDGET')
+  vi.runAllTimers()
+  open('project/b', other)
+  open('other/a', other)
+  toolSessions()('project/a', other)
+  expect(other).not.toHaveBeenCalled()
+  const restored = open('project/a', next)
+  first.resume()
+  first.stop()
+  expect(next).toHaveBeenCalledOnce()
+  expect(next.mock.calls[0][1].status).toBe('paused')
+  restored.resume()
+  vi.runAllTimers()
+  expect(next.mock.calls.at(-1)?.[1].status).toBe('completed')
+  expect(old.mock.calls.at(-1)?.[1].status).toBe('paused')
+})
+
+it('discards unfinished and explicitly cleared examples', () => {
+  const open = toolSessions()
+  const old = open('a', vi.fn())
+  old.start('completed')
+  old.close()
+  expect(vi.getTimerCount()).toBe(0)
+  const update = vi.fn()
+  const next = open('a', update)
+  expect(update).not.toHaveBeenCalled()
+  next.start('TOOL_USAGE_UNKNOWN')
+  vi.runAllTimers()
+  next.reset()
+  update.mockClear()
+  open('a', update)
+  expect(update).not.toHaveBeenCalled()
+})
