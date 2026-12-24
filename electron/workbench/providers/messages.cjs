@@ -1,9 +1,16 @@
 // A single request owns its block index and completion state.
-module.exports = function messages(model, input) {
+module.exports = function messages(model, input, session) {
   let phase = 'start', index = 0
+  const blocks = [], calls = []
+  let partial = '', inputTokens, outputTokens
+  const body = { model, messages: input, max_tokens: 4096, stream: true }
+  if (session) {
+    body.messages = [...input, ...session.history]
+    body.tools = session.tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
+  }
   return {
     path: '/v1/messages', headers: { 'anthropic-version': '2023-06-01' },
-    body: { model, messages: input, max_tokens: 4096, stream: true },
+    body,
     event(frame) {
       if (frame.error) throw Error()
       switch (frame.type) {
@@ -12,27 +19,65 @@ module.exports = function messages(model, input) {
           if (phase !== 'start' || frame.message?.role !== 'assistant' ||
               !Array.isArray(frame.message.content) || frame.message.content.length) throw Error()
           phase = 'between'
+          inputTokens = frame.message.usage?.input_tokens
           return {}
         case 'content_block_start':
+          if (session && frame.content_block?.type === 'tool_use') {
+            const { id, name, input } = frame.content_block
+            if (phase !== 'between' || frame.index !== index || !input || typeof input !== 'object' ||
+                Array.isArray(input) || Object.keys(input).length || typeof id !== 'string' || !id.trim() ||
+                !body.tools.some(tool => tool.name === name) || calls.some(call => call.id === id)) throw Error()
+            blocks.push({ type: 'tool_use', id, name, input })
+            phase = 'tool'
+            partial = ''
+            return {}
+          }
           if (phase !== 'between' || frame.index !== index || frame.content_block?.type !== 'text' ||
               typeof frame.content_block.text !== 'string') throw Error()
           phase = 'text'
+          if (session) blocks.push({ type: 'text', text: frame.content_block.text })
           return { delta: frame.content_block.text }
         case 'content_block_delta':
+          if (phase === 'tool') {
+            if (frame.index !== index || frame.delta?.type !== 'input_json_delta' ||
+                typeof frame.delta.partial_json !== 'string') throw Error()
+            partial += frame.delta.partial_json
+            if (partial.length > 65536) throw Error()
+            return {}
+          }
           if (phase !== 'text' || frame.index !== index || frame.delta?.type !== 'text_delta' ||
               typeof frame.delta.text !== 'string') throw Error()
+          if (session) blocks[index].text += frame.delta.text
           return { delta: frame.delta.text }
         case 'content_block_stop':
-          if (phase !== 'text' || frame.index !== index) throw Error()
+          if (frame.index !== index || !['text', 'tool'].includes(phase)) throw Error()
+          if (phase === 'tool') {
+            const block = blocks[index]
+            if (partial) block.input = JSON.parse(partial)
+            if (!block.input || typeof block.input !== 'object' || Array.isArray(block.input)) throw Error()
+            calls.push({ id: block.id, name: block.name, args: block.input })
+          }
           index++
           phase = 'between'
           return {}
         case 'message_delta':
-          if (phase !== 'between' || !index || frame.delta?.stop_reason !== 'end_turn') throw Error()
+          if (phase !== 'between' || !index || frame.delta?.stop_reason !== (calls.length ? 'tool_use' : 'end_turn')) throw Error()
+          outputTokens = frame.usage?.output_tokens
           phase = 'finished'
           return {}
         case 'message_stop':
           if (phase !== 'finished') throw Error()
+          phase = 'done'
+          if (session) return { result: {
+            text: blocks.filter(block => block.type === 'text').map(block => block.text).join('').trim(),
+            calls, inputTokens, outputTokens,
+            continuation: results => [
+              { role: 'assistant', content: blocks },
+              { role: 'user', content: calls.map(({ id }) => ({
+                type: 'tool_result', tool_use_id: id, content: JSON.stringify(results.get(id)),
+              })) },
+            ],
+          } }
           return { done: true }
         default: throw Error()
       }
