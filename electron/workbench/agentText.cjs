@@ -2,6 +2,7 @@ const { origin, fetchModels, readJson } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 
 
+const providers = { responses: require('./providers/responses.cjs') }
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field))
 
@@ -19,25 +20,7 @@ function valid(job) {
   return true
 }
 
-function textOnly(data, key) {
-  if (data?.error || (data?.status !== undefined && data.status !== 'completed') ||
-      !Array.isArray(data?.output)) throw Error('BAD_AGENT_RESPONSE')
-  const parts = []
-  for (const item of data.output) {
-    if (item?.type === 'reasoning') continue
-    if (item?.type !== 'message' || item.role !== 'assistant' || !Array.isArray(item.content))
-      throw Error('BAD_AGENT_RESPONSE')
-    for (const part of item.content) {
-      if (part?.type !== 'output_text' || typeof part.text !== 'string') throw Error('BAD_AGENT_RESPONSE')
-      parts.push(part.text)
-    }
-  }
-  const text = parts.join('\n').trim()
-  if (!text || text.includes(key)) throw Error('BAD_AGENT_RESPONSE')
-  return { text }
-}
-
-async function readStream(response, key, signal, publish) {
+async function readStream(response, key, signal, publish, provider) {
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
   const cancel = () => { void reader.cancel().catch(() => {}) }
@@ -57,28 +40,26 @@ async function readStream(response, key, signal, publish) {
           .map(line => line.slice(5).trimStart()).join('\n')
         if (!data) continue
         const event = JSON.parse(data)
-        if (typeof event.type !== 'string' || event.error ||
-            ['error', 'response.failed', 'response.incomplete', 'response.cancelled'].includes(event.type)) throw Error()
-        if (event.type === 'response.completed') {
-          const result = textOnly(event.response, key)
+        const { delta = '', result, done } = provider.event(event, key)
+        if (typeof delta !== 'string') throw Error()
+        if (result) {
           if (preview && preview.trim() !== result.text) throw Error()
           return result
         }
-        if (event.type === 'response.output_item.added' || event.type === 'response.output_item.done') {
-          if (!['message', 'reasoning'].includes(event.item?.type)) throw Error()
-        }
-        if (event.type !== 'response.output_text.delta') continue
-        if (typeof event.delta !== 'string') throw Error()
-        preview += event.delta
+        preview += delta
         if (preview.length > 1024 * 1024) throw Error()
         // Keep any suffix that could be the start of an echoed credential across events.
-        const text = held + event.delta
+        const text = held + delta
         if (text.includes(key)) throw Error()
         let split = text.indexOf(key[0], Math.max(0, text.length - key.length + 1))
         while (split >= 0 && !key.startsWith(text.slice(split))) split = text.indexOf(key[0], split + 1)
         held = split < 0 ? '' : text.slice(split)
         const safe = text.slice(0, text.length - held.length)
         if (safe) publish(safe)
+        if (done) {
+          if (!preview.trim()) throw Error()
+          return { text: preview.trim() }
+        }
       }
     }
     throw Error()
@@ -102,7 +83,8 @@ function createAgentText(request, selection) {
       const { localId, accountId, model, input } = job
       const { key, routes, signal: login } = selection(accountId)
       const route = routes.find(row => row.modelId === model)
-      if (!route || route.protocol !== 'responses') throw Error('BAD_REQUEST')
+      if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
+      const provider = providers[route.protocol](model, input)
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(120000)
       const signal = AbortSignal.any([controller.signal, login, deadline])
@@ -119,10 +101,10 @@ function createAgentText(request, selection) {
         if (!models.some(item => item.id === model)) throw Error('MODEL_UNAVAILABLE')
         let response
         try {
-          response = await request(origin + '/v1/responses', {
+          response = await request(origin + provider.path, {
             method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
-            headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model, input, store: false, stream: true }),
+            headers: { ...provider.headers, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+            body: JSON.stringify(provider.body),
           })
         } catch { throw Error('AGENT_RESULT_UNKNOWN') }
         check()
@@ -132,13 +114,17 @@ function createAgentText(request, selection) {
           throw Error(codes[response.status] || 'AGENT_RESULT_UNKNOWN')
         }
         if (response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
-          const result = await readStream(response, key, signal, publish)
+          const result = await readStream(response, key, signal, publish, provider)
           check()
           return result
         }
+        if (!provider.json) {
+          await response.body?.cancel().catch(() => {})
+          throw Error('BAD_AGENT_RESPONSE')
+        }
         const data = await readJson(response, deadline, 'BAD_AGENT_RESPONSE')
         check()
-        return textOnly(data, key)
+        return provider.json(data, key)
       } catch (error) {
         check()
         throw error

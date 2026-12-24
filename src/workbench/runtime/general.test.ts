@@ -26,3 +26,20 @@ it('separates trusted workspace routes from classic and expires them on close', 
   await expect(conn.submitAgentText(job)).rejects.toThrow('STALE_PROFILE')
   expect(request).toHaveBeenCalledOnce()
 })
+function events(...frames: object[]) {
+  return new Response(frames.map(data => `data: ${JSON.stringify(data)}\n\n`).join(''),
+    { headers: { 'Content-Type': 'text/event-stream' } })
+}
+function authorize(request: Awaited<ReturnType<typeof setup>>['request'], response: Response) {
+  request.mockResolvedValueOnce(Response.json({ data: [{ id: 'route' }] })).mockResolvedValueOnce(response)
+}
+it('sends an authorized Responses alias with alternating text only', async () => {
+  const { conn, request, job } = await setup()
+  authorize(request, events({ type: 'response.output_text.delta', delta: '好' },
+    { type: 'response.completed', response: { status: 'completed', output: [
+      { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '好' }] }] } }))
+  expect(await conn.submitAgentText(job)).toEqual({ text: '好' })
+  const [url, init] = request.mock.calls[2]
+  expect(url).toBe('https://vip.aittco.com/v1/responses')
+  expect(JSON.parse(String(init.body))).toEqual({ model: 'route', input, stream: true, store: false })
+})
