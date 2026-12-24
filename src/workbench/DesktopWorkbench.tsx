@@ -4,6 +4,7 @@ import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
 import { CodePreview, TextPicker, TextTimeline, type TextChoice } from './TextChat'
 import { completedBlocks, taskAssets } from './taskAssets'
+import { ProjectAssets } from './ProjectAssets'
 import { TaskSnippets } from './TaskSnippets'
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
 import { ProjectTree } from './ProjectTree'
@@ -214,6 +215,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>,
           library: locate => (
             <div className="ats-empty ats-library">
+              {session && active && window.workbench && <ProjectAssets key={JSON.stringify([profileId, generation, session, replayTask])}
+                session={session} task={active.id} projectId={active.project} />}
               {previewReady ? <figure className="ats-composition">
                 <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />
                 <figcaption>构图预览 · 480 × 270</figcaption>

@@ -1,0 +1,53 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ProjectAssets } from './ProjectAssets'
+import { restoreAssetMetadata } from './media/history'
+
+vi.mock('./media/history', () => ({ restoreAssetMetadata: vi.fn() }))
+const link = { projectId: 'p', assetId: 'private-id', storage: 'media', storageId: 'source' } as const
+const item = { ...link, width: 320, height: 180, mime: 'video/mp4', durationMs: 1250, coverId: null }
+const list = vi.fn()
+function setup() {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  vi.stubGlobal('workbench', { listProjectAssets: list })
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const render = (task: string) => act(async () => root.render(<ProjectAssets key={task} session="s" task={task} projectId="p" />))
+  const click = (text: string) => act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text)!.click())
+  return { host, render, click, root }
+}
+afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks() })
+
+it('retries a failed page and keeps available assets when a local record is missing', async () => {
+  const { host, render, click, root } = setup()
+  list.mockRejectedValueOnce(Error('private-id')).mockResolvedValueOnce({ items: [link, link], more: true })
+    .mockResolvedValueOnce({ items: [], more: false })
+  vi.mocked(restoreAssetMetadata).mockRejectedValueOnce(Error()).mockResolvedValueOnce(item)
+  await render('t')
+  expect(host.textContent).toContain('读取失败')
+  await click('刷新素材')
+  expect(host.textContent).toContain('1 项素材暂不可用')
+  expect(host.textContent).toContain('视频 · 320 × 180 · 1.25 秒')
+  expect(host.textContent).not.toContain('private-id')
+  await click('下一组素材')
+  expect(list).toHaveBeenLastCalledWith('s', 't', 1)
+  expect(host.textContent).toContain('上一组素材')
+  expect(host.querySelector('figure')).toBeNull()
+  act(() => root.unmount())
+})
+
+it('cancels an unfinished local read on task change', async () => {
+  const { host, render, root } = setup()
+  list.mockResolvedValueOnce({ items: [link, link], more: false }).mockResolvedValueOnce({ items: [], more: false })
+  let finish!: () => void
+  vi.mocked(restoreAssetMetadata).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(item) }))
+  await render('old')
+  await render('new')
+  await act(async () => finish())
+  expect(vi.mocked(restoreAssetMetadata).mock.calls[0][2].aborted).toBe(true)
+  expect(restoreAssetMetadata).toHaveBeenCalledTimes(1)
+  expect(host.textContent).toContain('当前项目暂无绑定素材')
+  act(() => root.unmount())
+})
