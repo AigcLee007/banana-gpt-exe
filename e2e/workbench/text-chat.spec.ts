@@ -3,8 +3,10 @@ import type {} from '../../src/workbench/runtime/contracts'
 
 test('new workspace sends selected text in place, stops and restores without replay', async ({}, info) => {
   test.setTimeout(60000)
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
   const app = await _electron.launch({
-    args: ['--user-data-dir=' + info.outputPath('profile'), '.'],
+    executablePath,
+    args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
   })
   try {

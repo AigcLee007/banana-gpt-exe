@@ -6,9 +6,11 @@ import type {} from '../../src/workbench/runtime/contracts'
 test('project tasks, drafts and interrupted replies stay with the original login across restart', async ({}, info) => {
   test.setTimeout(90000)
   const profile = info.outputPath('profile')
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
   for (const restart of [false, true]) {
     const app = await _electron.launch({
-      args: ['--user-data-dir=' + profile, '.'],
+      executablePath,
+      args: ['--user-data-dir=' + profile, ...(executablePath ? [] : ['.'])],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
     })
     try {

@@ -3,7 +3,9 @@ import type {} from '../../src/workbench/runtime/contracts'
 
 for (const unified of [false, true]) test(unified ? 'classic unified account handles title and two tool results without legacy credentials'
   : 'classic tools keep legacy text separate from imported image credentials', async ({}, info) => {
-  const launch = () => _electron.launch({ args: ['--user-data-dir=' + info.outputPath('profile'), '.'],
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
+  const launch = () => _electron.launch({ executablePath,
+    args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' } })
   let app = await launch()
   try {
