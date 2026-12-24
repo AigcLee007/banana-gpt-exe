@@ -121,7 +121,8 @@ export function resolveAsset(link: AssetLink, projectId: string, allowed: boolea
 }
 ```
 
-- [ ] 在 C3 的日志库新增项目引用表，主键为 `(projectId, assetId)`，索引为 `(storage, storageId)`。记录来源任务、输出序号、所属账号、MIME、宽高、时长和封面引用。同一原始素材可由多个项目显式引用，不复制大图。历史图片通过 `ensureGalleryImageAsset` 接入，历史视频经 `normalizeVideoAsset` 接入；恢复时跳过已移除记录。
+- [x] 第 100 批 `64b1000` 在 v1 日志库增建 `project_assets`，以当前登录和任务作用域绑定，重启保留移除标志，双项目引用、换号和旧日志升级测试通过。仅主进程内部可用。
+- [ ] 完成项目素材实体接入与历史回填。已在 C3 的日志库新增项目引用表，主键为 `(projectId, assetId)`，索引为 `(storage, storageId)`。记录来源任务、输出序号、所属账号、MIME、宽高、时长和封面引用。同一原始素材可由多个项目显式引用，不复制大图。历史图片通过 `ensureGalleryImageAsset` 接入，历史视频经 `normalizeVideoAsset` 接入；恢复时跳过已移除记录。
 - [ ] 在启动孤图清理前先读取全部有效的项目引用及尚未提交完成的临时引用；对 `src/store.ts` 各删除入口和 `deleteMedia` 统一检查。若引用索引无法读取，保留文件并报告索引故障。仅解除最后一个项目绑定也必须核对原图库、视频、草稿和 Agent 的引用。
 - [ ] 用一个相同图片绑定两个项目，删除一个会话、重新开启客户端、删除另一个项目，依次验证源图可读、封面可读、未跨项目泄露。运行 `npm test -- src/workbench/media/assets.test.ts src/lib/videoAssetBridge.test.ts src/lib/videoAssetLibrary.test.ts src/store.workspaceHydration.test.ts src/videoAssetStore.test.ts`。拟提交 `feat: bind studio assets to projects without duplicating media`。
 
@@ -129,7 +130,7 @@ export function resolveAsset(link: AssetLink, projectId: string, allowed: boolea
 
 **改动点**　新增 `electron/workbench/media/schema.sql`、`ledger.cjs`、`ledger.test.cjs`、`src/workbench/media/quote.ts`、`quote.test.ts`。复用 `src/lib/bananaModels.ts:446–480`、`src/lib/videoModels.ts:380–404`。SQLite 沿用运行时连接和写队列。打包时同步纳入 SQL 文件。
 
-- [ ] 在 `quote.test.ts` 写入下列测试，运行 `npm test -- src/workbench/media/quote.test.ts`，预期缺少报价函数。
+- [x] 第 101 批 `7ada54c` 验证缺模块后补齐实现，两个测试通过。在 `quote.test.ts` 写入下列测试，运行 `npm test -- src/workbench/media/quote.test.ts`，预期缺少报价函数。
 
 ```ts
 import { expect, it } from 'vitest'
@@ -143,7 +144,8 @@ it('未知报价、超支与小数积分', () => {
 })
 ```
 
-- [ ] 在 `quote.ts` 定义展示逻辑。主进程依据获准费率与标准化参数独立复算，不能直接使用页面传来的数字。以下整数单位是千分之一积分，超出精度的价格按上限取整。
+- [x] 第 101 批在 `quote.ts` 定义展示逻辑，按十进制移位再向上取整。
+- [ ] 主进程依据获准费率与标准化参数独立复算，不能直接使用页面传来的数字。以下整数单位是千分之一积分，超出精度的价格按上限取整。
 
 ```ts
 export function reserve(limit: number, usedAndHeld: number, credits?: number) {
@@ -154,7 +156,7 @@ export function reserve(limit: number, usedAndHeld: number, credits?: number) {
 ```
 
 - [ ] 严格区分整组计费、按张计费、按秒计费、固定请求价、参考素材成本与数量。Midjourney 一组按 `pricePerTaskCredits`，禁止把一组按一张收费。缺少真实时长或额度时显示「价格未知」，预算受限的任务暂停。约定超支、换线路、上传至第三方、批量加量均重新确认。单独显示文本用量、媒体预估、实扣及未结算任务；只有账单回执可以标为实扣，余额差不能替代回执。
-- [ ] 在 `ledger.test.cjs` 写入下列测试，运行 `node --test electron/workbench/media/ledger.test.cjs`，先见到缺模块。用 `ledger.cjs` 实现恢复决策。
+- [x] 第 102 批 `e33db8c` 用 `ledger.cjs` 实现恢复决策。测试放在 `src/workbench/media/ledger.test.ts` 随 Vitest 运行，避免测试进入桌面包。首次缺模块，补齐后通过。
 
 ```js
 const test = require('node:test')
@@ -180,7 +182,8 @@ function recover(status, remoteTaskId) {
 module.exports = { recover }
 ```
 
-- [ ] 在 `schema.sql` 创建下面的核心索引和记录。每次付费请求由主进程分配独立 `mediaTaskId`，一轮工具产生多个计费请求时先拆分并固定 `ordinal`，同一个请求返回多张图片只登记一笔。
+- [x] 第 103 批 `b939211` 创建 `workbench_media` 和两个唯一约束，按账号、项目、任务只读恢复未结束记录。测试使用本机临时库，未接远端。
+- [ ] 为已有 `project_assets` 补齐下方 `project_media` 设计中的媒体任务与输出序号唯一约束，不重复建表。每次付费请求由主进程分配独立 `mediaTaskId`，一轮工具产生多个计费请求时先拆分并固定 `ordinal`，同一个请求返回多张图片只登记一笔。
 
 ```sql
 CREATE TABLE IF NOT EXISTS workbench_media (
