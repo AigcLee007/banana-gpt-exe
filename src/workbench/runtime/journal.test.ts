@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const load = createRequire(import.meta.url)
 const { DatabaseSync } = load('node:sqlite')
@@ -29,8 +29,46 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   journal.close()
   rmSync(directory, { recursive: true, force: true })
+})
+
+it.each(['completed', 'failed', 'TOOL_BUDGET', 'TOOL_USAGE_UNKNOWN'])('journals the fixed example %s before notifying', scenario => {
+  vi.useFakeTimers()
+  const { createSimulations } = load('../../../electron/workbench/simulations.cjs')
+  let owner = 'a'
+  const snapshots: unknown[] = []
+  const sim = createSimulations(journal, () => snapshots.push(journal.replay('demo').at(-1)), () => owner)
+  sim.start('demo', scenario)
+  vi.runAllTimers()
+  if (scenario.startsWith('TOOL_')) {
+    expect(snapshots.at(-1)).toMatchObject({ kind: 'run.paused' })
+    owner = 'b'
+    expect(() => sim.resume('demo')).toThrow()
+    sim.stop('demo')
+    expect(journal.replay('demo', 0, owner)).toEqual([])
+    owner = 'a'
+    sim.resume('demo')
+    expect(() => sim.resume('demo')).toThrow()
+    vi.runAllTimers()
+  }
+  expect(snapshots.at(-1)).toMatchObject({ kind: scenario === 'failed' ? 'run.failed' : 'run.completed' })
+  expect(journal.replay('demo')).toEqual(snapshots)
+  expect(journal.interrupt()).toEqual([])
+})
+
+it('interrupts a paused example once on database reopen without executing the preview', () => {
+  vi.useFakeTimers()
+  const { createSimulations } = load('../../../electron/workbench/simulations.cjs')
+  const sim = createSimulations(journal, vi.fn(), () => 'a')
+  sim.start('demo', 'TOOL_BUDGET')
+  vi.runAllTimers()
+  journal.close()
+  journal = openJournal(file)
+  expect(journal.interrupt()).toMatchObject([{ kind: 'run.failed', payload: { code: 'interrupted' } }])
+  expect(journal.interrupt()).toEqual([])
+  expect(journal.replay('demo')).toHaveLength(6)
 })
 
 it('persists committed events before delivery and replays only the requested suffix', () => {

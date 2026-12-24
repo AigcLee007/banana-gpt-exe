@@ -62,7 +62,8 @@ function openJournal(filename) {
       if (!run) throw new Error('Unknown workbench run')
       if (terminal.has(run.state)) return null
       const seq = run.last_seq + 1
-      const state = terminal.has(kind) || kind === 'run.paused' ? kind : run.state
+      const state = kind === 'run.resumed' ? 'run.started' :
+        terminal.has(kind) || kind === 'run.paused' ? kind : run.state
       advance.run(state, seq, runId)
       insert.run(runId, seq, kind, JSON.stringify(payload))
       return { runId, seq, kind, payload }
