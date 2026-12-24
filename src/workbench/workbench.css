@@ -1341,7 +1341,12 @@ html:has(#root > #atstudio) {
 #atstudio .ats-code-changes .ats-folder-buttons { margin-bottom: 14px; }
 #atstudio .ats-code-changes label { max-width: 100%; }
 #atstudio .ats-code-changes select, #atstudio .ats-code-head select { max-width: 18ch; min-width: 0; }
-#atstudio .ats-code-changes select, #atstudio .ats-code-head select, #atstudio .ats-replay select {
+#atstudio .ats-library { width: 100%; min-width: 0; }
+#atstudio .ats-task-snippets { text-align: left; margin: 18px auto; max-width: 480px; }
+#atstudio .ats-task-snippets h3 { color: var(--text); font-weight: 600; margin-bottom: 10px; }
+#atstudio .ats-task-snippets select { max-width: 100%; }
+#atstudio .ats-task-snippets .ats-code { margin-top: 10px; max-height: 26vh; background: var(--soft); border-radius: 10px; padding: 14px; }
+#atstudio .ats-task-snippets select, #atstudio .ats-code-changes select, #atstudio .ats-code-head select, #atstudio .ats-replay select {
   background: var(--bg);
   border: 1px solid var(--line);
   padding: 6px;

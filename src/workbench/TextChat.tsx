@@ -4,7 +4,8 @@ import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
 import type { TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
-import { codeBlocks, snippetLabel, type CodeBlock } from './codeBlocks'
+import { snippetLabel, type CodeBlock } from './codeBlocks'
+import { completedBlocks } from './taskAssets'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string }
 const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
@@ -93,7 +94,7 @@ export function TextTimeline({ conversation }: { conversation: TextTask }) {
   return <>
     {conversation.turns.map((round, index) => {
       const answer = round.answer
-      const blocks = round.status === 'done' ? codeBlocks(answer) : []
+      const blocks = completedBlocks(round)
       return <section className="ats-turn" key={index}>
         <div className="ats-prompt">{round.prompt}</div>
         <div className="ats-assistant"><img className="ats-mark" src={brand} alt="" /><strong>艾特智绘</strong>

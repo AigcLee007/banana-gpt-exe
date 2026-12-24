@@ -3,7 +3,8 @@ import { toolSessions } from './toolSessions'
 import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
 import { CodePreview, TextPicker, TextTimeline, type TextChoice } from './TextChat'
-import { codeBlocks } from './codeBlocks'
+import { completedBlocks, taskAssets } from './taskAssets'
+import { TaskSnippets } from './TaskSnippets'
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
 import { ProjectTree } from './ProjectTree'
 import { directoryChanges } from './directoryChanges'
@@ -74,9 +75,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const previewReady = hasExamplePreview(replay.view)
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
-  const [previous, latest, revision] = useMemo(() => {
+  const [previous, latest, revision, entries] = useMemo(() => {
     const turns = active?.turns.filter(turn => turn.status === 'done') ?? []
-    return [codeBlocks(turns.at(-2)?.answer), codeBlocks(turns.at(-1)?.answer), turns.length] as const
+    return [completedBlocks(turns.at(-2)), completedBlocks(turns.at(-1)), turns.length, taskAssets(active?.turns ?? [])] as const
   }, [active?.turns])
   const codeKey = JSON.stringify([profileId, generation, session, replayTask, revision])
   const connect = () => { setChoice(undefined); setConnecting(true) }
@@ -212,18 +213,19 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} {...replay} />
           </div>,
           library: (
-            <div className="ats-empty">
+            <div className="ats-empty ats-library">
               {previewReady ? <figure className="ats-composition">
                 <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />
                 <figcaption>构图预览 · 480 × 270</figcaption>
                 <p>当前任务的离线示例，未写入图库。</p>
               </figure> : <p>暂无示例素材。在终端完成工具回放后，可在这里查看构图。</p>}
+              <TaskSnippets key={codeKey} entries={entries} />
               <button onClick={() => onLegacy('gallery')}>打开图库</button>
               <button onClick={() => onLegacy('video')}>查看视频</button>
             </div>
           ),
         }}
-        status={{ browser: latest.length ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: previewReady ? '本任务 · 1 张示例构图' : '本任务 · 暂无示例素材' }}
+        status={{ browser: latest.length ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
       />
     </>
   )
