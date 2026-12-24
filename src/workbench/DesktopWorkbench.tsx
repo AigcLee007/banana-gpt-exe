@@ -10,7 +10,7 @@ import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
 import { Icon } from './Icon'
 import { LocalCheck } from './LocalCheck'
-import { ToolReplay } from './ToolReplay'
+import { ToolActivity, ToolReplay, useReplay } from './ToolReplay'
 
 interface Props {
   prompt: string
@@ -67,6 +67,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const openReplay = useMemo(() => window.workbench
     ? desktopExamples(window.workbench, profileId) : toolSessions(), [profileId, generation, session])
   const replayTask = JSON.stringify([active?.project, active?.id])
+  const replay = useReplay(openReplay, replayTask)
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
   const completed = active?.turns.slice().reverse().find(turn => turn.status === 'done')
@@ -153,6 +154,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           setChoice(undefined)
         }} />}
         timeline={<>
+          {replay.view && <ToolActivity view={replay.view} />}
           {warning && <p className="ats-save-warning" role="alert">{warning}</p>}
           {workspace.waitBeforeDowngrade && <p className="ats-version-note" role="status">
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
@@ -194,7 +196,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </section> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <div className="ats-diagnostics">
             <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
-            <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} open={openReplay} task={replayTask} />
+            <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} {...replay} />
           </div>,
           library: (
             <div className="ats-empty">

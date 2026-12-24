@@ -90,6 +90,10 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await terminal.click()
         await replay.getByText('开始回放').click()
         await expect(replay.getByText('继续模拟')).toBeVisible()
+        const activity = page.getByRole('region', { name: '本任务工具记录' })
+        await expect(activity).toContainText('已暂停')
+        await activity.getByText('检查画布尺寸').click()
+        await expect(activity.getByText(/1920 × 1080/)).toBeVisible()
         const paused = await page.evaluate(() => {
           const key = Object.keys(localStorage).find(k => k.startsWith('workbench:example:'))!
           return localStorage.getItem(key)!
@@ -99,6 +103,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(editor).toHaveValue('')
         await terminal.click()
         await expect(replay.getByText('开始回放')).toBeVisible()
+        await expect(activity).toHaveCount(0)
         expect(await page.evaluate(id => window.workbench!.replay(id, 0), paused)).toEqual([])
         await expect(page.evaluate(id => window.workbench!.resumeExample(id), paused)).rejects.toThrow()
         await page.evaluate(id => window.workbench!.stop(id), paused)
@@ -113,8 +118,10 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await terminal.click()
         await replay.getByText('继续模拟').click()
         await expect(replay.getByRole('status')).toContainText('回放完成')
+        await expect(activity).toContainText('生成构图预览')
         await expect(picker).toHaveText('选择模型')
         await login('offline-second-1234')
+        await expect(activity).toHaveCount(0)
         await expect(tree).not.toContainText('云岫茶社')
         await expect(editor).toHaveValue('')
         await project('电商主图设计')
