@@ -104,20 +104,30 @@ Playwright 两个工作进程首轮 44 通过、1 超时。`agent-account.spec.t
 
 Windows 免安装包 Playwright 两个工作进程首轮 45 项全通过，耗时 5.3 分钟。第 88 批曾超时的经典 Agent 入口本次通过，原超时原因未定位。浅色、深色和模型菜单像素差异为 0.628%、0.635%、0.767%。日志在 `output/workbench/r92-e2e.log`，截图在 `output/workbench/r92-final`。另用固定种子 92 对 5000 组文本逐行还原两侧原文和行号，检查 400 行与 65,536 字符边界，均通过。
 
+## 第 93–95 批 Windows 离线验收
+
+2026-12-24，应用 `85ecd5b`。对话展开画布尺寸后从收起的右栏定位终端结果，保持暂停。两次完成回复间夹一轮中断，分别验证 TSX 和 CSS 对比、切换上次的同语言片段、预览第二段和切换面板后保留选择。刷新恢复当前任务的 5 个片段，按语言筛出 3 段 CSS，查看第 1 轮第 3 段，新建任务不显示旧片段。
+
+每条已完成回复只索引前 64 个闭合的三反引号代码块，其余以原文展示。索引来自本任务对话，未接入真实图片与视频项目索引，未读取本机文件正文。`node scripts/workbench/check-probes.mjs` 仍缺三份真实报告，Codex 实际任务、安装环境隔离及 Mac 验收待补，真实工具关闭，S0 未通过。
+
+`npm test -- --maxWorkers=3` 共 154 文件，2399 通过、3 跳过。`npm run build` 成功，仍提示浏览器数据和包体积。沿用第 92 批离线脚本，15 项通过。开发环境 Playwright 定向 5 项通过。Windows x64 调试包 130 个文件核对一致，`app.asar` SHA-256 为 `EC1EB9104D776D616CD22E90FF2770B93818D9B7FE293C7C5357E9DCAFA722D1`。未重建安装包或发布。
+
+本批 Windows 免安装环境定向回归 12 项均通过，含 Electron、面板布局与视觉场景，未重跑全部 45 项。三态差异维持 0.628%、0.635%、0.767%。日志在 `output/workbench/r95-e2e.log`，截图在 `output/workbench/r95-final`。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r92-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r95-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `57BFFF9667B0C347C8A7201CE6E43464DEDF66E81EB04A17E03100B2310F4D1F`。构建取自 `04db98f` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `7C91EB697E5D040979BCE8A55AAB74DF7C9B2455D7F2556C150E1C811DF65AB2`。构建取自 `85ecd5b` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
 $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r92-pack
-node scripts/workbench/check-packed.mjs output/workbench/r92-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r95-pack
+node scripts/workbench/check-packed.mjs output/workbench/r95-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r92-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts --workers=2 --output output/workbench/r92-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r95-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts --workers=2 --output output/workbench/r95-final
 ```
 
 ### 三态实测与设计差异
