@@ -63,7 +63,7 @@ function getRuntime() {
         }
         contents.mainFrame.send('workbench:event', event)
       }
-    }, () => getConnection().principal())
+    }, () => getConnection().principal(), () => getConnection().exampleTask())
     journal = db
     return runtime
   } catch (error) {

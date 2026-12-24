@@ -1,9 +1,9 @@
 const { createSimulations } = require('./simulations.cjs')
 // Single active self-check. Everything emitted here is fixed, public diagnostic data.
-function createRuntime(journal, notify, principal = () => 'local') {
+function createRuntime(journal, notify, principal = () => 'local', task) {
   let current = null
   let offline = false
-  const examples = createSimulations(journal, publish, principal)
+  const examples = createSimulations(journal, publish, principal, task)
 
   function publish(event) {
     // A closed renderer will recover the committed event through replay.
@@ -91,7 +91,7 @@ function createRuntime(journal, notify, principal = () => 'local') {
     },
     replay(id, after) {
       if (offline) throw new Error('offline')
-      return journal.replay(id, after, principal())
+      return examples.replay(id, after)
     },
   }
 }

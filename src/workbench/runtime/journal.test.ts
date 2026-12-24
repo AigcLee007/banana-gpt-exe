@@ -58,6 +58,98 @@ it.each(['completed', 'failed', 'TOOL_BUDGET', 'TOOL_USAGE_UNKNOWN'])('journals 
   expect(journal.interrupt()).toEqual([])
 })
 
+const { createRuntime } = load('../../../electron/workbench/runtime.cjs')
+
+it('limits example control and durable replay to the original project and task', () => {
+  vi.useFakeTimers()
+  const original = { projectId: 'p', threadId: 'a' }
+  let task = original
+  const open = () => createRuntime(journal, vi.fn(), () => 'u', () => task)
+  const runtime = open()
+  runtime.startExample('demo', 'TOOL_BUDGET')
+  vi.runAllTimers()
+  journal.start(request, payload)
+  for (task of [{ ...original, projectId: 'other' }, { ...original, threadId: 'b' }]) {
+    expect(runtime.replay('demo', 0)).toEqual([])
+    expect(runtime.replay('a', 0)).toHaveLength(1)
+    expect(() => runtime.resumeExample('demo')).toThrow()
+    runtime.stop('demo')
+  }
+  task = original
+  runtime.resumeExample('demo')
+  vi.runAllTimers()
+  journal.close()
+  journal = openJournal(file)
+  const reopened = open()
+  expect(reopened.replay('demo', 9)).toMatchObject([{ kind: 'run.completed' }])
+  task = { ...original, threadId: 'b' }
+  expect(reopened.replay('demo', 9)).toEqual([])
+})
+
+it('cancels running examples even when a task switch is reversed between ticks', () => {
+  vi.useFakeTimers()
+  const previous = new AbortController()
+  let signal = previous.signal
+  const runtime = createRuntime(journal, vi.fn(), () => 'u', () => ({ projectId: 'p', threadId: 'a', signal }))
+  runtime.startExample('demo', 'completed')
+  previous.abort()
+  signal = new AbortController().signal
+  vi.runAllTimers()
+  expect(runtime.replay('demo', 2)).toMatchObject([{ kind: 'run.cancelled' }])
+})
+
+it('reclaims only the oldest same-account pause and rolls back a failed replacement', () => {
+  vi.useFakeTimers()
+  let owner = 'a'
+  const runtime = createRuntime(journal, vi.fn(), () => owner)
+  runtime.startExample('foreign', 'TOOL_BUDGET')
+  owner = 'b'
+  vi.runAllTimers()
+  // Start a pause with its own account active throughout both timer ticks.
+  owner = 'a'
+  runtime.startExample('other', 'TOOL_BUDGET')
+  vi.runAllTimers()
+  owner = 'b'
+  for (let i = 0; i < 15; i++) runtime.startExample(String(i), 'TOOL_BUDGET')
+  vi.runAllTimers()
+  runtime.startExample('running', 'completed')
+  owner = 'c'
+  expect(() => runtime.startExample('full', 'completed')).toThrow()
+  owner = 'b'
+  expect(() => runtime.startExample('foreign', 'completed')).toThrow()
+  expect(runtime.replay('0', 4)).toMatchObject([{ kind: 'run.paused' }])
+  runtime.startExample('new', 'completed')
+  expect(runtime.replay('0', 5)).toMatchObject([{ kind: 'run.cancelled' }])
+  expect(() => runtime.resumeExample('0')).toThrow()
+  expect(journal.replay('other').at(-1).kind).toBe('run.paused')
+  vi.runAllTimers()
+  expect(runtime.replay('running', 0).at(-1).kind).toBe('run.completed')
+  runtime.closeExamples()
+  expect(journal.interrupt()).toEqual([])
+})
+
+it.each(['run.paused', 'run.completed', 'run.resumed', 'run.cancelled'])('never publishes uncommitted %s', kind => {
+  vi.useFakeTimers()
+  const notify = vi.fn()
+  const runtime = createRuntime(journal, notify)
+  const append = journal.append
+  journal.append = (id: string, event: string, data: unknown) => {
+    if (event === kind || event === 'run.failed') throw Error('disk full')
+    return append(id, event, data)
+  }
+  runtime.startExample('demo', kind === 'run.completed' ? 'completed' : 'TOOL_BUDGET')
+  vi.runAllTimers()
+  if (kind === 'run.resumed') expect(() => runtime.resumeExample('demo')).toThrow()
+  if (kind === 'run.cancelled') expect(() => runtime.stop('demo')).toThrow()
+  expect(notify.mock.calls.map(([event]) => event)).toEqual(journal.replay('demo'))
+  expect(notify.mock.calls.map(([event]) => event.kind)).not.toContain(kind)
+  if (kind !== 'run.resumed') expect(() => runtime.replay('demo', 0)).toThrow()
+  journal.append = append
+  runtime.closeExamples()
+  expect(journal.replay('demo').at(-1)).toMatchObject({ kind: 'run.failed', payload: { code: 'interrupted' } })
+  expect(journal.interrupt()).toEqual([])
+})
+
 it('interrupts a paused example once on database reopen without executing the preview', () => {
   vi.useFakeTimers()
   const { createSimulations } = load('../../../electron/workbench/simulations.cjs')

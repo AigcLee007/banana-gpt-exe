@@ -54,7 +54,9 @@ function openJournal(filename) {
     const advance = db.prepare('UPDATE runs SET state = ?, last_seq = ? WHERE run_id = ?')
     const insert = db.prepare('INSERT INTO events (run_id, seq, kind, payload_json) VALUES (?, ?, ?, ?)')
     const history = db.prepare(`SELECT seq, kind, payload_json FROM events JOIN runs USING(run_id)
-      WHERE run_id = ? AND seq > ? AND (? IS NULL OR profile_id = ?) ORDER BY seq`)
+      WHERE run_id = ? AND seq > ? AND (? IS NULL OR profile_id = ?)
+      AND (? IS NULL OR model_id != 'tool-example' OR (project_id = ? AND thread_id = ?))
+      ORDER BY seq`)
     const unfinished = db.prepare("SELECT run_id FROM runs WHERE state IN ('run.started', 'run.paused')")
 
     function record(runId, kind, payload) {
@@ -69,18 +71,27 @@ function openJournal(filename) {
       return { runId, seq, kind, payload }
     }
 
+    function begin({ runId, projectId, threadId, profileId, modelId }, payload) {
+      createRun.run(runId, projectId, threadId, profileId, modelId)
+      return record(runId, 'run.started', payload)
+    }
+
     return {
-      start({ runId, projectId, threadId, profileId, modelId }, payload) {
+      start(request, payload) {
+        return write(() => begin(request, payload))
+      },
+      replacePaused(id, request, payload) {
         return write(() => {
-          createRun.run(runId, projectId, threadId, profileId, modelId)
-          return record(runId, 'run.started', payload)
+          if (readRun.get(id)?.state !== 'run.paused') throw Error('unavailable')
+          return [record(id, 'run.cancelled', {}), begin(request, payload)]
         })
       },
       append(runId, kind, payload) {
         return write(() => record(runId, kind, payload))
       },
-      replay(runId, afterSeq = 0, owner = null) {
-        return history.all(runId, afterSeq, owner, owner).map(({ seq, kind, payload_json }) => ({
+      replay(runId, afterSeq = 0, owner = null, task = null) {
+        const project = task?.projectId ?? null
+        return history.all(runId, afterSeq, owner, owner, project, project, task?.threadId ?? null).map(({ seq, kind, payload_json }) => ({
           runId, seq, kind, payload: JSON.parse(payload_json),
         }))
       },

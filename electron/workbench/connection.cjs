@@ -131,6 +131,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
 
   return {
     principal: () => current()?.credentialRef ?? 'local',
+    exampleTask() {
+      if (!workspace?.toolScope) return undefined
+      return { projectId: workspace.project, threadId: 'task:' + workspace.task, signal: workspace.toolScope.signal }
+    },
     accountSignal: () => !recovery.signal.aborted && current() ? account.signal : null,
     status: () => display(current()),
     openWorkspace() {
