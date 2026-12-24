@@ -73,20 +73,34 @@ node --test scripts/workbench/check-nsis.test.mjs scripts/workbench/checkpoint.i
 node scripts/workbench/check-nsis.mjs output/workbench/r85b-nsis/artifacts output/workbench/r85b-pack/win-unpacked
 ```
 
+## 第 86–88 批 Windows 本机验证
+
+2026-12-24，应用提交 `0ce5bdf`。只使用合成任务和模拟网关。`check-probes.mjs` 仍缺 Responses、Messages 和 Gemini 三份有效联测报告。S0 未通过，真实本机工具保持关闭。
+
+| 验证项 | 实测结果 | 限制 |
+| --- | --- | --- |
+| 第 86 批双任务恢复 | A 的第 33 段合并失败时，两个任务原有的 36 条历史与增量记录均保留。重试后剩 4 条，B 结束时 A 又有增量，索引仍为 v3。两项都完成后剩 2 条 v2 历史。另在 Windows 上让 A 刚合并、B 仍有增量时结束测试主进程，连续重启两次验证选中任务、两份草稿与回复，未观察到 POST | 未测物理断电和整套旧客户端降级 |
+| 第 87 批旧版提示 | 有任务生成时即提示，切到新任务仍保留。最后一次写入失败继续提示，后续完整保存成功后撤下。Windows 界面验证停止并保存后提示消失 | 保守提示，不检测特定旧客户端兼容性 |
+| 第 88 批登录取消 | 模拟模型请求等待时按 Esc，模拟 Windows 配置暂未就绪时点击取消。确认未保存、输入清空、草稿保留，恢复正常读取后手动重试成功。另验证取消导入不撤销原账户，迟到的结果无法覆盖重试 | 仅在凭据写入前可取消，不能撤回已发出的模型列表查询 |
+
+`npm test -- --maxWorkers=3` 149 文件，2388 通过、3 跳过。`npm run build` 成功，浏览器数据和包体积仍有提示。离线脚本 15 项通过。Windows x64 调试目录比对 130 个文件一致，`app.asar` SHA-256 为 `7F9E9924CEEBDFEB09CAFD6C47E321E455C3B13B8011F38805CC8BBCC0C89957`。未重建 NSIS，第 85 批安装包不含本轮改动。
+
+Playwright 两个工作进程首轮 44 通过、1 超时。`agent-account.spec.ts:56` 等待点击「打开经典 Agent」超时，原始日志在 `output/workbench/r88-e2e.log`。同一调试包换独立测试配置，单独连续三次通过，和 `agent-recovery.spec.ts` 并行再通过一次，见 `r88-account.log`、`r88-pair.log`。尚未定位首次超时原因。1 MiB 回复普通段保存中位数 6 ms，P95 为 11 ms，两个合并点为 38.6 和 38.5 ms。浅色、深色和模型菜单像素差异为 0.628%、0.635%、0.767%。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r85b-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r88-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `EB60523EC981C85B14F18B472D231B24F9703A4FBA4BBD10E79C3ED8D7705A66`。构建取自 `b95eb05` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `EB4FBBFC9DB3D13D3B63A979132C989AD7301F69D3D8AB19A24A7A26B57AA07A`。构建取自 `0ce5bdf` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
 $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r85b-pack
-node scripts/workbench/check-packed.mjs output/workbench/r85b-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r88-pack
+node scripts/workbench/check-packed.mjs output/workbench/r88-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r85b-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r85b-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r88-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r88-final
 ```
 
 ### 三态实测与设计差异

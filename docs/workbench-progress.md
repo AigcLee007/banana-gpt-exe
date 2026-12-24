@@ -8,6 +8,8 @@
 | --- | --- |
 | 核对日期 | 2026-12-24 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
+| 第 86–88 批 | `61d0fd9` 双任务交错合并失败回滚，Windows 强制结束后重启两次保留各自草稿、回复且无自动重发。`eb3578c` 跨任务提示旧版读取风险，保存失败保留提示。`0ce5bdf` 等待登录时 Esc 或按钮取消，保留原账户，密钥清空后手动重试。详见 [S0 记录](workbench-s0.md) |
+| 第 88 批验证 | 149 文件 2388 通过、3 跳过，构建成功，离线脚本 15 通过，包内 130 文件一致。Playwright 首轮 44 通过，经典 Agent 入口点击超时 1 项，单测三次及并行复测一次均通过，未定位原因。`94361e4` 体验入口切换到独立 `r88-pack`。S0 未通过，三份联测报告仍缺，真实本机工具关闭。未重建安装包、部署或发布 |
 | 第 77–79 批 | `3a3f601`、`837f8f9`、`8f2e7c5` 长回复增量计量和 Windows 首次登录持久化。1 MiB 回复普通段保存中位数基线 13.2 ms，修复版两次实测 7.4、10.6 ms。首次保存等待系统加密配置，可能多等数秒。第 32、33、34 段后强制退出、各重启两次，已提交前缀和草稿一致，单次中断，无自动重发 |
 | 第 80–83 批 | `bcc9513`、`f014eb3`、`73679e6` 区分扫描 200 项、显示 50 项上限，复查文件变动，截断前后不误报增删。项目专项 25 项通过。`19c6145` 在合并事务中途结束独立进程，通过回滚与重试验证。旧版存储模块无法读取未合并 v3，勿在此时降级 |
 | 第 84–85 批 | `b95eb05` 修复 Windows 工作台离线自动检查更新弹窗阻断操作。`061b46d` 校验本地 NSIS 与调试目录，`2b18559` 体验入口 `scripts/workbench/preview-win.cmd` 改用 `r85b-pack` 和独立配置。首轮 `r85-pack` 有弹窗问题，不用于体验。详见 [S0 记录](workbench-s0.md) |
@@ -114,7 +116,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 第 86 批先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先补多个任务并存时 v3 未合并记录的恢复与降级提示、首次登录等待期间的取消与重试界面验证，再处理工具、素材和差异展示。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。真实网关联测等待另行授权及预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 第 89 批先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先补固定示例的工具事件与素材展示，检查任务切换时的归属，再处理文件差异展示。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。真实网关联测等待另行授权及预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `providers/verified.cjs` 新增线路清单为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
