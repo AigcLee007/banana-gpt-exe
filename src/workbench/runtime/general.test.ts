@@ -43,3 +43,34 @@ it('sends an authorized Responses alias with alternating text only', async () =>
   expect(url).toBe('https://vip.aittco.com/v1/responses')
   expect(JSON.parse(String(init.body))).toEqual({ model: 'route', input, stream: true, store: false })
 })
+const start = { type: 'message_start', message: { role: 'assistant', content: [] } }
+const block = { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }
+const piece = (text: string) => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })
+const end = { type: 'content_block_stop', index: 0 }
+const reason = { type: 'message_delta', delta: { stop_reason: 'end_turn' } }
+const stop = { type: 'message_stop' }
+it('streams Messages text only and requires a complete turn', async () => {
+  const { conn, request, job } = await setup('messages')
+  authorize(request, events(start, block, piece('春'), { type: 'ping' }, piece('茶'), end, reason, stop))
+  const publish = vi.fn()
+  expect(await conn.submitAgentText(job, publish)).toEqual({ text: '春茶' })
+  expect(publish.mock.calls).toEqual([['春'], ['茶']])
+  const [url, init] = request.mock.calls[2]
+  expect(url).toBe('https://vip.aittco.com/v1/messages')
+  expect(init.headers).toMatchObject({ 'anthropic-version': '2023-06-01', Authorization: 'Bearer ' + key })
+  expect(JSON.parse(String(init.body))).toEqual({ model: 'route', messages: input, max_tokens: 4096, stream: true })
+})
+it.each([
+  { name: 'wrong block', data: [{ ...piece('a'), index: 1 }] },
+  { name: 'tool', data: [{ ...piece('a'), delta: { type: 'input_json_delta' } }] },
+  { name: 'truncated', data: [piece('a'), end, reason] },
+  { name: 'limit', data: [piece('a'), end, { ...reason, delta: { stop_reason: 'max_tokens' } }, stop] },
+  { name: 'echo', data: [piece(key.slice(0, 3)), piece(key.slice(3)), end, reason, stop] },
+])('rejects Messages $name without replay', async ({ data }) => {
+  const { conn, request, job } = await setup('messages')
+  authorize(request, events(start, block, ...data))
+  const publish = vi.fn()
+  await expect(conn.submitAgentText(job, publish)).rejects.toThrow('BAD_AGENT_RESPONSE')
+  expect(JSON.stringify(publish.mock.calls)).not.toContain(key.slice(0, 3))
+  expect(request).toHaveBeenCalledTimes(3)
+})
