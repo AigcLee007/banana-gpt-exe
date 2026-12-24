@@ -20,6 +20,7 @@ function createAssetIndex(db, write, filename) {
     AND r.profile_id = m.credentialRef AND r.project_id = m.projectId AND r.thread_id = m.threadId
     WHERE m.mediaTaskId = ? AND m.credentialRef = ? AND m.projectId = ? AND m.threadId = ?
     AND m.status IN ('saving','done')`)
+  const reserve = require('./ledger.cjs').createReservation(db, write)
   const pending = require('./ledger.cjs').createPendingReader(db)
   const insert = db.prepare(`INSERT INTO project_assets
     (project_id, profile_id, thread_id, asset_id, output_index, storage, storage_id, mime, width, height, duration_ms, cover_id, media_task_id)
@@ -48,6 +49,9 @@ function createAssetIndex(db, write, filename) {
         current.threadId !== threadId || principal() !== owner) throw Error('Stale project')
     }
     return {
+      reserveMedia(job) {
+        return reserve(check, owner, projectId, threadId, job)
+      },
       pendingMedia() {
         check()
         return pending(owner, projectId, threadId)

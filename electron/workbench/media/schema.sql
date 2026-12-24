@@ -22,3 +22,16 @@ CREATE TABLE IF NOT EXISTS workbench_media (
   UNIQUE(runId, toolCallId, ordinal), UNIQUE(runId, approvedActionId, ordinal)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS media_by_task ON workbench_media(credentialRef, projectId, threadId);
+
+-- Trusted approval snapshots only. No prompt, file content, key or remote response.
+CREATE TABLE IF NOT EXISTS media_run_budgets (
+  runId TEXT PRIMARY KEY REFERENCES runs(run_id),
+  limitMilli INTEGER NOT NULL CHECK(limitMilli BETWEEN 0 AND 9007199254740991)
+) STRICT;
+CREATE TABLE IF NOT EXISTS media_approvals (
+  runId TEXT NOT NULL REFERENCES media_run_budgets(runId), approvedActionId TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0), mediaModelId TEXT NOT NULL, adapter TEXT NOT NULL,
+  requestRevision TEXT NOT NULL, priceRevision TEXT NOT NULL,
+  costMilli INTEGER NOT NULL CHECK(costMilli BETWEEN 1 AND 9007199254740991), revokedAt INTEGER,
+  PRIMARY KEY(runId, approvedActionId, ordinal)
+) STRICT;

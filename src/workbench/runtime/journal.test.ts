@@ -401,3 +401,43 @@ it('holds source and cover protection across overlapping deletes and journal reo
   expect(finishDelete(cover, 1)).toBe(true)
   expect(beginDelete(file, 'images', null, 1)).toBeNull()
 })
+
+it('reserves an offline approval once across two journal handles and refuses a changed or revoked action', () => {
+  journal.start(request, payload)
+  const db = new DatabaseSync(file)
+  const other = openJournal(file)
+  const controller = new AbortController()
+  const scope = (source = journal, owner = 'u') => source.assets(() => owner,
+    () => ({ projectId: 'p', threadId: 't', signal: controller.signal }))
+  const job = { runId: 'a', toolCallId: 'first', ordinal: 0, approvedActionId: 'one', requestRevision: 'v1',
+    mediaModelId: 'video', adapter: 'offline', priceRevision: 'p1', costMilli: 600 }
+  try {
+    db.exec(`INSERT INTO media_run_budgets VALUES ('a',1000)`)
+    const approve = db.prepare(`INSERT INTO media_approvals VALUES ('a',?,0,'video','offline','v1','p1',600,NULL)`)
+    approve.run('one')
+    approve.run('two')
+    const first = scope().reserveMedia(job)
+    expect(first.created).toBe(true)
+    expect(scope(other).reserveMedia({ ...job, toolCallId: 'retry' })).toEqual({ ...first, created: false })
+    for (const change of [{ requestRevision: 'v2' }, { priceRevision: 'changed' }, { costMilli: 1 }, { mediaModelId: 'other' }, { ordinal: 1 }]) {
+      expect(() => scope().reserveMedia({ ...job, ...change })).toThrow()
+    }
+    expect(() => scope(other, 'other').reserveMedia(job)).toThrow()
+    const second = { ...job, toolCallId: 'second', approvedActionId: 'two' }
+    expect(() => scope(other).reserveMedia(second)).toThrow('budget')
+    db.exec(`UPDATE workbench_media SET status='unknown'`)
+    expect(() => scope().reserveMedia(second)).toThrow('budget')
+    db.exec(`UPDATE workbench_media SET status='done',heldMilli=0,chargedMilli=401`)
+    expect(() => scope().reserveMedia(second)).toThrow('budget')
+    db.exec(`UPDATE workbench_media SET chargedMilli=400`)
+    db.exec(`UPDATE media_approvals SET revokedAt=1 WHERE approvedActionId='two'`)
+    expect(() => scope().reserveMedia(second)).toThrow('approval')
+    expect(scope().pendingMedia()).toEqual([])
+    approve.run('three')
+    const last = scope(other).reserveMedia({ ...second, approvedActionId: 'three' })
+    expect(last.created).toBe(true)
+    expect(scope().pendingMedia()).toMatchObject([{ mediaTaskId: last.mediaTaskId, heldMilli: 600, status: 'reserved' }])
+    controller.abort()
+    expect(() => scope(other).reserveMedia(second)).toThrow()
+  } finally { other.close(); db.close() }
+})
