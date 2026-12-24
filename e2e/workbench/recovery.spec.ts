@@ -43,14 +43,24 @@ function replay(page: Page, id: string) {
   return page.evaluate(runId => window.workbench!.replay(runId, 0), id)
 }
 
-test('an abrupt main process exit is reconciled exactly once across two restarts', async ({}, info) => {
+for (const example of [false, true]) test(`an abrupt main process exit is reconciled exactly once across two restarts, example=${example}`, async ({}, info) => {
   test.setTimeout(90000)
   const { launch } = await isolatedDesktop(info)
   const { desktop, page } = await launch()
   let killed = false
   let id: string
   try {
-    id = await start(page)
+    if (example) {
+      const panel = page.getByRole('region', { name: '工具回放' })
+      await panel.getByText('开始回放').click()
+      await expect(panel.getByText('继续模拟')).toBeVisible()
+      id = await page.evaluate(() => {
+        const key = Object.keys(localStorage).find(k => k.startsWith('workbench:example:'))
+        if (!key || !localStorage.getItem(key)) throw Error('Missing example ID')
+        return localStorage.getItem(key)!
+      })
+      expect((await replay(page, id)).at(-1)?.kind).toBe('run.paused')
+    } else id = await start(page)
     expect((await replay(page, id))[0].kind).toBe('run.started')
     const closed = desktop.waitForEvent('close')
     // On Windows desktop.process() is Playwright’s cmd.exe wrapper.
@@ -66,7 +76,14 @@ test('an abrupt main process exit is reconciled exactly once across two restarts
     const reopened = await launch()
     try {
       const events = await replay(reopened.page, id)
-      expect(events.filter(e => e.kind.startsWith('run.')).map(e => e.kind)).toEqual(['run.started', 'run.failed'])
+      expect(events.filter(e => e.kind.startsWith('run.')).map(e => e.kind)).toEqual(
+        example ? ['run.started', 'run.paused', 'run.failed'] : ['run.started', 'run.failed'])
+      if (example) {
+        expect(events.filter(e => e.kind === 'tool.started')).toHaveLength(1)
+        const panel = reopened.page.getByRole('region', { name: '工具回放' })
+        await expect(panel.getByRole('status')).toContainText('已中断')
+        await expect(panel.getByText('继续模拟')).toHaveCount(0)
+      }
       expect(events.at(-1)).toMatchObject({ runId: id, seq: events.length, payload: { code: 'interrupted' } })
       if (previous) expect(events).toEqual(previous)
       previous = events

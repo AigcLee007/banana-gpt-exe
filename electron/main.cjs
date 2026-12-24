@@ -56,6 +56,11 @@ function getRuntime() {
     runtime = createRuntime(db, event => {
       const contents = mainWindow?.webContents
       if (contents && !contents.isDestroyed() && contents.mainFrame.url === 'app://local/index.html') {
+        // The renderer saves the example's task → run ID before starting it.
+        // Commit pending DOM storage at both boundaries before displaying a pause.
+        if ((event.kind === 'run.started' && event.payload.scenario) || event.kind === 'run.paused') {
+          contents.session.flushStorageData()
+        }
         contents.mainFrame.send('workbench:event', event)
       }
     }, () => getConnection().principal())
