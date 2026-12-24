@@ -31,9 +31,11 @@ it('limits workspace text choices to supported, currently authorized IDs and che
   request.mockResolvedValueOnce(Response.json({ data: [{ id: 'gpt-6-astra' }, { id: 'unknown', private: key }] }))
   const { session } = conn.openWorkspace()
   await expect(conn.textOptions('stale')).rejects.toThrow('STALE_PROFILE')
-  expect(await conn.textOptions(session)).toEqual({ accountId: job.accountId, mask: '****', models: ['gpt-6-astra'] })
+  const selection = await conn.textOptions(session)
+  expect(selection.accountId).not.toBe(job.accountId)
+  expect(selection.models).toEqual(['gpt-6-astra'])
   request.mockResolvedValueOnce(Response.json({ data: [] }))
-  await expect(conn.submitAgentText(job)).rejects.toThrow('MODEL_UNAVAILABLE')
+  await expect(conn.submitAgentText({ ...job, accountId: selection.accountId })).rejects.toThrow('MODEL_UNAVAILABLE')
   expect(request.mock.calls.every(([url]) => url.endsWith('/models'))).toBe(true)
 })
 

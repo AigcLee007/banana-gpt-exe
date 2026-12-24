@@ -8,7 +8,7 @@ async function siteGet(path, key, request, signal, deadline, content = false) {
   try {
     response = await request(origin + path, {
       method: 'GET', redirect: content ? 'manual' : 'error', credentials: 'omit',
-      ...(path.startsWith('/v1/dashboard/billing/') ? { cache: 'no-store' } : {}),
+      ...(path === '/v1/models' || path.startsWith('/v1/dashboard/billing/') ? { cache: 'no-store' } : {}),
       headers: { Authorization: 'Bearer ' + key },
       signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     })

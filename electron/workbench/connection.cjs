@@ -1,10 +1,11 @@
 const { createImages } = require('./imageSubmit.cjs')
-const { createAgentText, textModels } = require('./agentText.cjs')
+const { createAgentText } = require('./agentText.cjs')
 const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 const { createProjectSelection } = require('./projects.cjs')
 
+const { classic, textRoutes } = require('./providers/textRoutes.cjs')
 const scope = { origin, profileId: 'workbench' }
 const display = item => item && ({ mask: item.mask, persistent: item.persistent })
 
@@ -14,9 +15,10 @@ function sourceFor(task) {
 }
 
 // Never infer protocols from model names. Populate verified only after gateway qualification.
-function createConnection({ vault, request = globalThis.fetch, verified = [], revoke, folder }) {
+function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), revoke, folder }) {
   // Legacy video recovery is independent of the workbench login. Never substitute
   // the active login for the original task key or persist new keys on auto-resume.
+  const routes = textRoutes(verified)
   const recovery = new AbortController()
   function legacyKey(task) {
     if (!validH3(task) || task.profileId === 'portal-managed') throw Error('BAD_REQUEST')
@@ -98,6 +100,8 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
   function closeWorkspace() {
     const previous = workspace
     workspace = null
+    selections.delete('text')
+    previous?.lifetime.abort()
     if (previous) setTask(previous, null)
   }
   function activeStorage(session) {
@@ -134,7 +138,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       const storage = vault.workspace(scope)
       const data = storage.read()
       const session = require('node:crypto').randomUUID()
-      workspace = { storage, session, ref: active.credentialRef }
+      workspace = { storage, session, lifetime: new AbortController(), ref: active.credentialRef }
       setTask(workspace, data)
       return { session, data }
     },
@@ -273,12 +277,22 @@ function createConnection({ vault, request = globalThis.fetch, verified = [], re
       if (!workspace || workspace.session !== session ||
           workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
       const signal = controller.signal
-      const selected = await selectAccount('agent')
-      const allowed = await fetchModels(selectedKey('agent', selected.accountId), request, signal)
-      if (signal.aborted || workspace?.session !== session || selections.get('agent')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
-      return { ...selected, models: textModels.filter(id => allowed.some(item => item.id === id)) }
+      const selected = await selectAccount('text')
+      activeStorage(session)
+      const allowed = await fetchModels(selectedKey('text', selected.accountId), request, signal)
+      activeStorage(session)
+      if (signal.aborted || selections.get('text')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
+      const ids = new Set(allowed.map(item => item.id))
+      const options = routes.filter(row => ids.has(row.modelId))
+        .map(({ modelId, displayName, protocol }) => ({ modelId, displayName, protocol }))
+      return { ...selected, models: options.map(row => row.modelId), options }
     },
-    ...createAgentText(request, id => selectedKey('agent', id), () => controller.signal),
+    ...createAgentText(request, id => {
+      const modern = selections.get('text')?.accountId === id
+      const key = selectedKey(modern ? 'text' : 'agent', id)
+      return { key, routes: modern ? routes : classic,
+        signal: modern ? AbortSignal.any([controller.signal, workspace.lifetime.signal]) : controller.signal }
+    }),
     ...createImages(request, recovery.signal, id => selectedKey('image', id)),
     ...createSubmissions(vault, request, recovery.signal, sourceFor, id => selectedKey('h3', id)),
     async protectH3(task) {

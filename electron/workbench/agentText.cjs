@@ -1,13 +1,13 @@
 const { origin, fetchModels, readJson } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
-const textModels = ['gpt-6-astra', 'gpt-6.1-sol']
+
 
 const exact = (value, fields) => value && typeof value === 'object' && !Array.isArray(value) &&
   Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field))
 
 function valid(job) {
   if (!exact(job, ['accountId', 'localId', 'model', 'input']) || !validLocalId(job.accountId) ||
-      !validLocalId(job.localId) || !textModels.includes(job.model) ||
+      !validLocalId(job.localId) || typeof job.model !== 'string' ||
       !Array.isArray(job.input) || job.input.length > 101 || job.input.length % 2 !== 1) return false
   let size = 0
   for (const [index, item] of job.input.entries()) {
@@ -91,7 +91,7 @@ async function readStream(response, key, signal, publish) {
   }
 }
 
-function createAgentText(request, selectedKey, lifetime) {
+function createAgentText(request, selection) {
   const pending = new Map()
   return {
     cancelAgentText(id) {
@@ -100,15 +100,16 @@ function createAgentText(request, selectedKey, lifetime) {
     async submitAgentText(job, publish = () => {}) {
       if (!valid(job) || pending.has(job.localId)) throw Error('BAD_REQUEST')
       const { localId, accountId, model, input } = job
-      const key = selectedKey(accountId)
-      const login = lifetime()
+      const { key, routes, signal: login } = selection(accountId)
+      const route = routes.find(row => row.modelId === model)
+      if (!route || route.protocol !== 'responses') throw Error('BAD_REQUEST')
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(120000)
       const signal = AbortSignal.any([controller.signal, login, deadline])
       pending.set(localId, controller)
       function check() {
         if (login.aborted && login.reason === 'navigation') throw Error('AGENT_INTERRUPTED')
-        if (login.aborted || selectedKey(accountId) !== key) throw Error('STALE_PROFILE')
+        if (login.aborted || selection(accountId).key !== key) throw Error('STALE_PROFILE')
         if (controller.signal.aborted) throw Error('AGENT_CANCELLED')
         if (deadline.aborted) throw Error('TIMEOUT')
       }
@@ -147,4 +148,4 @@ function createAgentText(request, selectedKey, lifetime) {
     },
   }
 }
-module.exports = { createAgentText, textModels }
+module.exports = { createAgentText }
