@@ -25,6 +25,8 @@ test('new workspace sends selected text in place, stops and restores without rep
         calls.push([body.model, ...body.input.map((item: { content: string }) => item.content)].join('|'))
         if (calls.length === 4) return Response.json({ output: [{ type: 'message', role: 'assistant',
           content: [{ type: 'output_text', text: '```tsx\nexport function SpringTea() {\n  return <h1>新标题</h1>\n}\n```\n```CSS\n.new {}\n```' }] }] })
+        if (calls.length === 5) return Response.json({ output: [{ type: 'message', role: 'assistant',
+          content: [{ type: 'output_text', text: '```css\n.gift-box {}\n```' }] }] })
         if (calls.length === 2) return new Response(new ReadableStream({ start(controller) {
           const delta = { type: 'response.output_text.delta', delta: '可以从茶园晨雾的特写开始。' }
           controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta)}\n\n`))
@@ -134,5 +136,25 @@ test('new workspace sends selected text in place, stops and restores without rep
     await page.getByRole('tab', { name: '变更' }).click()
     await expect(answer).toHaveCount(0)
     await expect(diff).toHaveCount(0)
+    await picker.click()
+    await menu.getByText('GPT-6.1 Sol').click()
+    await prompt.fill('茶礼包装样式')
+    await prompt.press('Enter')
+    await page.getByRole('tab', { name: '素材' }).click()
+    await expect(snippets.locator('pre')).toHaveText('.gift-box {}')
+    await expect(search).toHaveValue('')
+    await search.fill('gift')
+    await snippets.getByRole('button', { name: '定位原回复' }).click()
+    await expect(shell.locator('.ats-snippet[open] pre')).toHaveText('.gift-box {}')
+    await page.locator('.ats-pages').getByText('春茶官网设计提案').click()
+    await expect(search).toHaveValue('')
+    await expect(snippets.getByLabel('筛选代码语言')).toHaveValue('')
+    await expect(snippets.getByLabel('选择任务片段')).toHaveValue('3-1')
+    await expect(shell.locator('.ats-snippet[open]')).toHaveCount(0)
+    await expect(snippets).not.toContainText('gift-box')
+    await snippets.getByLabel('选择任务片段').selectOption('1-1')
+    await snippets.getByRole('button', { name: '定位原回复' }).click()
+    await expect(shell.locator('.ats-snippet[open] pre')).toContainText('SpringTea')
+    expect(await calls()).toHaveLength(5)
   } finally { await app.close() }
 })
