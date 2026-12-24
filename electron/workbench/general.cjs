@@ -1,0 +1,59 @@
+function canUseTools(route) {
+  return Array.isArray(route?.engines) && route.engines.includes('general') &&
+    ['responses', 'messages', 'gemini'].includes(route.protocol) &&
+    Array.isArray(route.capabilities) && ['text', 'stream', 'tools'].every(c => route.capabilities.includes(c))
+}
+
+// Only the main process supplies definitions and the executor. No IPC handler.
+async function runTools({ route, config, signal, check, turn, key }) {
+  const { tools, execute, maxCalls = 8, maxRounds = 4, maxTokens = 32768 } = config
+  if (!canUseTools(route) || !Array.isArray(tools) || !tools.length || typeof execute !== 'function' ||
+      ![maxCalls, maxRounds, maxTokens].every(n => Number.isSafeInteger(n) && n > 0) ||
+      maxCalls > 32 || maxRounds > 16) throw Error('BAD_REQUEST')
+  const history = [], seen = new Set(), visible = []
+  let inputTokens = 0, outputTokens = 0
+  const stop = new AbortController()
+  const lifetime = AbortSignal.any([signal, stop.signal])
+  const aborted = new Promise((_, reject) => {
+    lifetime.addEventListener('abort', () => reject(Error('AGENT_CANCELLED')), { once: true })
+  })
+  // Observe cancellation even during transport, when no executor is pending.
+  aborted.catch(() => {})
+  try {
+    for (let round = 0; ; round++) {
+      check()
+      const result = await turn({ tools, history })
+      check()
+      const { text, calls } = result
+      if ((!calls.length && !text) || ![result.inputTokens, result.outputTokens].every(n =>
+        Number.isSafeInteger(n) && n >= 0) || text.includes(key) || JSON.stringify(calls).includes(key))
+        throw Error('BAD_AGENT_RESPONSE')
+      inputTokens += result.inputTokens
+      outputTokens += result.outputTokens
+      if (inputTokens + outputTokens > maxTokens) throw Error('TOOL_BUDGET')
+      if (text) visible.push(text)
+      if (!calls.length) return { text: visible.join('\n'), inputTokens, outputTokens, toolCalls: seen.size }
+      if (round >= maxRounds || seen.size + calls.length > maxCalls ||
+          inputTokens + outputTokens >= maxTokens) throw Error('TOOL_BUDGET')
+      for (const call of calls) {
+        if (seen.has(call.id)) throw Error('BAD_AGENT_RESPONSE')
+        seen.add(call.id)
+      }
+      const results = new Map()
+      await Promise.race([aborted, Promise.all(calls.map(async ({ id, name, args }) => {
+        check()
+        const value = await execute({ id, name, args: structuredClone(args) }, lifetime)
+        check()
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('BAD_TOOL_RESULT')
+        const encoded = JSON.stringify(value)
+        if (Buffer.byteLength(encoded) > 65536 || encoded.includes(key)) throw Error('BAD_TOOL_RESULT')
+        results.set(id, JSON.parse(encoded))
+      }))])
+      check()
+      history.push(...result.continuation(results))
+    }
+  } finally {
+    stop.abort()
+  }
+}
+module.exports = { canUseTools, runTools }

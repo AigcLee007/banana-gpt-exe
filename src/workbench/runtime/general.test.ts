@@ -5,8 +5,10 @@ const row = (modelId: string, protocol = 'responses') => ({ modelId, protocol, d
   capabilities: ['text', 'stream'], engines: ['general'] })
 const key = 'offline-test-login'
 const input = [{ role: 'user', content: '甲' }, { role: 'assistant', content: '乙' }, { role: 'user', content: '丙' }]
-async function setup(protocol = 'responses') {
-  const verified = [row('route', protocol), row('dup'), row('dup'), row('bad/path'), row('denied'),
+async function setup(protocol = 'responses', allowTools = false) {
+  const route = row('route', protocol)
+  if (allowTools) route.capabilities.push('tools')
+  const verified = [route, row('dup'), row('dup'), row('bad/path'), row('denied'),
     { ...row('tools'), engines: ['codex'], capabilities: ['text', 'stream', 'tools'] }]
   const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data:
     ['route', 'unknown', 'dup', 'bad/path', 'tools'].map(id => ({ id, protocol: 'gemini' })) }))
@@ -33,6 +35,97 @@ function events(...frames: object[]) {
 function authorize(request: Awaited<ReturnType<typeof setup>>['request'], response: Response) {
   request.mockResolvedValueOnce(Response.json({ data: [{ id: 'route' }] })).mockResolvedValueOnce(response)
 }
+
+const tools = [{ name: 'lookup', description: 'lookup', parameters: { type: 'object' } }]
+const config = () => ({ tools, execute: vi.fn(async ({ id }: { id: string }) => ({ value: id })) })
+function stream(protocol: string, ids: string[], incomplete = false) {
+  const usage = { input_tokens: 5, output_tokens: 2 }
+  const frames: object[] = []
+  if (protocol === 'messages') {
+    frames.push({ type: 'message_start', message: { role: 'assistant', content: [], usage } })
+    const blocks = ids.length ? ids.map(id => ({ type: 'tool_use', id, name: 'lookup', input: {} }))
+      : [{ type: 'text', text: '完成' }]
+    blocks.forEach((content_block, index) => frames.push({ type: 'content_block_start', index, content_block },
+      { type: 'content_block_stop', index }))
+    frames.push({ type: 'message_delta', usage, delta: { stop_reason: ids.length ? 'tool_use' : 'end_turn' } })
+    if (!incomplete) frames.push({ type: 'message_stop' })
+  } else if (protocol === 'gemini') {
+    const parts = ids.length ? ids.map(id => ({ functionCall: { id, name: 'lookup', args: {} }, thoughtSignature: 'private' }))
+      : [{ text: '完' }]
+    frames.push({ candidates: [{ content: { parts } }] })
+    if (!incomplete) frames.push({ candidates: [{ finishReason: 'STOP', content: { parts: ids.length ? [] : [{ text: '成' }] } }],
+      usageMetadata: { promptTokenCount: 5, totalTokenCount: 7 } })
+  } else {
+    const output = ids.length ? ids.map(call_id => ({ type: 'function_call', name: 'lookup', call_id, arguments: '{}' }))
+      : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '完成' }] }]
+    frames.push({ type: 'response.output_item.done', item: output[0] })
+    if (!incomplete) frames.push({ type: 'response.completed', response: { status: 'completed', usage, output } })
+  }
+  const bytes = new TextEncoder().encode(frames.map(f => `data: ${JSON.stringify(f)}\r\n\r\n`).join(''))
+  return new Response(new ReadableStream({ start(controller) {
+    for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+    controller.close()
+  } }), { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
+it('requires tools in the verified catalog before posting', async () => {
+  const { conn, job, request } = await setup('messages')
+  await expect(conn.submitAgentText(job, undefined, config())).rejects.toThrow('BAD_REQUEST')
+  expect(request).toHaveBeenCalledOnce()
+})
+for (const protocol of ['messages', 'gemini', 'responses']) {
+  it(`${protocol} maintains native order over two tool rounds and split UTF-8`, async () => {
+    const { conn, job, request } = await setup(protocol, true)
+    for (const ids of [['a', 'b'], ['c'], []]) authorize(request, stream(protocol, ids))
+    const publish = vi.fn()
+    const options = config()
+    let finish!: () => void
+    options.execute.mockImplementation(async ({ id }) => {
+      if (id === 'a') await new Promise<void>(resolve => { finish = resolve })
+      if (id === 'b') finish()
+      return { value: id }
+    })
+    expect(await conn.submitAgentText(job, publish, options)).toEqual({
+      text: '完成', inputTokens: 15, outputTokens: 6, toolCalls: 3,
+    })
+    expect(publish).not.toHaveBeenCalled()
+    expect(request).toHaveBeenCalledTimes(7)
+    const posts = request.mock.calls.filter(([, init]) => init.method === 'POST')
+    expect(new Set(posts.map(([url]) => url)).size).toBe(1)
+    const last = JSON.parse(String(posts[2][1].body))
+    const results = protocol === 'messages' ? last.messages.flatMap((m: {content:unknown}) => m.content)
+      .filter((p: {type:string}) => p.type === 'tool_result').map((p: {content:string}) => JSON.parse(p.content))
+      : protocol === 'gemini' ? last.contents.flatMap((m: {parts:unknown[]}) => m.parts)
+        .map((p: {functionResponse?:{response:unknown}}) => p.functionResponse?.response).filter(Boolean)
+        : last.input.filter((p: {type:string}) => p.type === 'function_call_output').map((p: {output:string}) => JSON.parse(p.output))
+    expect(results).toEqual([{ value: 'a' }, { value: 'b' }, { value: 'c' }])
+  })
+  it.each(['partial', 'replay', 'budget', 'rounds', 'calls', 'revoked'])(`${protocol} stops on %s`, async mode => {
+    const { conn, job, request } = await setup(protocol, true)
+    const options = { ...config(), maxTokens: mode === 'budget' ? 7 : 100, maxRounds: 1, maxCalls: 1 }
+    authorize(request, stream(protocol, mode === 'calls' ? ['a', 'b'] : ['a'], mode === 'partial'))
+    if (mode === 'replay') options.maxCalls = options.maxRounds = 2
+    if (mode === 'replay' || mode === 'rounds') authorize(request, stream(protocol, [mode === 'replay' ? 'a' : 'b']))
+    if (mode === 'revoked') request.mockResolvedValueOnce(Response.json({ data: [] }))
+    await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(
+      mode === 'revoked' ? 'MODEL_UNAVAILABLE' : ['partial', 'replay'].includes(mode) ? 'BAD_AGENT_RESPONSE' : 'TOOL_BUDGET')
+    expect(options.execute).toHaveBeenCalledTimes(['replay', 'rounds', 'revoked'].includes(mode) ? 1 : 0)
+  })
+}
+it.each(['cancel', 'leave'])('interrupts a pending executor on %s', async mode => {
+  const { conn, job, request, session } = await setup('messages', true)
+  authorize(request, stream('messages', ['a']))
+  const execute = vi.fn(async (_call: unknown, signal: AbortSignal) => new Promise(() => {
+    expect(signal.aborted).toBe(false)
+  }))
+  const result = conn.submitAgentText(job, undefined, { tools, execute })
+  await vi.waitFor(() => expect(execute).toHaveBeenCalledOnce())
+  if (mode === 'cancel') conn.cancelAgentText(job.localId)
+  else conn.leaveWorkspace(session)
+  await expect(result).rejects.toThrow(mode === 'cancel' ? 'AGENT_CANCELLED' : 'STALE_PROFILE')
+  expect(execute.mock.calls[0][1].aborted).toBe(true)
+  expect(request).toHaveBeenCalledTimes(3)
+})
 it('sends an authorized Responses alias with alternating text only', async () => {
   const { conn, request, job } = await setup()
   authorize(request, events({ type: 'response.output_text.delta', delta: '好' },

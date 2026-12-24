@@ -1,6 +1,7 @@
 const { origin, fetchModels, readJson } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const classicTools = require('./providers/classicTools.cjs')
+const { runTools } = require('./general.cjs')
 
 const providers = {
   responses: require('./providers/responses.cjs'),
@@ -47,7 +48,7 @@ async function readStream(response, key, signal, publish, provider) {
         const { delta = '', result, done } = provider.event(event, key)
         if (typeof delta !== 'string') throw Error()
         if (result) {
-          if (preview && preview.trim() !== result.text) throw Error()
+          if ((preview || delta) && (preview + delta).trim() !== result.text) throw Error()
           return result
         }
         preview += delta
@@ -82,7 +83,7 @@ function createAgentText(request, selection) {
     cancelAgentText(id) {
       pending.get(id)?.abort()
     },
-    async submitAgentText(job, publish = () => {}) {
+    async submitAgentText(job, publish = () => {}, toolConfig) {
       const classic = exact(job, ['accountId', 'imageId', 'localId', 'model', 'input', 'instructions', 'tools']) &&
         validLocalId(job.imageId) && validLocalId(job.accountId) && validLocalId(job.localId)
       if ((!classic && !valid(job)) || pending.has(job.localId)) throw Error('BAD_REQUEST')
@@ -90,7 +91,7 @@ function createAgentText(request, selection) {
       const { key, routes, signal: login } = selection(accountId, classic ? job.imageId : undefined)
       const route = routes.find(row => row.modelId === model)
       if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
-      const provider = classic ? classicTools(job) : providers[route.protocol](model, input)
+      if (toolConfig && classic) throw Error('BAD_REQUEST')
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(120000)
       const signal = AbortSignal.any([controller.signal, login, deadline])
@@ -101,7 +102,10 @@ function createAgentText(request, selection) {
         if (controller.signal.aborted) throw Error('AGENT_CANCELLED')
         if (deadline.aborted) throw Error('TIMEOUT')
       }
-      try {
+      async function turn(session) {
+        const provider = classic ? classicTools(job) : providers[route.protocol](model, input, session)
+        const body = JSON.stringify(provider.body)
+        if (session && (Buffer.byteLength(body) > 1024 * 1024 || body.includes(key))) throw Error('BAD_REQUEST')
         const models = await fetchModels(key, request, signal)
         check()
         if (!models.some(item => item.id === model)) throw Error('MODEL_UNAVAILABLE')
@@ -110,7 +114,7 @@ function createAgentText(request, selection) {
           response = await request(origin + provider.path, {
             method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
             headers: { ...provider.headers, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-            body: JSON.stringify(provider.body),
+            body,
           })
         } catch { throw Error('AGENT_RESULT_UNKNOWN') }
         check()
@@ -120,7 +124,7 @@ function createAgentText(request, selection) {
           throw Error(codes[response.status] || 'AGENT_RESULT_UNKNOWN')
         }
         if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
-          const result = await readStream(response, key, signal, publish, provider)
+          const result = await readStream(response, key, signal, session ? () => {} : publish, provider)
           check()
           return result
         }
@@ -131,6 +135,10 @@ function createAgentText(request, selection) {
         const data = await readJson(response, deadline, 'BAD_AGENT_RESPONSE')
         check()
         return provider.json(data, key)
+      }
+      try {
+        if (toolConfig) return await runTools({ route, config: toolConfig, signal, check, turn, key })
+        return await turn()
       } catch (error) {
         check()
         throw error
