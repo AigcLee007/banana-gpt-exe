@@ -122,6 +122,8 @@ export function resolveAsset(link: AssetLink, projectId: string, allowed: boolea
 ```
 
 - [x] 第 100 批 `64b1000` 在 v1 日志库增建 `project_assets`，以当前登录和任务作用域绑定，重启保留移除标志，双项目引用、换号和旧日志升级测试通过。仅主进程内部可用。
+- [x] 第 105 批 `5c18eaa` 两种桌面入口共用只读删除检查，覆盖单图、视频及封面、批量清空。保存中暂缓清理，读取失败保留并警告。跨库并发保护和完整旧库引用核对待补。
+- [x] 第 106 批 `9655f87` 使用浏览器 IndexedDB 验证按已授权引用读取历史图、旧视频和封面元数据，跳过已移除记录，不复制源文件。尚未连接界面或批量写回项目。
 - [ ] 完成项目素材实体接入与历史回填。已在 C3 的日志库新增项目引用表，主键为 `(projectId, assetId)`，索引为 `(storage, storageId)`。记录来源任务、输出序号、所属账号、MIME、宽高、时长和封面引用。同一原始素材可由多个项目显式引用，不复制大图。历史图片通过 `ensureGalleryImageAsset` 接入，历史视频经 `normalizeVideoAsset` 接入；恢复时跳过已移除记录。
 - [ ] 在启动孤图清理前先读取全部有效的项目引用及尚未提交完成的临时引用；对 `src/store.ts` 各删除入口和 `deleteMedia` 统一检查。若引用索引无法读取，保留文件并报告索引故障。仅解除最后一个项目绑定也必须核对原图库、视频、草稿和 Agent 的引用。
 - [ ] 用一个相同图片绑定两个项目，删除一个会话、重新开启客户端、删除另一个项目，依次验证源图可读、封面可读、未跨项目泄露。运行 `npm test -- src/workbench/media/assets.test.ts src/lib/videoAssetBridge.test.ts src/lib/videoAssetLibrary.test.ts src/store.workspaceHydration.test.ts src/videoAssetStore.test.ts`。拟提交 `feat: bind studio assets to projects without duplicating media`。
@@ -183,7 +185,8 @@ module.exports = { recover }
 ```
 
 - [x] 第 103 批 `b939211` 创建 `workbench_media` 和两个唯一约束，按账号、项目、任务只读恢复未结束记录。测试使用本机临时库，未接远端。
-- [ ] 为已有 `project_assets` 补齐下方 `project_media` 设计中的媒体任务与输出序号唯一约束，不重复建表。每次付费请求由主进程分配独立 `mediaTaskId`，一轮工具产生多个计费请求时先拆分并固定 `ordinal`，同一个请求返回多张图片只登记一笔。
+- [x] 第 104 批 `b91ddc6` 在已有 `project_assets` 上迁移 `media_task_id` 和输出序号唯一索引，校验账号、项目、任务、来源运行及保存状态。移除后仍阻止重复登记，历史无任务号的引用保留。
+- [ ] 每次付费请求由主进程分配独立 `mediaTaskId`，一轮工具产生多个计费请求时先拆分并固定 `ordinal`，同一个请求返回多张图片只登记一笔。
 
 ```sql
 CREATE TABLE IF NOT EXISTS workbench_media (

@@ -138,20 +138,30 @@ Windows x64 免安装环境定向 12 项通过，未重跑全套 45 项。浅色
 - `npm test -- --maxWorkers=3` 共 158 文件，2409 通过、3 跳过。`npm run build` 成功，浏览器数据和包体积提示仍在。`node --test scripts/workbench/*.test.mjs` 18 项通过。三份真实联测报告、Codex 实际任务、安装环境隔离和 Mac 验收仍缺，S0 未通过。
 - `b939211` Windows x64 未签名免安装体验包 133 个文件一致。`app.asar` SHA-256 为 `8533AD31B35C8C7564E9BF35E4E28F2339F2754EA77DCD2A7C269040BA461BEE`。下方 Playwright 定向 12 项全过，未跑全套。浅色、深色、模型菜单差异为 0.628%、0.635%、0.767%。日志在 `output/workbench/r103-e2e.log`。启动器自检通过。未重建 NSIS 或发布。
 
+## 第 104–107 批 Windows 离线验收
+
+2026-12-24，核对路径和链接后移除第 99 批解包目录和 Vite 缓存，释放约 494 MiB。保留第 103 批体验包、测试配置及历史 NSIS。重建和回归后 D 盘约余 3.76 GiB。
+
+- 第 104 批在旧引用表迁移后验证输出序号唯一、跨账号与任务拒绝、解除绑定后不可重复登记。第 105 批在桌面图片、视频、封面和清空入口检查索引，任一媒体任务处于 saving 时暂缓删除。检查和 IndexedDB 删除并非同一事务，仍需验证并发绑定与旧库其他引用。
+- 第 106 批使用浏览器 IndexedDB 验证历史图与视频元数据、缺失封面、已移除记录及源记录数量。视频和封面为合成 Blob，未验证真实解码。读取函数尚未接项目界面。
+- 第 107 批首次开发环境测试在准备数据时出现 Promise 被回收。等待页面和指定数据库、分开检查桌面桥和数据库操作后，开发环境连续两次通过，未能确定首次失败的唯一原因。Windows 包内经典入口重启后保留第二个项目仍引用的图片，清理无引用图片。
+- 全量 `npm test -- --maxWorkers=3` 159 文件 2413 通过、3 跳过。`npm run build` 成功，仍有浏览器数据及包体积提示。`node --test scripts/workbench/*.test.mjs` 18 项通过。下方 Windows 与浏览器定向 14 项通过，未跑全套。三份真实报告、Codex 实际任务、安装隔离与 Mac 实机仍待补，S0 未通过。
+- 应用 `9655f87`，Windows x64 未签名免安装包 134 文件一致。`app.asar` SHA-256 为 `2123C3BE7D5D313261824AF8B244C3B2C9D9A33C91585986C90B06D97C8BC48E`。启动器自检通过，日志在 `output/workbench/r107-e2e.log`。未重建 NSIS 或发布。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r103-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r107-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
 调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `BE6710720F2162055CF363FC0799CE7ADD57F4031A97FDD2C7DB46398B5DE9FD`。构建取自 `cbcb6fd` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
 $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r103-pack
-node scripts/workbench/check-packed.mjs output/workbench/r103-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r107-pack
+node scripts/workbench/check-packed.mjs output/workbench/r107-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r103-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts --workers=2 --output output/workbench/r103-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r107-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts retention.spec.ts history.spec.ts --workers=2 --output output/workbench/r107-final
 ```
 
 ### 三态实测与设计差异
