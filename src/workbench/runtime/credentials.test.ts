@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 
 const { snapshot, openVault } = createRequire(import.meta.url)('../../../electron/workbench/credentials.cjs')
 
@@ -1013,6 +1013,48 @@ it('migrates v1 atomically and leaves both encrypted histories untouched on draf
   expect(rows()).toHaveLength(2)
   db.exec('DELETE FROM workspace_histories')
   expect(() => store().read()).toThrow('CREDENTIAL_UNAVAILABLE')
+})
+
+it('does not reserialize the growing answer to charge a new fragment', () => {
+  const { workspaceStorage } = createRequire(import.meta.url)('../../../electron/workbench/workspaceStorage.cjs')
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => db.close())
+  const store = workspaceStorage(db, fixture().safeStorage, scope, key)
+  const answer = 'x'.repeat(1024 * 1024) + '\ud83c'
+  store.write({ active: 'a', projects: [{ id: 'p', name: 'project' }], tasks: [
+    { id: 'a', project: 'p', draft: '', turns: [{ prompt: 'new', answer, status: 'running', error: '' }] },
+  ] })
+  const delta = '\udf31\n"茶'
+  const spy = vi.spyOn(JSON, 'stringify')
+  let longest = 0
+  try {
+    store.writeReply('a', { count: 1, offset: answer.length, delta, status: 'running', error: '' })
+    longest = Math.max(...spy.mock.results.map(row => row.value.length))
+  } finally { spy.mockRestore() }
+  expect(longest).toBeLessThan(1024)
+  expect(store.read().tasks[0].turns[0].answer).toBe(answer + delta)
+})
+
+it('charges split emoji, escaped text and error changes exactly at 16 MiB', () => {
+  const { workspaceStorage } = createRequire(import.meta.url)('../../../electron/workbench/workspaceStorage.cjs')
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => db.close())
+  const store = workspaceStorage(db, fixture().safeStorage, scope, key)
+  const turn = { prompt: '', answer: '\ud83c', status: 'running', error: 'old' }
+  const tasks = Array.from({ length: 8 }, (_, i) => ({
+    id: String(i), project: 'p', draft: 'z'.repeat(2097152), turns: i ? [] : [turn],
+  }))
+  const data = { active: '0', projects: [{ id: 'p', name: 'project' }], tasks }
+  const patch = { count: 1, offset: 1, delta: '\udf31\n"茶', status: 'running', error: '提示' }
+  const before = Buffer.byteLength(JSON.stringify(turn))
+  const after = Buffer.byteLength(JSON.stringify({ ...turn, answer: '🌱\n"茶', error: patch.error }))
+  const excess = Buffer.byteLength(JSON.stringify(data)) + after - before - 16 * 1024 * 1024
+  tasks[7].draft = tasks[7].draft.slice(excess)
+  store.write(data)
+  expect(() => store.writeReply('0', { ...patch, delta: patch.delta + 'a' })).toThrow('BAD_REQUEST')
+  store.writeReply('0', patch)
+  expect(() => store.writeReply('0', { ...patch, offset: 5, delta: 'a' })).toThrow('BAD_REQUEST')
+  expect(store.read().tasks[0].turns[0].answer).toBe('🌱\n"茶')
 })
 
 it('journals only deltas across reopen, rolls back compaction and bounds encrypted replay', () => {

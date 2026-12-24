@@ -191,7 +191,11 @@ function workspaceStorage(db, storage, scope, key) {
     const history = histories.get(taskId)
     if (!history || !index) throw Error('BAD_REQUEST')
     const last = applyReply(history.last, history.count, patch)
-    const length = total + size(last) - size(history.last)
+    // Include the boundary code unit so a split surrogate pair is charged as
+    // one UTF-8 character instead of two JSON escapes. The prompt is unchanged.
+    const tail = history.last.answer.slice(-1)
+    const length = total + size(tail + patch.delta) - size(tail) +
+      size(last.status) - size(history.last.status) + size(last.error) - size(history.last.error)
     if (length > maxBytes) throw Error('BAD_REQUEST')
     const ref = randomUUID()
     const next = new Map(histories)
