@@ -1,4 +1,5 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {} from '../../src/workbench/runtime/contracts'
@@ -8,7 +9,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
   const profile = info.outputPath('profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
   for (const restart of [false, true]) {
-    const app = await _electron.launch({
+    const app = await launchOffline({
       executablePath,
       args: ['--user-data-dir=' + profile, ...(executablePath ? [] : ['.'])],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
@@ -89,10 +90,18 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await terminal.click()
         await replay.getByText('开始回放').click()
         await expect(replay.getByText('继续模拟')).toBeVisible()
+        const paused = await page.evaluate(() => {
+          const key = Object.keys(localStorage).find(k => k.startsWith('workbench:example:'))!
+          return localStorage.getItem(key)!
+        })
+        expect((await page.evaluate(id => window.workbench!.replay(id, 0), paused)).at(-1)?.kind).toBe('run.paused')
         await page.locator('[data-wb="new"]').click()
         await expect(editor).toHaveValue('')
         await terminal.click()
         await expect(replay.getByText('开始回放')).toBeVisible()
+        expect(await page.evaluate(id => window.workbench!.replay(id, 0), paused)).toEqual([])
+        await expect(page.evaluate(id => window.workbench!.resumeExample(id), paused)).rejects.toThrow()
+        await page.evaluate(id => window.workbench!.stop(id), paused)
         await send('上新宣传短片')
         await expect(page.getByText('镜头从雨后的茶园开始。')).toBeVisible()
         await button('任务操作上新宣传短片').click()

@@ -1,4 +1,5 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 
 for (const [model,path] of [
   ['nano-banana-pro','/v1/images/generations'],
@@ -21,7 +22,7 @@ for (const [model,path] of [
   const edit = gemini || t3 ? generate : 'POST /v1/images/edits 2222'
   test.setTimeout(90000)
   const executablePath = process.env.WORKBENCH_PACKED_EXE
-  const app = await _electron.launch({
+  const app = await launchOffline({
     executablePath,
     args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL:'', AITTCO_WORKBENCH:'1' },

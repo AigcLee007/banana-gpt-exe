@@ -1,11 +1,12 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
 test('reuse the current site profile only by explicit request and keep historical video credentials intact', async ({}, info) => {
   test.setTimeout(60000)
   const executablePath = process.env.WORKBENCH_PACKED_EXE
   const profile = info.outputPath('legacy-profile')
-  const app = await _electron.launch({
+  const app = await launchOffline({
     executablePath,
     args: ['--user-data-dir=' + profile, ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },

@@ -1,4 +1,5 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 
 for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receipt'])
   test(`video workspace recovers a queued H3 job without resubmitting (${mode})`, async ({}, info) => {
@@ -9,7 +10,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
     test.setTimeout(90000)
     const executablePath = process.env.WORKBENCH_PACKED_EXE
     const profile = info.outputPath('h3-video-profile')
-    const app = await _electron.launch({
+    const app = await launchOffline({
       executablePath,
       args: ['--user-data-dir=' + profile, ...(executablePath ? [] : ['.'])],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },

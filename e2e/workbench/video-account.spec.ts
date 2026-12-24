@@ -1,9 +1,10 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 
 test('native H3 requires an explicit account choice after key rotation', async ({}, info) => {
   test.setTimeout(90000)
   const executablePath = process.env.WORKBENCH_PACKED_EXE
-  const app = await _electron.launch({
+  const app = await launchOffline({
     executablePath,
     args: ['--user-data-dir=' + info.outputPath('h3-video-profile'), ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },

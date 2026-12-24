@@ -1,11 +1,12 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
 test('desktop example survives refresh and is interrupted once across restart without resubmission', async ({}, info) => {
   test.setTimeout(90000)
   const profile = '--user-data-dir=' + info.outputPath('example-profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
-  const launch = () => _electron.launch({
+  const launch = () => launchOffline({
     executablePath,
     args: executablePath ? [profile] : [profile, '.'],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
@@ -52,7 +53,7 @@ test('desktop example survives refresh and is interrupted once across restart wi
 test('offline tool replay stops, pauses before the next call and restarts cleanly', async ({}, info) => {
   const profile = '--user-data-dir=' + info.outputPath('replay-profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
-  const app = await _electron.launch({
+  const app = await launchOffline({
     executablePath,
     args: executablePath ? [profile] : [profile, '.'],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
@@ -104,7 +105,7 @@ test('local self-check, stop, replay and restart in an isolated desktop profile'
   const profile = '--user-data-dir=' + info.outputPath('runtime-profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
   const launch = () =>
-    _electron.launch({
+    launchOffline({
       executablePath,
       args: executablePath ? [profile] : [profile, '.'],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },

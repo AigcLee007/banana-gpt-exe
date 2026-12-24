@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
 import { mkdtemp } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { _electron, expect, test, type Page, type TestInfo } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
 async function isolatedDesktop(info: TestInfo) {
@@ -11,7 +12,7 @@ async function isolatedDesktop(info: TestInfo) {
   const args = executablePath ? [profile] : [profile, '.']
   const env = { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' }
   async function launch() {
-    const desktop = await _electron.launch({ executablePath, args, env })
+    const desktop = await launchOffline({ executablePath, args, env })
     try {
       const page = await desktop.firstWindow()
       const userData = await desktop.evaluate(({ app, dialog }) => {

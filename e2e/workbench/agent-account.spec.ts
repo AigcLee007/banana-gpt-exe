@@ -1,10 +1,11 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
 test('classic Agent uses only the selected workbench login for text, history and stop', async ({}, info) => {
   test.setTimeout(60000)
   const executablePath = process.env.WORKBENCH_PACKED_EXE
-  const app = await _electron.launch({
+  const app = await launchOffline({
     executablePath, args: ['--user-data-dir=' + info.outputPath('agent-profile'), ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
   })

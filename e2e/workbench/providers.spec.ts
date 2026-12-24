@@ -1,8 +1,9 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 
 test('one site login switches between three native text protocols with history', async ({}, info) => {
   test.setTimeout(60000)
-  const app = await _electron.launch({ args: ['--user-data-dir=' + info.outputPath('profile'), 'e2e/workbench/providers.fixture.cjs'],
+  const app = await launchOffline({ args: ['--user-data-dir=' + info.outputPath('profile'), 'e2e/workbench/providers.fixture.cjs'],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' } })
   try {
     await app.evaluate(({ BrowserWindow }) => {

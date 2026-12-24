@@ -1,4 +1,5 @@
-import { _electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test, type ElectronApplication } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
 async function mockGateway(app: ElectronApplication) {
@@ -31,7 +32,7 @@ test('classic Agent restores interrupted text after reload and restart without r
   test.setTimeout(80000)
   const executablePath = process.env.WORKBENCH_PACKED_EXE
   for (const restart of [false, true]) {
-    const app = await _electron.launch({
+    const app = await launchOffline({
       executablePath, args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
     })

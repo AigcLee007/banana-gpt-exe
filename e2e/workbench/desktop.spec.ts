@@ -1,10 +1,11 @@
-import { _electron, expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import { expect, test } from '@playwright/test'
 
 // Exercise the local build in a fresh profile. Run npm run build first.
 for (const enabled of [false, true])
   test('Electron desktop flag ' + enabled, async ({}, info) => {
     const executablePath = process.env.WORKBENCH_PACKED_EXE
-    const app = await _electron.launch({
+    const app = await launchOffline({
       executablePath,
       args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: enabled ? '1' : '0' },
@@ -13,6 +14,10 @@ for (const enabled of [false, true])
       const win = await app.firstWindow()
       await win.waitForURL('app://local/index.html')
       expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(Boolean(executablePath))
+      await expect(app.evaluate(() => fetch('https://offline.invalid/'))).rejects.toThrow('Offline fixture not ready')
+      await expect(app.evaluate(() => process.getBuiltinModule('net').connect(1, '127.0.0.1')))
+        .rejects.toThrow('Offline fixture blocked TCP')
+      await expect(app.evaluate(({ net }) => net.fetch('https://offline.invalid/'))).rejects.toThrow(/ERR_BLOCKED_BY_CLIENT/)
       const prefs = await app.evaluate(({ BrowserWindow }) => {
         const contents = BrowserWindow.getAllWindows()[0].webContents
         const { sandbox, nodeIntegration, contextIsolation, webSecurity } =
