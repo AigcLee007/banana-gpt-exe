@@ -65,6 +65,11 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
   }
 }
 
+if (typeof process !== 'undefined' && process.isMainFrame && location.href === 'app://local/index.html') {
+  contextBridge.exposeInMainWorld('desktopMayDeleteMedia', (storage, id) =>
+    ipcRenderer.invoke('desktop-media:mayDelete', storage, id))
+}
+
 contextBridge.exposeInMainWorld('desktopUpdater', Object.freeze({
   getState: () => ipcRenderer.invoke('desktop-update:state'),
   check: () => ipcRenderer.invoke('desktop-update:check'),

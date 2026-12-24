@@ -1,3 +1,4 @@
+import { mayDeleteMedia } from './mediaRetention'
 import type { AgentConversation, ColorAssistantHistoryOutcome, ColorAssistantHistoryRecord, ColorEditRecord, TaskRecord, StoredImage, StoredImageThumbnail } from '../types'
 import type { ColorAdjustments } from './colorGrading'
 import { normalizeColorEditMetadata } from './colorEditVersions'
@@ -315,7 +316,8 @@ export async function getColorEditVersions(sourceImageId: string): Promise<Color
   })
 }
 
-export function deleteImage(id: string): Promise<undefined> {
+export async function deleteImage(id: string): Promise<undefined> {
+  if (!await mayDeleteMedia('images', id)) return undefined
   return getAllColorEditRecords().then(async (edits) => {
     if (edits.some((edit) => edit.id === id || edit.sourceImageId === id || edit.parentImageId === id)) return undefined
     return openDB().then(
@@ -341,7 +343,8 @@ export function deleteImage(id: string): Promise<undefined> {
   })
 }
 
-export function clearImages(): Promise<undefined> {
+export async function clearImages(): Promise<undefined> {
+  if (!await mayDeleteMedia('images', null)) throw Error('请先检查工作台素材引用，已保留图片。')
   return openDB().then(
     (db) =>
       new Promise((resolve, reject) => {

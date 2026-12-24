@@ -1,3 +1,4 @@
+import { mayDeleteMedia } from './lib/mediaRetention'
 import { canUseImageAccount, isWorkbenchBananaImages, isWorkbenchGemini } from './lib/nativeImage'
 import { AGENT_INTERRUPTED_MESSAGE, canUseAgentAccount, nativeTextSettings, sendAgentText } from './lib/nativeAgent'
 import type { GalleryFilters } from './lib/galleryPresentation'
@@ -5105,6 +5106,7 @@ export async function clearData(options: ClearOptions = { clearConfig: true, cle
   const { setTasks, clearInputImages, clearMaskDraft, setSettings, setParams, showToast } = useStore.getState()
 
   if (options.clearTasks) {
+    if (!await mayDeleteMedia('images', null)) throw Error('请先检查工作台素材引用，已取消清空。')
     await dbClearTasks()
     await dbClearAgentConversations()
     await clearImages()

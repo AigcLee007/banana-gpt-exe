@@ -1,3 +1,4 @@
+import { mayDeleteMedia } from './mediaRetention'
 // 视频数据库存储层
 
 import type { VideoTaskRecord, MediaRecord, MediaPosterRecord } from './videoTypes'
@@ -93,7 +94,8 @@ export function putMedia(media: MediaRecord): Promise<IDBValidKey> {
   return dbTransaction(STORE_MEDIA, 'readwrite', (s) => (s as IDBObjectStore).put(media))
 }
 
-export function deleteMedia(id: string): Promise<undefined> {
+export async function deleteMedia(id: string): Promise<undefined> {
+  if (!await mayDeleteMedia('media', id)) return undefined
   return dbTransaction([STORE_MEDIA, STORE_MEDIA_POSTERS], 'readwrite', (stores) => {
     const [mediaStore, posterStore] = stores as IDBObjectStore[]
     mediaStore.delete(id)
@@ -101,7 +103,8 @@ export function deleteMedia(id: string): Promise<undefined> {
   })
 }
 
-export function clearMedia(): Promise<undefined> {
+export async function clearMedia(): Promise<undefined> {
+  if (!await mayDeleteMedia('media', null)) throw Error('请先检查工作台素材引用，已保留视频。')
   return dbTransaction([STORE_MEDIA, STORE_MEDIA_POSTERS], 'readwrite', (stores) => {
     const [mediaStore, posterStore] = stores as IDBObjectStore[]
     mediaStore.clear()

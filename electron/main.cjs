@@ -180,6 +180,13 @@ app.whenReady().then(() => {
     register(ipcMain, () => mainWindow?.webContents, getRuntime)
     registerConnection(ipcMain, () => mainWindow?.webContents, getConnection)
   }
+  ipcMain.handle('desktop-media:mayDelete', (event, storage, id) => {
+    if (!isTrustedUpdateSender(event, mainWindow?.webContents)) throw Error('Untrusted media request')
+    try {
+      return require('./workbench/media/retention.cjs').mayDelete(
+        path.join(app.getPath('userData'), 'workbench', 'runtime.sqlite'), storage, id)
+    } catch { throw Error('Media index unavailable') }
+  })
   const feed = getUpdateFeed(process.platform, process.arch)
   const updateEnabled = app.isPackaged && !isDev && Boolean(feed)
   // Only packaged Windows x64 clients get a network-capable updater.
