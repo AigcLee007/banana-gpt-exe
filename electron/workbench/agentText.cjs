@@ -1,7 +1,6 @@
 const { origin, fetchModels, readJson } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 
-
 const providers = {
   responses: require('./providers/responses.cjs'),
   messages: require('./providers/messages.cjs'),

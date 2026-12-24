@@ -25,7 +25,7 @@ it('restores partial text once but never sends interrupted or stopped turns', ()
 
 let state: ReturnType<typeof useTextWorkspace>
 function Probe() { state = useTextWorkspace(0, '', () => {}); return null }
-const choice = { accountId: 'session', model: 'gpt-6-astra' as const, label: 'Astra', mask: '****' }
+const choice = { accountId: 'session', protocol: 'responses' as const, model: 'gpt-6-astra' as const, label: 'Astra', mask: '****' }
 async function mount() {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const saveWorkspace = vi.fn().mockResolvedValue(undefined)

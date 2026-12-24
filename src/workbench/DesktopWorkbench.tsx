@@ -108,9 +108,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         text={login?.persistent ? {
           label: choice?.label,
           running,
-          status: choice ? `${choice.mask} 扣费 · 仅发送本任务文字` : '仅文本 · 请选择账户和模型',
+          status: choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '仅文本 · 请选择账户和模型',
           picker: session
-            ? <TextPicker key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
+            ? <TextPicker running={running} key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
             : <button className="ats-model" onClick={connect}>检查连接</button>,
           onStop: workspace.stop,
         } : undefined}

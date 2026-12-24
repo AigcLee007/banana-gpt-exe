@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { AGENT_TEXT_MODELS, type AgentTextModel } from '../lib/bananaModels'
+import type { ModelDescriptor } from './models/selection'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
 import type { TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
 
-export type TextChoice = { accountId: string; mask: string; model: AgentTextModel; label: string }
-const options = AGENT_TEXT_MODELS.map(item => ({ ...item, label: item.label.replace('-astra', ' Astra').replace('-sol', ' Sol') }))
+export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string }
+const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
 
 type Props = {
+  running: boolean
   session: string
   choice?: TextChoice
   select: (next?: TextChoice) => void
   connect: () => void
 }
 
-export function TextPicker({ session, choice, select, connect }: Props) {
+export function TextPicker({ running, session, choice, select, connect }: Props) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<TextChoice[]>([])
   const [notice, setNotice] = useState('')
@@ -32,9 +33,11 @@ export function TextPicker({ session, choice, select, connect }: Props) {
       if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
-    void window.workbench!.textOptions(session).then(({ accountId, mask, models }) => {
+    void window.workbench!.textOptions(session).then(({ accountId, mask, options }) => {
       if (!active) return
-      const next = options.filter(item => models.includes(item.model)).map(item => ({ ...item, accountId, mask }))
+      const next = options.map(({ modelId, displayName, protocol }) => ({
+        model: modelId, label: displayName, protocol, accountId, mask,
+      }))
       setRows(next)
       if (choice && !next.some(item => item.model === choice.model && item.accountId === choice.accountId)) select(undefined)
       setNotice(next.length ? '' : '当前账户暂无可用文本模型')
@@ -57,7 +60,7 @@ export function TextPicker({ session, choice, select, connect }: Props) {
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
     buttons[(index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus()
   }}>
-    <button ref={trigger} className="ats-model" data-wb="model" aria-expanded={open} onClick={() => {
+    <button disabled={running} title={choice?.model} ref={trigger} className="ats-model" data-wb="model" aria-expanded={open} onClick={() => {
       setRows([])
       setNotice('正在查询模型…')
       setOpen(!open)
@@ -66,8 +69,9 @@ export function TextPicker({ session, choice, select, connect }: Props) {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setOpen(false)
     }}>
       {notice && <p role="status">{notice}</p>}
-      {rows.map(item => <button key={item.model} aria-pressed={choice?.model === item.model}
-        onClick={() => { select(item); close() }}>{item.label}</button>)}
+      {rows.length > 0 && <p>账户 {rows[0].mask} · 仅文本</p>}
+      {rows.map(item => <button title={item.model} key={item.model} aria-pressed={choice?.model === item.model}
+        onClick={() => { select(item); close() }}>{item.label}<small aria-hidden="true">{protocols[item.protocol]}</small></button>)}
       <button className="ats-manage" onClick={() => { close(); connect() }}>管理连接</button>
     </div>}
   </div>

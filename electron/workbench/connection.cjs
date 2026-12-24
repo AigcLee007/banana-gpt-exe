@@ -115,8 +115,8 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   }
 
   function invalidate(reason) {
-    endAccountLifetime()
     resetRequests(reason)
+    endAccountLifetime()
   }
 
   async function refresh() {
