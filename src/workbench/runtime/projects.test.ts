@@ -154,6 +154,25 @@ it('previews only ordinary top-level names and types, excluding private and link
   const result = await scope.preview()
   expect(result.entries).toHaveLength(50)
   expect(result.truncated).toBe(true)
+  expect(result.limit).toBe('display')
+})
+
+it('distinguishes a partial scan from a complete empty directory', async () => {
+  const scope = await select()
+  for (let i = 0; i < 250; i++) writeFileSync(join(root, `.hidden-${i}`), '')
+  const result = await scope.preview()
+  expect(result).toMatchObject({ truncated: true, limit: 'scan' })
+  expect(result.entries.every((e: { name: string }) => e.name === 'a.txt')).toBe(true)
+})
+
+it('bounds preview in a large directory and reports complete results at exactly 50 entries', async () => {
+  const scope = await select()
+  for (let i = 1; i < 50; i++) writeFileSync(join(root, `item-${i}`), '')
+  expect((await scope.preview()).truncated).toBe(false)
+  for (let i = 50; i < 1000; i++) writeFileSync(join(root, `item-${i}`), '')
+  const large = await scope.preview()
+  expect(large.entries).toHaveLength(50)
+  expect(large.limit).toBe('display')
 })
 
 it('rejects a swapped root and never reuses the revoked preview', async () => {

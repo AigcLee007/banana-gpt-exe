@@ -105,6 +105,7 @@ export interface WorkbenchBridge {
   previewProject(session: string, task: string): Promise<{
     entries: { name: string; kind: 'folder' | 'file' }[]
     truncated: boolean
+    limit?: 'scan' | 'display'
   }>
   releaseProject(session: string, task: string): Promise<void>
   leaveWorkspace(session: string): Promise<void>
