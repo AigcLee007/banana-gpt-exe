@@ -114,20 +114,35 @@ Windows 免安装包 Playwright 两个工作进程首轮 45 项全通过，耗�
 
 本批 Windows 免安装环境定向回归 12 项均通过，含 Electron、面板布局与视觉场景，未重跑全部 45 项。三态差异维持 0.628%、0.635%、0.767%。日志在 `output/workbench/r95-e2e.log`，截图在 `output/workbench/r95-final`。
 
+## 第 96–99 批 Windows 离线验收
+
+2026-12-24，应用 `cbcb6fd`。先核对目录和链接，清理 `output/workbench/` 下 `r75-pack`、`r76-pack`、`r85-pack`、`r85b-pack`、`r88-pack`、`r92-pack` 和项目 `node_modules/.vite`，释放 2.85 GiB。第 95 批启动器自检通过。保留测试配置、截图、历史 NSIS 和第 95 批解包目录。
+
+| 批次 | 已验证范围 |
+| --- | --- |
+| 96 | 从展开的素材页定位第 1 轮第 3 段，恢复分栏，聚焦并展开原文，未发送新请求 |
+| 97 | 120 轮共 240 段按语言、轮次或正文筛选。101 段翻到最后一页，仍可定位原编号。无结果时隐藏旧预览，清除后恢复 |
+| 98 | 两个任务使用相同的片段编号，来回切换后筛选、当前片段和展开状态互不影响 |
+| 99 | C2 引用校验函数区分项目、已移除记录、图片与视频归属和账户切换。关联回归 5 文件 16 项通过。未接主进程项目绑定和持久化，未改变旧库清理或删除行为 |
+
+`npm test -- --maxWorkers=3` 共 156 文件，2403 通过、3 跳过。`npm run build` 成功，仍有浏览器数据和包体积提示。第 92 批列出的离线脚本 15 项通过。开发环境 Playwright 定向 5 项通过。`check-probes.mjs` 仍缺三份真实报告，Codex 实际任务、安装环境隔离及 Mac 验收待补。真实工具关闭，S0 未通过。
+
+Windows x64 免安装环境定向 12 项通过，未重跑全套 45 项。浅色、深色、模型菜单像素差异维持 0.628%、0.635%、0.767%。日志见 `output/workbench/r99-e2e.log`，截图见 `output/workbench/r99-final`。启动器 `--check` 通过，包内 130 个文件一致，`app.asar` SHA-256 为 `5E83429F5CC656987037EA81843F733DEF439AA73B8786338BCAA451DF5DE92D`。未重建 NSIS 或发布。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r95-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r99-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录并点击「在终端查看」，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `7C91EB697E5D040979BCE8A55AAB74DF7C9B2455D7F2556C150E1C811DF65AB2`。构建取自 `85ecd5b` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `BE6710720F2162055CF363FC0799CE7ADD57F4031A97FDD2C7DB46398B5DE9FD`。构建取自 `cbcb6fd` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
 $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r95-pack
-node scripts/workbench/check-packed.mjs output/workbench/r95-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r99-pack
+node scripts/workbench/check-packed.mjs output/workbench/r99-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r95-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts --workers=2 --output output/workbench/r95-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r99-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runtime.spec.ts text-chat.spec.ts panels.spec.ts visual.spec.ts --workers=2 --output output/workbench/r99-final
 ```
 
 ### 三态实测与设计差异
@@ -142,7 +157,7 @@ npx playwright test -c e2e/workbench/playwright.config.ts projects.spec.ts runti
 
 ### 故障与最终复测
 
-以下为第 75 批历史记录，对应保留的 `r75-pack`。
+以下为第 75 批历史记录，原 `r75-pack` 解包目录已在第 96 批前清理。
 
 首次完整回归 35 项通过、6 项失败，原始记录在 `output/workbench/r75/`。
 

@@ -89,7 +89,7 @@ export function canPublish(task: MediaProjection) {
 
 **改动点**　`src/workbench/media/assets.ts`、`assets.test.ts`、`src/store.ts:893,2139,2774,4889,4945`、`src/lib/videoDb.ts:51`、`src/videoAssetStore.ts`。现有库 `src/lib/db.ts:8–60` 为 IndexedDB v9，不提升旧库版本来保存工作台私有状态。
 
-- [ ] 添加 `assets.test.ts`。运行 `npm test -- src/workbench/media/assets.test.ts`，首次因模块缺失而失败。
+- [x] 第 99 批 `cbcb6fd` 添加 `assets.test.ts`。首次因模块缺失而失败，补齐实现后与视频、工作区回归共 5 文件 16 项通过。
 
 ```ts
 import { it, expect } from 'vitest'
@@ -104,7 +104,8 @@ it('同名素材不能跨项目引用，失效记录不回填', () => {
 })
 ```
 
-- [ ] 写入 `assets.ts`。所有权校验由可信主进程的项目绑定与页面现有 `src/lib/portalAssetOwnership.ts` 联合决定，`allowed` 不能来自模型或任意 IPC 参数。
+- [x] 第 99 批写入 `assets.ts`。`resolveAsset` 检查引用和项目，`resolveOwnedAsset` 按图片 `image:` 和视频 `media:` 分别核对现有本机归属。仅为离线测试的独立函数，未向界面或 IPC 开放。
+- [ ] 从可信主进程取得已授权的项目绑定，与页面 `src/lib/portalAssetOwnership.ts` 联合校验。`allowed` 不能来自模型或任意 IPC 参数。本机归属表缺少记录时沿用旧库兼容行为，不能据此推断项目授权。
 
 ```ts
 export interface AssetLink {
