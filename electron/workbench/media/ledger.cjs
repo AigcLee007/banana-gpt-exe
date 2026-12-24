@@ -8,4 +8,16 @@ function recover(status, remoteTaskId) {
   return 'review'
 }
 
-module.exports = { recover }
+// A stopped parent run can still have outstanding charges. Never filter on runs.state.
+function createPendingReader(db) {
+  const pending = db.prepare(`SELECT mediaTaskId, localTaskId, remoteTaskId, heldMilli, status
+    FROM workbench_media AS m JOIN runs AS r ON r.run_id = m.runId
+    AND r.project_id = m.projectId AND r.thread_id = m.threadId AND r.profile_id = m.credentialRef
+    WHERE m.credentialRef = ? AND m.projectId = ? AND m.threadId = ?
+    AND m.status NOT IN ('done','failed','canceled') ORDER BY m.rowid`)
+  return (owner, project, thread) => pending.all(owner, project, thread).map(job => ({
+    ...job, action: recover(job.status, job.remoteTaskId),
+  }))
+}
+
+module.exports = { recover, createPendingReader }

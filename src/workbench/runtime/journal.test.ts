@@ -275,3 +275,37 @@ it('rejects stale task scopes, offline diagnostics and invalid media metadata', 
   controller.abort()
   expect(() => refs.bind(image)).toThrow()
 })
+
+it('reads pending jobs for the original active task after restart without changing held budget', () => {
+  journal.start(request, payload)
+  journal.close()
+  const db = new DatabaseSync(file)
+  try {
+    const seed = db.prepare(`INSERT INTO workbench_media
+      (mediaTaskId, projectId, threadId, runId, toolCallId, ordinal, profileId, credentialRef,
+      mediaModelId, adapter, requestRevision, approvedActionId, remoteTaskId, status, heldMilli, localTaskId)
+      VALUES (?, 'p', 't', 'a', ?, ?, 'workbench', 'u', 'm', 'offline', 'v1', ?, ?, ?, ?, ?)`)
+    seed.run('one', 'call', 0, 'action', null, 'submitting', 500, 'l1')
+    expect(() => seed.run('dup', 'changed', 0, 'action', null, 'reserved', 500, 'l2')).toThrow(/UNIQUE/)
+    expect(() => seed.run('dup', 'call', 0, 'changed', null, 'reserved', 500, 'l2')).toThrow(/UNIQUE/)
+    expect(() => seed.run('bad', 'call', 1, 'action', null, 'reserved', -1, 'l2')).toThrow(/CHECK/)
+    seed.run('two', 'call', 1, 'action', 'r2', 'polling', 700, 'l2')
+    seed.run('three', 'call', 2, 'action', 'r3', 'done', 0, 'l3')
+  } finally {
+    db.close()
+  }
+  journal = openJournal(file)
+  journal.interrupt()
+  const { signal } = new AbortController()
+  const pending = (owner = 'u', projectId = 'p', threadId = 't') => createRuntime(journal, vi.fn(),
+    () => owner, () => ({ projectId, threadId, signal })).pendingMedia()
+  const jobs = pending()
+  expect(jobs).toEqual([
+    { mediaTaskId: 'one', localTaskId: 'l1', remoteTaskId: null, heldMilli: 500, status: 'submitting', action: 'reconcile' },
+    { mediaTaskId: 'two', localTaskId: 'l2', remoteTaskId: 'r2', heldMilli: 700, status: 'polling', action: 'poll' },
+  ])
+  expect(pending('other')).toEqual([])
+  expect(pending('u', 'q')).toEqual([])
+  expect(pending('u', 'p', 'other')).toEqual([])
+  expect(pending()).toEqual(jobs)
+})

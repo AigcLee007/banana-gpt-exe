@@ -8,3 +8,17 @@ CREATE TABLE IF NOT EXISTS project_assets (
   PRIMARY KEY(project_id, asset_id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS project_assets_source ON project_assets(storage, storage_id);
+
+CREATE TABLE IF NOT EXISTS workbench_media (
+  mediaTaskId TEXT PRIMARY KEY, projectId TEXT NOT NULL, threadId TEXT NOT NULL,
+  runId TEXT NOT NULL REFERENCES runs(run_id), toolCallId TEXT NOT NULL,
+  ordinal INTEGER NOT NULL CHECK(ordinal >= 0), profileId TEXT NOT NULL,
+  credentialRef TEXT NOT NULL, mediaModelId TEXT NOT NULL, adapter TEXT NOT NULL,
+  requestRevision TEXT NOT NULL, approvedActionId TEXT NOT NULL, remoteTaskId TEXT,
+  status TEXT NOT NULL CHECK(status IN ('approval','reserved','submitting','unknown','polling',
+    'saving','done','failed','canceled','needs_auth')),
+  heldMilli INTEGER NOT NULL CHECK(heldMilli BETWEEN 0 AND 9007199254740991),
+  chargedMilli INTEGER CHECK(chargedMilli BETWEEN 0 AND 9007199254740991), localTaskId TEXT NOT NULL,
+  UNIQUE(runId, toolCallId, ordinal), UNIQUE(runId, approvedActionId, ordinal)
+) STRICT;
+CREATE INDEX IF NOT EXISTS media_by_task ON workbench_media(credentialRef, projectId, threadId);

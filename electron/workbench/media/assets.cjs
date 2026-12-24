@@ -11,6 +11,7 @@ function positive(value) {
 
 function createAssetIndex(db, write) {
   db.exec(readFileSync(join(__dirname, 'schema.sql'), 'utf8'))
+  const pending = require('./ledger.cjs').createPendingReader(db)
   const insert = db.prepare(`INSERT INTO project_assets
     (project_id, profile_id, thread_id, asset_id, output_index, storage, storage_id, mime, width, height, duration_ms, cover_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, asset_id) DO NOTHING`)
@@ -35,6 +36,10 @@ function createAssetIndex(db, write) {
         current.threadId !== threadId || principal() !== owner) throw Error('Stale project')
     }
     return {
+      pendingMedia() {
+        check()
+        return pending(owner, projectId, threadId)
+      },
       list() {
         check()
         return select.all(projectId, owner)
