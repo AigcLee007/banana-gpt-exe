@@ -57,6 +57,8 @@ export function ToolReplay({ open, task }: { open: ReturnType<typeof toolSession
       </ol>}
       <p role="status">{view && (view.status === 'paused'
         ? view.reason === 'TOOL_BUDGET' ? '已暂停 · 已用完 2,000 个示例令牌。' : '已暂停 · 本轮缺少用量数据。'
+        : view.reason === 'interrupted' ? '上次回放已中断，未自动重新执行。'
+        : view.reason === 'unavailable' || view.reason === 'journal_check_failed' ? '无法读取回放记录，请重新回放。'
         : messages[view.status])}</p>
       {paused && <div className="ats-replay-controls">
         <button onClick={() => session.current?.stop()}>停止回放</button>

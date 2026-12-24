@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { toolSessions } from './toolSessions'
+import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
 import { CodePreview, firstCodeBlock, TextPicker, TextTimeline, type TextChoice } from './TextChat'
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
@@ -61,7 +62,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const [choice, setChoice] = useState<TextChoice>()
   const workspace = useTextWorkspace(generation, prompt, setPrompt)
   const { active, login, snapshot, session, warning, folder } = workspace
-  const openReplay = useMemo(() => toolSessions(), [profileId, generation, session])
+  const openReplay = useMemo(() => window.workbench
+    ? desktopExamples(window.workbench, profileId) : toolSessions(), [profileId, generation, session])
   const replayTask = JSON.stringify([active?.project, active?.id])
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
