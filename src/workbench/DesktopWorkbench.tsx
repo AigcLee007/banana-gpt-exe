@@ -213,9 +213,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
             <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} {...replay} />
           </div>,
-          library: locate => (
+          library: (locate, visible) => (
             <div className="ats-empty ats-library">
-              {session && active && window.workbench && <ProjectAssets key={JSON.stringify([profileId, generation, session, replayTask])}
+              {visible && session && active && window.workbench && <ProjectAssets key={JSON.stringify([profileId, generation, session, replayTask])}
                 session={session} task={active.id} projectId={active.project} />}
               {previewReady ? <figure className="ats-composition">
                 <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />

@@ -22,7 +22,7 @@ type Props = {
   projects: ReactNode
   timeline: ReactNode | ((open: (panel: Panel) => void) => ReactNode)
   panels: Record<Exclude<Panel, 'library'>, ReactNode> & {
-    library: ReactNode | ((locate: (id: string) => void) => ReactNode)
+    library: ReactNode | ((locate: (id: string) => void, visible: boolean) => ReactNode)
   }
   status: Record<Panel, string>
   branch?: string
@@ -68,7 +68,7 @@ export function Workbench(props: Props) {
   }
   function renderPanel(id: Panel) {
     const content = props.panels[id]
-    return typeof content === 'function' ? content(locateSnippet) : content
+    return typeof content === 'function' ? content(locateSnippet, panel === id) : content
   }
   function start() {
     setMenu(null)
