@@ -197,6 +197,7 @@ export function acceptEvent(runId:string, last:number, event:{runId:string,seq:n
 - [ ] 使用 `onEvent` 订阅，卸载时退订。先订阅后读 `replay(runId,last)`，在补齐前缓存新事件并按序去重。流式文本增量按帧合并，仅跟随位于底部的滚动位置。用户查看旧消息时显示回到底部按钮。渲染 Markdown 和代码时禁用原始 HTML、自动外链和本地路径直接导航。
 - [x] 第 55 批 `0f3a315` 在终端保留本地自检并新增离线示例。Windows Electron 验证停止、重播、展开结果、正常完成、用量未知和预算耗尽。示例仅用界面定时器，未连接主进程执行器。
 - [x] 第 56–60 批 `3c118ba`、`1b0f773`、`0e8b958`、`ae75f66`、`c9dfbf3` 将终端示例切换为事件驱动。每次调用单独展示进度和结果，按任务手动继续暂停示例。单测覆盖乱序重播和旧订阅，Windows 覆盖切换任务再继续、暂停时停止及失败详情。仅当前会话内有效。
+- [x] 第 76 批 `2cb0543` Windows 调试包验证新任务无法读取、继续或停止旧任务暂停示例，切回原任务可手动继续。
 - [x] 第 61–65 批桌面终端订阅固定示例事件并按序号重读日志。Windows Electron 验证刷新保留暂停，正常退出重开后显示中断，未重复执行。无桌面接口时仍为会话内模拟。
 - [ ] `tool.started / progress / completed / failed` 按 toolCallId 折叠。`media.updated` 通过 assetId 更新同一缩略图。`files.changed`、`terminal.output`、`preview.ready` 打开相应右栏。`usage.updated` 呈现已确认费用和未知项。仅从终态显示完成、失败或停止，用时由实际时间计算。断网、暂停、待批准和恢复中单独显示。
 - [ ] 复制只复制可见回答，点赞状态本地保存，重新生成创建子分支，涉及付费或写入重新走审批。点击工具条目能定位具体记录。测试重复订阅、掉线恢复、晚到的媒体结果、停止后仍有远端任务和跨窗口事件。重跑本节测试并提交 `feat: project ordered run events into workbench timeline`。

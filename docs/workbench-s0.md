@@ -40,19 +40,25 @@ node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/window
 
 模板参数可选 `responses`、`messages` 或 `gemini`，输出空白模板，不写入报告。三份报告放在 `output/workbench/`，文件名为协议名加 `.json`。未完成时检查程序应非零退出。Q1 的候选交付表另用 `node scripts/workbench/gate.mjs <验收表文件> <构建编号>` 核对 20 个条目。每项需包含 `pass`、`ref` 和 `build`，与 S0 阶段判断分开。
 
+## 第 76 批离线复测
+
+2026-12-24，Windows x64 调试包 130 文件一致。Playwright 41 项通过，包含打包程序 33 项、本地 Electron 夹具 1 项和浏览器 7 项。跨任务控制被拒，切回后可继续。强制退出后两次重启只产生一次中断。截图在 `output/workbench/r76-final/`。未生成新版安装包。
+
+`e2e/workbench/offline.ts` 为测试进程设置 Chromium 域名解析限制，启动后拦截默认会话网络请求、Node TCP 连接及未配置的 fetch。工作台开关两态验证三条拦截路径。未验证启动拦截前的全部流量、其他进程或系统级隔离。三份真实网关报告、物理断电、安装版和 Mac 权限仍待验收。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r75-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r76-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `3F9F9C0CFFF6FEB97BFA22ED57643C972AFD3F1D91A3CBD250217386FC9BF085`。构建取自 `5f36bde` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `F7F7384BC8E9EFA6535336688EA9D3D337F4A6AA385C1FEFB528EE032A9686D4`。构建取自 `1d66c19` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r75-pack
-node scripts/workbench/check-packed.mjs output/workbench/r75-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r76-pack
+node scripts/workbench/check-packed.mjs output/workbench/r76-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r75-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r75-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r76-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r76-final
 ```
 
 ### 三态实测与设计差异
@@ -66,6 +72,8 @@ npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbe
 截图位于 `output/workbench/r75-final/desktop-Electron-desktop-flag-true/` 的 `desktop.png`、`chat.png` 和 `focus.png`。固定视觉夹具的三组对照另行记录。
 
 ### 故障与最终复测
+
+以下为第 75 批历史记录，对应保留的 `r75-pack`。
 
 首次完整回归 35 项通过、6 项失败，原始记录在 `output/workbench/r75/`。
 
