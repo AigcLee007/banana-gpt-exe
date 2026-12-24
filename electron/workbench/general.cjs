@@ -31,11 +31,10 @@ async function runTools({ route, config, signal, check, turn, key }) {
   let inputTokens = 0, outputTokens = 0
   const stop = new AbortController()
   const lifetime = AbortSignal.any([signal, stop.signal])
-  const aborted = new Promise((_, reject) => {
-    lifetime.addEventListener('abort', () => reject(Error('AGENT_CANCELLED')), { once: true })
-  })
-  // Observe cancellation even during transport, when no executor is pending.
-  aborted.catch(() => {})
+  function fail(code) {
+    if (!stop.signal.aborted) stop.abort(Error(code))
+    throw stop.signal.reason
+  }
   try {
     for (let round = 0; ; round++) {
       check()
@@ -58,15 +57,29 @@ async function runTools({ route, config, signal, check, turn, key }) {
         seen.add(call.id)
       }
       const results = new Map()
-      await Promise.race([aborted, Promise.all(calls.map(async ({ id, name, args }) => {
+      let cancel
+      const aborted = new Promise((_, reject) => {
+        cancel = () => reject(stop.signal.reason ?? Error('AGENT_CANCELLED'))
+        lifetime.addEventListener('abort', cancel, { once: true })
+      })
+      async function dispatch({ id, name, args }) {
+        if (lifetime.aborted) throw lifetime.reason
         check()
-        const value = await execute({ id, name, args: structuredClone(args) }, lifetime)
+        let value
+        try { value = await execute({ id, name, args: structuredClone(args) }, lifetime) }
+        catch { fail('TOOL_FAILED') }
+        if (lifetime.aborted) throw lifetime.reason
         check()
-        if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('BAD_TOOL_RESULT')
-        const encoded = JSON.stringify(value)
-        if (Buffer.byteLength(encoded) > 65536 || encoded.includes(key)) throw Error('BAD_TOOL_RESULT')
-        results.set(id, JSON.parse(encoded))
-      }))])
+        try {
+          const encoded = JSON.stringify(value)
+          if (Buffer.byteLength(encoded) > 65536 || encoded.includes(key)) fail('BAD_TOOL_RESULT')
+          const decoded = JSON.parse(encoded)
+          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) fail('BAD_TOOL_RESULT')
+          results.set(id, decoded)
+        } catch { fail('BAD_TOOL_RESULT') }
+      }
+      try { await Promise.race([aborted, Promise.all(calls.map(dispatch))]) }
+      finally { lifetime.removeEventListener('abort', cancel) }
       check()
       history.push(...result.continuation(results))
     }
