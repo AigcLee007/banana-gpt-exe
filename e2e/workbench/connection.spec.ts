@@ -20,6 +20,11 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
       globalThis.fetch = async (url, init) => {
         if (init?.redirect !== 'error') throw Error('unexpected')
         const auth = new Headers(init.headers).get('Authorization')
+        if (auth === 'Bearer offline-slow-models') {
+          return new Promise<Response>((_, reject) => {
+            init.signal!.addEventListener('abort', () => reject(Error('cancelled')), { once: true })
+          })
+        }
         const replacement = auth === 'Bearer offline-replacement-1234'
         if (!replacement && auth !== 'Bearer offline-credential-1234') {
           return new Response('private rejected body', { status: 401 })
@@ -46,6 +51,38 @@ test('desktop key verification uses a fixed endpoint, masks storage and revokes 
     await expect(page.getByRole('alert')).toContainText('密钥无效')
     await expect(key).toHaveValue('')
     const secret = 'offline-credential-1234'
+    await key.fill('offline-slow-models')
+    await save.click()
+    const cancel = page.getByRole('button', { name: '取消连接' })
+    await expect(cancel).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('alert')).toContainText('已取消连接')
+    await expect(key).toHaveValue('')
+    if (process.platform === 'win32') {
+      // Simulate an uninitialized profile only within this isolated Electron process.
+      await app.evaluate(() => {
+        const fs = process.getBuiltinModule('fs/promises') as typeof import('node:fs/promises')
+        const read = fs.readFile
+        Reflect.set(globalThis, 'resumeStorage', () => { fs.readFile = read })
+        fs.readFile = new Proxy(read, { apply(target, self, args) {
+          if (String(args[0]).endsWith('\\Local State')) {
+            Reflect.set(globalThis, 'waitingForStorage', true)
+            return Promise.resolve('{}')
+          }
+          return Reflect.apply(target, self, args)
+        } })
+      })
+      await key.fill(secret)
+      await save.click()
+      await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'waitingForStorage'))).toBe(true)
+      await expect(page.getByText(/首次保存可能需要几秒/)).toBeVisible()
+      await cancel.click()
+      await expect(page.getByRole('alert')).toContainText('已取消连接')
+      await app.evaluate(() => Reflect.get(globalThis, 'resumeStorage')())
+      expect(await page.evaluate(() => window.workbench!.connectionStatus())).toBeNull()
+      await expect(key).toHaveValue('')
+      await expect(draft).toHaveValue('首次连接时保留草稿')
+    }
     await key.fill(secret)
     await save.click()
     await expect(page.getByText(/网关返回 2 个模型/)).toBeVisible({ timeout: 15000 })

@@ -6,6 +6,7 @@ import type { AccountBalance, ConnectionResult, StoredConnection, WorkbenchBridg
 import './connection.css'
 
 const errors = {
+  CONNECTION_CANCELLED: '已取消连接，未保存本次密钥。请重新输入或选择配置后重试。',
   PROFILE_UNAVAILABLE: '当前配置已变化，请检查站点设置。',
   UNAUTHORIZED: '密钥无效或已撤销，请检查后重试。',
   FORBIDDEN: '此密钥没有查询模型的权限。',
@@ -75,6 +76,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
   const [balanceRevision, setBalanceRevision] = useState(0)
   const [report, setReport] = useState<ConnectionResult | null>(null)
   const [busy, setBusy] = useState(true)
+  const [connecting, setConnecting] = useState(false)
   const [error, setError] = useState('')
   const [removed, setRemoved] = useState(false)
   const [locked, setLocked] = useState(false)
@@ -105,6 +107,11 @@ export function Connection({ bridge, onChange, onClose }: Props) {
     }
   }, [bridge])
 
+  function cancel() {
+    if (!connecting) return
+    void bridge.cancelConnect().catch(() => setError('取消请求失败，请等待验证结果。'))
+  }
+
   async function run(action: 'save' | 'reuse' | 'refresh' | 'remove') {
     if (busy) return
     const field = input.current!
@@ -114,6 +121,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
     setRemoved(false)
     setReport(null)
     setBalanceRevision(value => value + 1)
+    setConnecting(action === 'save' || action === 'reuse')
     setBusy(true)
     try {
       if (action === 'remove') {
@@ -139,6 +147,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
     } catch (reason) {
       setError(message(reason))
     } finally {
+      setConnecting(false)
       setBusy(false)
     }
   }
@@ -151,6 +160,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
       onCancel={(event) => {
         event.preventDefault()
         if (!busy) onClose()
+        else cancel()
       }}
       onKeyDown={(event) => event.stopPropagation()}
     >
@@ -203,6 +213,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           <button type="submit" disabled={busy}>
             验证并保存
           </button>
+          {connecting && <button type="button" onClick={cancel}>取消连接</button>}
           {saved && (
             <button type="button" disabled={busy} onClick={() => run('refresh')}>
               刷新模型
@@ -210,7 +221,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           )}
         </footer>
       </form>
-      {busy && <p role="status">正在检查连接…</p>}
+      {busy && <p role="status">{connecting ? '正在验证连接，首次保存可能需要几秒。可按 Esc 取消。' : '正在检查连接…'}</p>}
       {error && <p role="alert">{error}</p>}
       {removed && <p role="status">已移除工作台密钥</p>}
       {report && (

@@ -43,7 +43,7 @@ function register(ipc, getMain, getRuntime) {
   }
 }
 const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
-  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','AGENT_INTERRUPTED','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE',
+  'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','AGENT_INTERRUPTED','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE','CONNECTION_CANCELLED',
   'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE'])
 
 function registerConnection(ipc, getMain, getConnection) {
@@ -83,6 +83,7 @@ function registerConnection(ipc, getMain, getConnection) {
     connect: ['connect', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     importProfile: ['importProfile', args => args.length === 1 && typeof args[0] === 'string' && args[0].length <= 8192],
     disconnect: ['disconnect', empty],
+    cancelConnect: ['cancelConnect', empty],
     refreshModels: ['refresh', empty],
     queryBalance: ['queryBalance', empty],
     listModels: ['listModels', args => {

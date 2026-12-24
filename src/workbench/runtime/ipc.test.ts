@@ -160,6 +160,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   expect(Object.keys(api).sort()).toEqual([
     'agentAccount',
     'cancelAgentText',
+    'cancelConnect',
     'cancelH3',
     'cancelImage',
     'chooseProject',
@@ -301,6 +302,9 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
     await expect(list(event, req)).rejects.toThrow('WORKBENCH_DENIED')
   }
   const save = handlers.get('workbench:connect')
+  const cancel = handlers.get('workbench:cancelConnect')
+  await expect(cancel(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(cancel({ ...event, senderFrame: {} })).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:importProfile')(event, 'key', 'target')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(save(event, 'key', 'target')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(save({ ...event, senderFrame: {} }, 'key')).rejects.toThrow('WORKBENCH_DENIED')

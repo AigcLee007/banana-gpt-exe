@@ -91,6 +91,7 @@ export interface WorkbenchBridge {
   connectionStatus(): Promise<StoredConnection | null>
   connect(key: string): Promise<ConnectionResult>
   importProfile(key: string): Promise<ConnectionResult>
+  cancelConnect(): Promise<boolean>
   disconnect(): Promise<void>
   refreshModels(): Promise<ConnectionResult>
   queryBalance(): Promise<AccountBalance>

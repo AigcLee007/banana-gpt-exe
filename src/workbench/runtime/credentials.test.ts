@@ -270,6 +270,33 @@ it.each(['disconnect', 'storage unavailable'])('never saves a pending Windows lo
   expect(save).not.toHaveBeenCalled()
   expect(connection.status()).toBeNull()
 })
+it('cancels a pending Windows profile import without touching the current account or retry', async () => {
+  const vault = fixture().open()
+  const save = vi.spyOn(vault, 'save')
+  let release!: () => void, waiting!: () => void
+  const ready = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { waiting = resolve })
+  const waitForProfileStorage = vi.fn().mockResolvedValue(undefined)
+  const connection = createConnection({ vault, revoke() {}, waitForProfileStorage,
+    request: async () => Response.json({ data: [{ id: 'mock' }] }),
+  })
+  await connection.connect(key)
+  const original = connection.accountSignal()
+  waitForProfileStorage.mockImplementationOnce(() => { waiting(); return ready })
+  const pending = connection.importProfile('discard-this-key')
+  await started
+  expect(connection.cancelConnect()).toBe(true)
+  expect(connection.cancelConnect()).toBe(false)
+  expect(waitForProfileStorage.mock.calls[1][0].aborted).toBe(true)
+  expect(original.aborted).toBe(false)
+  expect(save).toHaveBeenCalledTimes(1)
+  await connection.connect('retry-new-key')
+  release()
+  await expect(pending).rejects.toThrow('CONNECTION_CANCELLED')
+  expect(connection.cancelConnect()).toBe(false)
+  expect(save).toHaveBeenCalledTimes(2)
+  expect(connection.status().mask).toBe('••••-key')
+})
 const h3Task = {
   localId: 'local-123',
   remoteId: 'video_123',

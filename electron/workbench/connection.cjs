@@ -37,6 +37,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     return { active, apiKey }
   }
   let controller = new AbortController()
+  let pendingLogin = null
   let account = new AbortController()
   let seed = null
   let authorized = 0
@@ -118,6 +119,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   }
 
   function invalidate(reason) {
+    pendingLogin?.abort()
     resetRequests(reason)
     endAccountLifetime()
   }
@@ -255,36 +257,50 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     importProfile(key) {
       return this.connect(key, true)
     },
+    cancelConnect() {
+      if (!pendingLogin || pendingLogin.signal.aborted) return false
+      pendingLogin.abort('cancel')
+      return true
+    },
     async connect(key, requirePersistent = false) {
-      resetRequests()
-      const signal = controller.signal
-      const allowed = await fetchModels(key, request, signal)
-      if (signal.aborted) throw Error('STALE_PROFILE')
-      let previous
+      pendingLogin?.abort()
+      const login = pendingLogin = new AbortController()
+      const { signal } = login
+      let previous, allowed
       let unchanged = false
       try {
-        previous = current()
-        unchanged = Boolean(previous && (!requirePersistent || previous.persistent) &&
-          vault.resolve({ ...scope, credentialRef: previous.credentialRef }) === key)
+        allowed = await fetchModels(key, request, signal)
+        signal.throwIfAborted()
+        try {
+          previous = current()
+          unchanged = Boolean(previous && (!requirePersistent || previous.persistent) &&
+            vault.resolve({ ...scope, credentialRef: previous.credentialRef }) === key)
+        } catch (error) {
+          // A damaged prior version must not block saving a freshly verified replacement.
+          if (requirePersistent || error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
+        }
+        if (!unchanged && waitForProfileStorage) {
+          await waitForProfileStorage(signal)
+          signal.throwIfAborted()
+        }
       } catch (error) {
-        // A damaged prior version must not block saving a freshly verified replacement.
-        if (requirePersistent || error?.message !== 'CREDENTIAL_UNAVAILABLE') throw error
-      }
-      if (!unchanged && waitForProfileStorage) {
-        await waitForProfileStorage(signal)
-        if (signal.aborted) throw Error('STALE_PROFILE')
+        if (signal.aborted) throw Error(signal.reason === 'cancel' ? 'CONNECTION_CANCELLED' : 'STALE_PROFILE')
+        throw error
+      } finally {
+        if (pendingLogin === login) pendingLogin = null
       }
       const item = unchanged ? previous : vault.save({ ...scope, apiKey: key }, requirePersistent)
       if (!unchanged) {
+        resetRequests()
         endAccountLifetime()
         revoke()
       }
-      seed = { revision: item.credentialRef, allowed }
+      const catalog = seed = { revision: item.credentialRef, allowed }
       try {
         const result = await refresh()
         return unchanged ? { ...result, unchanged: true } : result
       } finally {
-        if (!signal.aborted) seed = null
+        if (seed === catalog) seed = null
       }
     },
     h3Account: () => selectAccount('h3'),
