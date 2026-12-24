@@ -236,11 +236,15 @@ function loadMediaMetadata(
   })
 }
 
-export async function getVideoDuration(blob: Blob): Promise<number | undefined> {
+export async function getVideoMetadata(blob: Blob) {
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
-  return (await loadMediaMetadata(blob, video)).duration
+  return loadMediaMetadata(blob, video)
+}
+
+export async function getVideoDuration(blob: Blob): Promise<number | undefined> {
+  return (await getVideoMetadata(blob)).duration
 }
 
 export async function getAudioDuration(blob: Blob): Promise<number | undefined> {

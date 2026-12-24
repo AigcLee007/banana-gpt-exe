@@ -1,11 +1,21 @@
 import { expect, test } from '@playwright/test'
 import { createRequire } from 'node:module'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { launchOffline } from './offline'
 import type {} from '../../src/workbench/runtime/contracts'
 
-test('project panel restores only bound local previews and clears them on project change', async ({}, info) => {
+test('project panel restores only bound local previews and clears them on project change', async ({ browser }, info) => {
   test.setTimeout(90000)
+  const context = await browser.newContext({ viewport: { width: 320, height: 180 },
+    recordVideo: { dir: info.outputPath('recording'), size: { width: 320, height: 180 } } })
+  const sample = await context.newPage()
+  const video = sample.video()!
+  try {
+    await sample.setContent('<style>body{background:#479876}div{width:24px;height:24px;margin-top:72px;background:white;animation:slide 1s linear infinite}@keyframes slide{to{transform:translateX(260px)}}</style><div></div>')
+    await sample.evaluate(() => new Promise(resolve => setTimeout(resolve, 1200)))
+  } finally { await context.close() }
+  const bytes = await readFile(await video.path())
   const profile = info.outputPath('asset-profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
   const app = await launchOffline({ executablePath,
@@ -13,6 +23,8 @@ test('project panel restores only bound local previews and clears them on projec
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
   })
   try {
+    const page = await app.firstWindow()
+    await page.waitForURL('app://local/index.html')
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1568, 986)
       globalThis.fetch = async url => {
@@ -20,7 +32,6 @@ test('project panel restores only bound local previews and clears them on projec
         return Response.json({ data: [{ id: 'gpt-6-astra' }] })
       }
     })
-    const page = await app.firstWindow()
     await page.route(/^https?:/, route => route.abort())
     await expect(page.locator('[data-wb="frame"]')).toBeVisible()
     await page.evaluate(() => window.workbench!.connect('offline-workbench-1234'))
@@ -36,18 +47,27 @@ test('project panel restores only bound local previews and clears them on projec
       for (const id of ['kept', 'removed', 'missing']) {
         expect(bind.run('image:' + id, 'images', id, 'image/png', id === 'removed' ? 1 : null).changes).toBe(1)
       }
-      bind.run('media:clip', 'media', 'clip', 'video/mp4', null)
+      bind.run('media:clip', 'media', 'clip', 'video/webm', null)
     } finally { db.close() }
     await page.waitForFunction(async () => (await indexedDB.databases()).some(db => db.name === 'gpt-image-playground' && db.version === 9))
-    await page.evaluate(async () => {
+    await page.evaluate(async bytes => {
       const canvas = document.createElement('canvas')
       const ctx = canvas.getContext('2d')!
       ctx.fillStyle = '#43769a'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
       const dataUrl = canvas.toDataURL()
-      ctx.fillStyle = '#479876'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-      const poster = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!)))
+      const blob = new Blob([new Uint8Array(bytes)], { type: 'video/webm' })
+      if (!blob.size) throw Error('Empty test recording')
+      const probe = document.createElement('video')
+      const source = URL.createObjectURL(blob)
+      try {
+        await new Promise<void>((resolve, reject) => {
+          probe.onloadedmetadata = () => resolve()
+          probe.onerror = () => reject(Error(`${blob.size} bytes: ${probe.error?.message}`))
+          probe.src = source
+        })
+        if (probe.videoWidth !== 320) throw Error(`Recorded width ${probe.videoWidth}`)
+      } finally { URL.revokeObjectURL(source) }
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const req = indexedDB.open('gpt-image-playground')
         req.onsuccess = () => resolve(req.result)
@@ -55,16 +75,15 @@ test('project panel restores only bound local previews and clears them on projec
       })
       try {
         await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(['images', 'media', 'videoAssets', 'mediaPosters'], 'readwrite')
+          const tx = db.transaction(['images', 'media', 'videoAssets'], 'readwrite')
           for (const id of ['kept', 'removed', 'unbound']) tx.objectStore('images').put({ id, dataUrl, source: 'generated' })
-          tx.objectStore('videoAssets').put({ id: 'clip', type: 'video', mime: 'video/mp4' })
-          tx.objectStore('media').put({ id: 'clip', blob: new Blob(['fixture']), width: 320, height: 180, duration: 1.25, mime: 'video/mp4' })
-          tx.objectStore('mediaPosters').put({ id: 'clip', blob: poster })
+          tx.objectStore('videoAssets').put({ id: 'clip', type: 'video', mime: 'video/webm' })
+          tx.objectStore('media').put({ id: 'clip', blob, duration: 1.25, mime: 'video/webm', size: blob.size, uploadedAt: 123 })
           tx.oncomplete = () => resolve()
           tx.onabort = () => reject(tx.error)
         })
       } finally { db.close() }
-    })
+    }, Array.from(bytes))
     const tab = page.getByRole('tab', { name: '素材' })
     await tab.click()
     const panel = page.getByRole('region', { name: '项目素材' })
