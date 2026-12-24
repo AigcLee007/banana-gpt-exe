@@ -1338,7 +1338,10 @@ html:has(#root > #atstudio) {
   margin: 12px 0;
   color: var(--text);
 }
-#atstudio .ats-replay select {
+#atstudio .ats-code-changes .ats-folder-buttons { margin-bottom: 14px; }
+#atstudio .ats-code-changes label { max-width: 100%; }
+#atstudio .ats-code-changes select, #atstudio .ats-code-head select { max-width: 18ch; min-width: 0; }
+#atstudio .ats-code-changes select, #atstudio .ats-code-head select, #atstudio .ats-replay select {
   background: var(--bg);
   border: 1px solid var(--line);
   padding: 6px;

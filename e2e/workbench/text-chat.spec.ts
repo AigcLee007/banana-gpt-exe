@@ -24,14 +24,14 @@ test('new workspace sends selected text in place, stops and restores without rep
         const body = JSON.parse(String(init?.body))
         calls.push([body.model, ...body.input.map((item: { content: string }) => item.content)].join('|'))
         if (calls.length === 4) return Response.json({ output: [{ type: 'message', role: 'assistant',
-          content: [{ type: 'output_text', text: '```tsx\nexport function SpringTea() {\n  return <h1>新标题</h1>\n}\n```' }] }] })
+          content: [{ type: 'output_text', text: '```tsx\nexport function SpringTea() {\n  return <h1>新标题</h1>\n}\n```\n```CSS\n.new {}\n```' }] }] })
         if (calls.length === 2) return new Response(new ReadableStream({ start(controller) {
           const delta = { type: 'response.output_text.delta', delta: '可以从茶园晨雾的特写开始。' }
           controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta)}\n\n`))
           init!.signal!.addEventListener('abort', () => calls.push('cancelled'))
         } }), { headers: { 'Content-Type': 'text/event-stream' } })
         return Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text',
-          text: '一盏春山，满室茶香。\n\n首屏以清晨的茶山为主视觉，右侧放一罐新茶。暖白底色搭配松绿色标题，留出呼吸感。\n\n```tsx\nexport function SpringTea() {\n  return (\n    <main className=\"spring\">\n      <h1>一盏春山，满室茶香。</h1>\n      <p>新茶上市，尝一口春天。</p>\n      <a href=\"#collection\">探索春茶系列</a>\n    </main>\n  )\n}\n```\n\n这是首页首屏的组件草稿，可以继续调整文案和布局。' }] }] })
+          text: '一盏春山，满室茶香。\n\n首屏以清晨的茶山为主视觉，右侧放一罐新茶。暖白底色搭配松绿色标题，留出呼吸感。\n\n```tsx\nexport function SpringTea() {\n  return (\n    <main className=\"spring\">\n      <h1>一盏春山，满室茶香。</h1>\n      <p>新茶上市，尝一口春天。</p>\n      <a href=\"#collection\">探索春茶系列</a>\n    </main>\n  )\n}\n```\n\n这是首页首屏的组件草稿，可以继续调整文案和布局。\n```css\n.old {}\n```\n```css\n.other {}\n```' }] }] })
       }
     })
     const page = await app.firstWindow()
@@ -85,6 +85,16 @@ test('new workspace sends selected text in place, stops and restores without rep
     await expect(diff.locator('[data-edit=add]')).toContainText('2+   return <h1>新标题</h1>')
     await expect(diff.locator('[data-edit=remove]').first()).toContainText('2−   return (')
     await expect(diff.locator('h1')).toHaveCount(0)
+    await diff.getByRole('combobox', { name: '本次' }).selectOption('1')
+    await expect(diff).toContainText('.old {}')
+    await expect(diff).toContainText('.new {}')
+    await diff.getByRole('combobox', { name: '上次' }).selectOption('2')
+    await expect(diff).toContainText('.other {}')
+    await page.getByRole('tab', { name: '预览' }).click()
+    await page.getByRole('combobox', { name: '预览片段' }).selectOption('1')
+    await expect(shell.locator('.ats-code code')).toHaveText('.new {}')
+    await page.getByRole('tab', { name: '变更' }).click()
+    await expect(diff).toContainText('.other {}')
     await page.screenshot({ path: info.outputPath('code-changes.png') })
     await page.reload()
     await page.locator('.ats-pages').getByText('春茶官网设计提案').click()

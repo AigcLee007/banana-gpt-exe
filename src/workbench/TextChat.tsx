@@ -4,6 +4,7 @@ import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
 import type { TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
+import { codeBlocks, snippetLabel, type CodeBlock } from './codeBlocks'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string }
 const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
@@ -77,16 +78,6 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
   </div>
 }
 
-export function firstCodeBlock(reply?: string) {
-  if (!reply) return null
-  const match = /(?:^|\n)```([\w.+#-]*)[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*(?=\r?\n|$)/.exec(reply)
-  return match && {
-    language: match[1], content: match[2],
-    before: reply.slice(0, match.index).trimEnd(),
-    after: reply.slice(match.index + match[0].length).trimStart(),
-  }
-}
-
 export function TextTimeline({ conversation }: { conversation: TextTask }) {
   const end = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -102,19 +93,21 @@ export function TextTimeline({ conversation }: { conversation: TextTask }) {
   return <>
     {conversation.turns.map((round, index) => {
       const answer = round.answer
-      const code = round.status === 'done' && firstCodeBlock(answer)
+      const blocks = round.status === 'done' ? codeBlocks(answer) : []
       return <section className="ats-turn" key={index}>
         <div className="ats-prompt">{round.prompt}</div>
         <div className="ats-assistant"><img className="ats-mark" src={brand} alt="" /><strong>艾特智绘</strong>
           {round.status === 'running' && <span role="status">正在回复…</span>}
         </div>
-        {code ? <>
-          <div className="ats-text">{code.before}</div>
-          <details className="ats-snippet">
-            <summary>查看代码 · {code.language || '纯文本'}</summary>
-            <pre className="ats-code">{code.content}</pre>
-          </details>
-          <div className="ats-text">{code.after}</div>
+        {blocks.length ? <>
+          {blocks.map((code, i) => <div key={code.start}>
+            <div className="ats-text">{answer.slice(blocks[i - 1]?.end ?? 0, code.start).trim()}</div>
+            <details className="ats-snippet">
+              <summary>查看代码 · {snippetLabel(code, i)}</summary>
+              <pre className="ats-code">{code.content}</pre>
+            </details>
+          </div>)}
+          <div className="ats-text">{answer.slice(blocks.at(-1)!.end).trimStart()}</div>
         </> : answer && <div className="ats-text">{answer}</div>}
         {round.error && <small>{round.error}{round.error === AGENT_INTERRUPTED_MESSAGE && ' · 未自动重发，请先核对请求记录'}</small>}
       </section>
@@ -123,7 +116,24 @@ export function TextTimeline({ conversation }: { conversation: TextTask }) {
   </>
 }
 
-export function CodePreview({ language, content }: { language: string; content: string }) {
+export function CodePreview({ blocks }: { blocks: CodeBlock[] }) {
+  const [index, select] = useState(0)
+  const block = blocks[index] ?? blocks[0]
+  return <>
+    <div className="ats-code-head">
+      <Icon name="file" />
+      {blocks.length === 1 ? <strong className="truncate">{snippetLabel(block, 0)}</strong>
+        : <select aria-label="预览片段" value={index} onChange={event => select(Number(event.target.value))}>
+          {blocks.map((item, i) => <option key={i} value={i}>{snippetLabel(item, i)}</option>)}
+        </select>}
+      <span className="ats-gap" />
+      <CopyCode key={index} content={block.content} />
+    </div>
+    <pre key={index} className="ats-code"><code>{block.content}</code></pre>
+  </>
+}
+
+function CopyCode({ content }: { content: string }) {
   const [notice, setNotice] = useState('')
   async function copy() {
     try {
@@ -131,12 +141,5 @@ export function CodePreview({ language, content }: { language: string; content: 
       setNotice('已复制')
     } catch { setNotice('请手动复制') }
   }
-  return <>
-    <div className="ats-code-head">
-      <Icon name="file" /><strong className="truncate">{language || '代码'} · 片段 1</strong>
-      <span className="ats-gap" />
-      <button onClick={copy}><Icon name="copy" />{notice || '复制代码'}</button>
-    </div>
-    <pre className="ats-code"><code>{content}</code></pre>
-  </>
+  return <button onClick={copy}><Icon name="copy" />{notice || '复制代码'}</button>
 }

@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { toolSessions } from './toolSessions'
 import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
-import { CodePreview, firstCodeBlock, TextPicker, TextTimeline, type TextChoice } from './TextChat'
+import { CodePreview, TextPicker, TextTimeline, type TextChoice } from './TextChat'
+import { codeBlocks } from './codeBlocks'
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
 import { ProjectTree } from './ProjectTree'
 import { directoryChanges } from './directoryChanges'
@@ -73,10 +74,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const previewReady = hasExamplePreview(replay.view)
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
-  const [previous, code] = useMemo(() => {
+  const [previous, latest, revision] = useMemo(() => {
     const turns = active?.turns.filter(turn => turn.status === 'done') ?? []
-    return [firstCodeBlock(turns.at(-2)?.answer), firstCodeBlock(turns.at(-1)?.answer)]
+    return [codeBlocks(turns.at(-2)?.answer), codeBlocks(turns.at(-1)?.answer), turns.length] as const
   }, [active?.turns])
+  const codeKey = JSON.stringify([profileId, generation, session, replayTask, revision])
   const connect = () => { setChoice(undefined); setConnecting(true) }
   function create(project: string, name?: string) {
     setChoice(undefined)
@@ -181,11 +183,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>}
         </>}
         panels={{
-          browser: code ? <CodePreview key={`${active?.id}:${active?.turns.length}`} language={code.language} content={code.content} /> :
+          browser: latest.length ? <CodePreview key={codeKey} blocks={latest} /> :
             <div className="ats-empty">回复中的代码块会在这里预览。</div>,
           changes: active ? <>
-          {previous && code && previous.language === code.language &&
-            <CodeChanges before={previous.content} after={code.content} language={code.language} />}
+          {!!previous.length && !!latest.length &&
+            <CodeChanges key={codeKey} previous={previous} latest={latest} />}
           <section className="ats-folder-panel" aria-label="项目目录">
             <div className="ats-folder-heading">
               <Icon name={folder.label ? 'fopen' : 'folder'} />
@@ -221,7 +223,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </div>
           ),
         }}
-        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: previewReady ? '本任务 · 1 张示例构图' : '本任务 · 暂无示例素材' }}
+        status={{ browser: latest.length ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: previewReady ? '本任务 · 1 张示例构图' : '本任务 · 暂无示例素材' }}
       />
     </>
   )
