@@ -235,6 +235,8 @@ it('对话仅使用文本，其他模式先验证工具能力', () => {
 
 ## U5 · 预览、变更、终端、素材和技能（4–5 人日）
 
+- [x] 第 109–111 批在「素材」页展示当前项目已绑定的本机图片和视频封面、尺寸与时长，支持分页、缺失提示和刷新。切换项目时取消旧读取，离开素材标签时释放封面地址。`project-assets.spec.ts` 使用独立测试目录，视频为合成记录。
+
 - [ ] 新建 `e2e/workbench/panels.spec.ts`，在同一个测试配置下跑 `npx playwright test -c e2e/workbench/playwright.config.ts panels.spec.ts`。先确认缺少真实标签和语义控件时失败。
 
 ```ts

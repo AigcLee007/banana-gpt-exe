@@ -8,6 +8,8 @@
 | --- | --- |
 | 核对日期 | 2026-12-24 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
+| 第 108–111 批 | `46b4ad6` 当前项目授权分页、`435cd04` 素材面板、`a791396` 本地缩略图和视频封面、`0701db9` 打开标签时加载和项目切换回归。仅查看已绑定项，未开放新增绑定或真实生成 |
+| 第 111 批验证 | 清理第 103 批旧包及 Vite 缓存释放约 494 MiB。2418 通过、3 跳过，构建成功，离线脚本 18 项、Windows 与浏览器定向 15 项通过。`3a3944d` 切至 `r111-pack`，134 文件一致，余约 3.72 GiB。S0 未通过，未部署或发布。详见 [S0 记录](workbench-s0.md) |
 | 第 104–107 批 | `b91ddc6` 生成任务输出去重、`5c18eaa` 桌面素材删除保护、`9655f87` 已授权历史素材元数据读取、`2a788ea` 经典入口重启清理实测。历史读取尚未接到项目界面，真实视频解码和跨库并发待补 |
 | 第 107 批验证 | 清理第 99 批和 Vite 缓存释放约 494 MiB。2413 通过、3 跳过，构建成功。离线脚本 18 项、Windows 与浏览器定向 14 项通过。`80d78f7` 切至 `r107-pack`，134 文件一致，余约 3.76 GiB。S0 未通过，未部署或发布。详见 [S0 记录](workbench-s0.md) |
 | 第 100–103 批 | `64b1000` 项目素材绑定和重开日志恢复，`7ada54c` 千分积分预估，`e33db8c` 中断恢复判断，`b939211` 当前账号和任务的待处理账本只读查询。仅内部离线验证，未接图库实体或付费请求。详见 [S0 记录](workbench-s0.md) |
@@ -126,7 +128,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 第 108 批先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先沿[创作 C2/C3](superpowers/plans/2026-12-23-workbench-media.md)补齐素材读取与项目界面的授权连接、历史媒体实体回填、清理和绑定并发保护，继续审批锁额离线验证。先运行 `npm test -- src/workbench/media src/workbench/runtime/journal.test.ts`，再用独立测试目录复测 `retention.spec.ts`、`history.spec.ts`、`projects.spec.ts`、`runtime.spec.ts` 和 `text-chat.spec.ts`。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。真实网关联测等待另行授权及预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 第 112 批先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先沿[创作 C2/C3](superpowers/plans/2026-12-23-workbench-media.md)补齐清理和绑定并发保护、历史媒体实体回填及真实视频解码验证，继续审批锁额离线验证。先运行 `npm test -- src/workbench/ProjectAssets.test.tsx src/workbench/media src/workbench/runtime/journal.test.ts`，再用独立测试目录复测 `project-assets.spec.ts`、`retention.spec.ts`、`history.spec.ts`、`projects.spec.ts`、`runtime.spec.ts` 和 `text-chat.spec.ts`。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。真实网关联测等待另行授权及预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `providers/verified.cjs` 新增线路清单为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 

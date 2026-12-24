@@ -128,6 +128,9 @@ export function resolveAsset(link: AssetLink, projectId: string, allowed: boolea
 - [ ] 在启动孤图清理前先读取全部有效的项目引用及尚未提交完成的临时引用；对 `src/store.ts` 各删除入口和 `deleteMedia` 统一检查。若引用索引无法读取，保留文件并报告索引故障。仅解除最后一个项目绑定也必须核对原图库、视频、草稿和 Agent 的引用。
 - [ ] 用一个相同图片绑定两个项目，删除一个会话、重新开启客户端、删除另一个项目，依次验证源图可读、封面可读、未跨项目泄露。运行 `npm test -- src/workbench/media/assets.test.ts src/lib/videoAssetBridge.test.ts src/lib/videoAssetLibrary.test.ts src/store.workspaceHydration.test.ts src/videoAssetStore.test.ts`。拟提交 `feat: bind studio assets to projects without duplicating media`。
 
+- [x] 第 108–110 批 `46b4ad6`、`435cd04`、`a791396` 通过当前会话和任务读取本项目未移除的绑定，每组 12 项。本机复核归属、分辨率和存储记录，按需显示缩略图及视频封面。界面未开放绑定操作。
+- [ ] 验证删除与绑定并发保护、历史实体批量回填和真实视频解码。保持已移除记录有效，避免恢复已删除媒体。
+
 ## C3 · 扣费确认、去重和故障恢复
 
 **改动点**　新增 `electron/workbench/media/schema.sql`、`ledger.cjs`、`ledger.test.cjs`、`src/workbench/media/quote.ts`、`quote.test.ts`。复用 `src/lib/bananaModels.ts:446–480`、`src/lib/videoModels.ts:380–404`。SQLite 沿用运行时连接和写队列。打包时同步纳入 SQL 文件。
