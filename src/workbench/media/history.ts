@@ -2,6 +2,7 @@ import { createImageThumbnail, getImage, getStoredImageThumbnail } from '../../l
 import { ensureGalleryImageAsset } from '../../lib/videoAssetBridge'
 import { getVideoAsset } from '../../lib/videoAssetDb'
 import { extractVideoPoster, getMedia, getMediaPoster, getVideoMetadata } from '../../lib/videoDb'
+import { repairVideoIndex } from './repair'
 import { resolveOwnedAsset, type AssetLink } from './assets'
 
 const raster = /^image\/(?:png|jpeg|webp|gif|avif)$/i
@@ -46,9 +47,12 @@ export async function restoreAssetMetadata(link: AssetLink, projectId: string, s
   if (!active()) return null
   let preview = image ? thumb?.thumbnailDataUrl : poster?.id === storageId && poster.blob.size && raster.test(poster.blob.type)
     ? poster.blob : undefined
-  if (withPreview && media && !preview) {
-    preview = (await extractVideoPoster(media.blob, 360))?.blob
-    if (!active() || (await getVideoAsset(storageId))?.removedAt != null || !active()) return null
+  if (withPreview && media && (!preview || decoded)) {
+    const generated = preview ? null : await extractVideoPoster(media.blob, 360)
+    if (!active()) return null
+    const seconds = duration && Number.isFinite(duration) && duration > 0 ? duration : undefined
+    if (!await repairVideoIndex(media, { width, height, duration: seconds }, generated, active) || !active()) return null
+    preview ??= generated?.blob
   }
   return { assetId, storage, storageId, width, height, mime, ...(withPreview && preview ? { preview } : {}),
     durationMs: durationMs && Number.isSafeInteger(durationMs) ? durationMs : null,

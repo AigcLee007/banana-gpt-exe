@@ -78,7 +78,7 @@ test('project panel restores only bound local previews and clears them on projec
           const tx = db.transaction(['images', 'media', 'videoAssets'], 'readwrite')
           for (const id of ['kept', 'removed', 'unbound']) tx.objectStore('images').put({ id, dataUrl, source: 'generated' })
           tx.objectStore('videoAssets').put({ id: 'clip', type: 'video', mime: 'video/webm' })
-          tx.objectStore('media').put({ id: 'clip', blob, duration: 1.25, mime: 'video/webm', size: blob.size, uploadedAt: 123 })
+          tx.objectStore('media').put({ id: 'clip', blob, mime: 'video/webm', size: blob.size, uploadedAt: 123 })
           tx.oncomplete = () => resolve()
           tx.onabort = () => reject(tx.error)
         })
@@ -88,7 +88,26 @@ test('project panel restores only bound local previews and clears them on projec
     await tab.click()
     const panel = page.getByRole('region', { name: '项目素材' })
     await expect(panel).toContainText('图片 · 300 × 150')
-    await expect(panel).toContainText('视频 · 320 × 180 · 1.25 秒')
+    await expect(panel).toContainText(/视频 · 320 × 180 · [\d.]+ 秒/)
+    const repaired = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open('gpt-image-playground')
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = db.transaction(['media', 'videoAssets', 'mediaPosters'])
+          const asset = tx.objectStore('videoAssets').get('clip')
+          const poster = tx.objectStore('mediaPosters').get('clip')
+          const media = tx.objectStore('media').get('clip')
+          tx.oncomplete = () => resolve([asset.result.width, asset.result.height, asset.result.duration > 0,
+            poster.result?.blob.type, media.result.blob.size, media.result.width == null])
+          tx.onabort = () => reject(tx.error)
+        })
+      } finally { db.close() }
+    })
+    expect(repaired).toEqual([320, 180, true, 'image/jpeg', bytes.length, true])
     await expect(panel).toContainText('1 项素材暂不可用')
     await expect(panel.locator('figure')).toHaveCount(2)
     await panel.getByText('刷新素材').click()
