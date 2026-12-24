@@ -87,20 +87,37 @@ node scripts/workbench/check-nsis.mjs output/workbench/r85b-nsis/artifacts outpu
 
 Playwright 两个工作进程首轮 44 通过、1 超时。`agent-account.spec.ts:56` 等待点击「打开经典 Agent」超时，原始日志在 `output/workbench/r88-e2e.log`。同一调试包换独立测试配置，单独连续三次通过，和 `agent-recovery.spec.ts` 并行再通过一次，见 `r88-account.log`、`r88-pair.log`。尚未定位首次超时原因。1 MiB 回复普通段保存中位数 6 ms，P95 为 11 ms，两个合并点为 38.6 和 38.5 ms。浅色、深色和模型菜单像素差异为 0.628%、0.635%、0.767%。
 
+## 第 89–92 批 Windows 离线验收
+
+2026-12-24，应用提交 `04db98f`。`node scripts/workbench/check-probes.mjs` 退出 1，Responses、Messages、Gemini 三份真实报告仍缺。未调用付费服务，未开放真实本机工具。S0 未通过。
+
+| 批次 | 验证范围 | 限制 |
+| --- | --- | --- |
+| 89 | 对话与终端显示同一任务的工具状态、进度和结果。切换登录或任务后忽略原订阅的迟到回调 | 固定示例 |
+| 90 | 仅完整成功的回放显示 480 × 270 构图。同一登录刷新可恢复，重新选情景清除 | 本地 SVG，未写入图库 |
+| 91 | 相邻完整预览中，同名文件换成文件夹记为一次类型变化。截断时暂停比较 | 顶层名称和类型，不读取文件正文 |
+| 92 | 对比同一任务最近两次已完成回复的首段同语言代码，跳过中断。展示增删计数和新旧行号 | 每段最多 400 行、65,536 个字符。只展示文本，不执行、不写文件 |
+
+第 90 批首次定向实测 3 通过、1 失败。换号后重新输入原密钥会创建新的登录记录，原用例误期望恢复旧回放。保留登录隔离，分别验证文字与草稿恢复、旧构图隔离及同登录刷新恢复，复测两项通过。
+
+`npm test -- --maxWorkers=3` 共 152 文件，2394 通过、3 跳过。`npm run build` 成功，仍提示浏览器数据和包体积。`node --test` 运行 `scripts/workbench/` 下的 `check-nsis.test.mjs`、`checkpoint.integration.mjs`、`check-probes.test.mjs`、`native-chain.test.mjs`、`gate.test.mjs` 共 15 项通过。调试包比对 130 个文件一致，`app.asar` SHA-256 为 `FB4B157692AA38C809FAE41308CA701CBB6158B23CC4DBFE2AAF3526A2FFA7F2`。启动器 `--check` 通过。未重建 NSIS，未发布。
+
+Windows 免安装包 Playwright 两个工作进程首轮 45 项全通过，耗时 5.3 分钟。第 88 批曾超时的经典 Agent 入口本次通过，原超时原因未定位。浅色、深色和模型菜单像素差异为 0.628%、0.635%、0.767%。日志在 `output/workbench/r92-e2e.log`，截图在 `output/workbench/r92-final`。另用固定种子 92 对 5000 组文本逐行还原两侧原文和行号，检查 400 行与 65,536 字符边界，均通过。
+
 ## Windows 内部体验
 
-在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r88-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
+在当前开发机运行 `scripts\workbench\preview-win.cmd`。启动器使用 `output\workbench\r92-pack\preview-profile` 保存独立测试数据。直接打开 EXE 默认使用原入口。体验时使用合成草稿，选择「终端 → 开始回放」，展开画布尺寸，然后继续或停止模拟。对话中可展开工具记录，回放成功后可切到素材页看示例构图。离线标记仅适用于固定示例，经典功能仍可能访问真实服务。
 
-调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `EB4FBBFC9DB3D13D3B63A979132C989AD7301F69D3D8AB19A24A7A26B57AA07A`。构建取自 `0ce5bdf` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
+调试目录不随 Git 分发。需要重建时使用下列命令，勿在运行期间覆盖目录。版本 `0.4.6-banana.28`，本轮未签名 EXE 的 SHA-256 为 `57BFFF9667B0C347C8A7201CE6E43464DEDF66E81EB04A17E03100B2310F4D1F`。构建取自 `04db98f` 的应用代码，后续仅有测试、脚本和文档变更。重建后应重新记录哈希。
 
 ```powershell
 npm run build
 $env:CSC_IDENTITY_AUTO_DISCOVERY='false'
-npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r88-pack
-node scripts/workbench/check-packed.mjs output/workbench/r88-pack/win-unpacked/resources/app.asar
+npx electron-builder --config build/desktop-updates.cjs --win --x64 --dir --publish never --config.directories.output=output/workbench/r92-pack
+node scripts/workbench/check-packed.mjs output/workbench/r92-pack/win-unpacked/resources/app.asar
 .\scripts\workbench\preview-win.cmd --check
-$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r88-pack/win-unpacked/艾特智绘.exe').Path
-npx playwright test -c e2e/workbench/playwright.config.ts --output output/workbench/r88-final
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r92-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts --workers=2 --output output/workbench/r92-final
 ```
 
 ### 三态实测与设计差异
