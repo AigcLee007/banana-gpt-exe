@@ -28,6 +28,9 @@ function createAssetIndex(db, write) {
     output_index AS outputIndex, storage, storage_id AS storageId, mime, width, height,
     duration_ms AS durationMs, cover_id AS coverId, media_task_id AS mediaTaskId FROM project_assets
     WHERE project_id = ? AND profile_id = ? AND removed_at IS NULL ORDER BY rowid`)
+  const pageSize = 12
+  const links = db.prepare(`SELECT project_id AS projectId, asset_id AS assetId, storage, storage_id AS storageId
+    FROM project_assets WHERE project_id = ? AND profile_id = ? AND removed_at IS NULL ORDER BY rowid LIMIT ? OFFSET ?`)
   const existing = db.prepare(`SELECT 1 FROM project_assets WHERE project_id = ? AND profile_id = ?
     AND thread_id = ? AND asset_id = ? AND output_index = ? AND storage = ? AND storage_id = ?
     AND mime = ? AND width = ? AND height = ? AND duration_ms IS ? AND cover_id IS ? AND media_task_id IS ?`)
@@ -48,6 +51,12 @@ function createAssetIndex(db, write) {
       pendingMedia() {
         check()
         return pending(owner, projectId, threadId)
+      },
+      page(index) {
+        check()
+        if (!Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(index * pageSize)) throw Error('Invalid page')
+        const rows = links.all(projectId, owner, pageSize + 1, index * pageSize)
+        return { items: rows.slice(0, pageSize), more: rows.length > pageSize }
       },
       list() {
         check()

@@ -175,6 +175,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'importProfile',
     'leaveWorkspace',
     'listModels',
+    'listProjectAssets',
     'nextImage',
     'onEvent',
     'openWorkspace',
@@ -273,6 +274,12 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
     () => ({ connect }),
   )
   const list = handlers.get('workbench:listModels')
+  const assets = handlers.get('workbench:listProjectAssets')
+  for (const page of [-1, 0.5, '0', { projectId: 'other' }]) {
+    await expect(assets(event, request.runId, 'task', page)).rejects.toThrow('WORKBENCH_DENIED')
+  }
+  await expect(assets(event, request.runId, 'task', 0, 'other')).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(assets({ ...event, senderFrame: {} }, request.runId, 'task', 0)).rejects.toThrow('WORKBENCH_DENIED')
   const balance = handlers.get('workbench:queryBalance')
   for (const method of ['chooseProject', 'previewProject', 'releaseProject']) {
     const run = handlers.get('workbench:' + method)

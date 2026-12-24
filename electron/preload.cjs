@@ -51,6 +51,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       stop: id => ipcRenderer.invoke('workbench:stop', id),
       replay: (id, after) => ipcRenderer.invoke('workbench:replay', id, after),
       decide: answer => ipcRenderer.invoke('workbench:decide', answer),
+      listProjectAssets: (session, task, page) => ipcRenderer.invoke('workbench:listProjectAssets', session, task, page),
       chooseProject: (session, task) => ipcRenderer.invoke('workbench:chooseProject', session, task),
       previewProject: (session, task) => ipcRenderer.invoke('workbench:previewProject', session, task),
       releaseProject: (session, task) => ipcRenderer.invoke('workbench:releaseProject', session, task),

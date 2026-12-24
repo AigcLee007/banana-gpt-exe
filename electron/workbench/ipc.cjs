@@ -70,6 +70,8 @@ function registerConnection(ipc, getMain, getConnection) {
     pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],
     connectionStatus: ['status', empty],
     openWorkspace: ['openWorkspace', empty],
+    listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&
+      Number.isSafeInteger(args[2]) && args[2] >= 0],
     chooseProject: ['chooseProject', task],
     previewProject: ['previewProject', task],
     releaseProject: ['releaseProject', task],

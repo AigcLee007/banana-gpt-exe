@@ -1195,3 +1195,24 @@ it('journals only deltas across reopen, rolls back compaction and bounds encrypt
   db.prepare('DELETE FROM workspace_histories WHERE ref=?').run(pending[3].ref)
   expect(() => store().read()).toThrow('CREDENTIAL_UNAVAILABLE')
 })
+
+it('only reads project assets for the saved active task and live workspace session', async () => {
+  const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
+  const { open } = fixture()
+  const list = vi.fn(() => ({ items: [], more: false }))
+  const connection = createConnection({ vault: open(), revoke() {}, projectAssets: list,
+    request: async () => Response.json({ data: [{ id: 'gpt-6-astra' }] }),
+  })
+  await connection.connect(key)
+  const { session } = connection.openWorkspace()
+  const data = { active: 't', projects: [{ id: 'p', name: 'project' }],
+    tasks: [{ id: 't', project: 'p', draft: '', turns: [] }] }
+  expect(() => connection.listProjectAssets(session, 't', 0)).toThrow('STALE_PROFILE')
+  connection.saveWorkspace(session, data)
+  expect(() => connection.listProjectAssets(session, 'wrong', 0)).toThrow('STALE_PROFILE')
+  expect(connection.listProjectAssets(session, 't', 2)).toEqual({ items: [], more: false })
+  connection.openWorkspace()
+  expect(() => connection.listProjectAssets(session, 't', 0)).toThrow('STALE_PROFILE')
+  expect(list.mock.calls).toEqual([[2]])
+  connection.close()
+})

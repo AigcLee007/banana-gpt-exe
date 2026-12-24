@@ -364,3 +364,15 @@ it('protects shared sources and covers until the last removal, even with the wor
   db.close()
   expect(() => mayDelete(file, 'images', 'other')).toThrow()
 })
+
+it('paginates active links without returning private ledger or source task fields', () => {
+  const { signal } = new AbortController()
+  const refs = createRuntime(journal, vi.fn(), () => 'u', () => ({ projectId: 'p', threadId: 't', signal })).assets()
+  for (let i = 0; i < 14; i++) refs.bind({ ...image, assetId: `item${i}` })
+  refs.remove('item1')
+  const first = refs.page(0)
+  expect(first.more).toBe(true)
+  expect(first.items).toHaveLength(12)
+  expect(first.items[0]).toEqual({ projectId: 'p', assetId: 'item0', storage: 'images', storageId: 'h' })
+  expect(refs.page(1)).toEqual({ more: false, items: [{ ...first.items[0], assetId: 'item13' }] })
+})
