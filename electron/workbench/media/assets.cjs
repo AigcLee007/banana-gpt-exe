@@ -9,7 +9,7 @@ function positive(value) {
   return Number.isSafeInteger(value) && value > 0
 }
 
-function createAssetIndex(db, write) {
+function createAssetIndex(db, write, filename) {
   db.exec(readFileSync(join(__dirname, 'schema.sql'), 'utf8'))
   // The entire additive migration shares the journal initialization transaction.
   if (!db.prepare('PRAGMA table_info(project_assets)').all().some(row => row.name === 'media_task_id')) {
@@ -72,6 +72,7 @@ function createAssetIndex(db, write) {
           (coverId !== null && (image || !validId(coverId)))) throw Error('Invalid media reference')
         check()
         return write(() => {
+          require('./retention.cjs').checkBinding(filename, storage, storageId, coverId)
           if (mediaTaskId !== null && !source.get(mediaTaskId, owner, projectId, threadId)) throw Error('Unavailable media output')
           const values = [projectId, owner, threadId, assetId, outputIndex, storage, storageId, mime, width, height, durationMs, coverId, mediaTaskId]
           if (insert.run(...values).changes) return true

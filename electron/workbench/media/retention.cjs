@@ -25,4 +25,26 @@ function mayDelete(filename, storage, id) {
     return !live.get(storage, id, id, id, id)
   } finally { db.close() }
 }
-module.exports = { mayDelete }
+// Serialized with bind() on this desktop main thread. Keep overlapping operations
+// separate. A lost renderer cannot safely imply that its IDB transaction finished.
+const deleting = new Map()
+function beginDelete(filename, storage, id, sender) {
+  if (!mayDelete(filename, storage, id)) return null
+  const token = require('node:crypto').randomUUID()
+  deleting.set(token, { filename, storage, id, sender })
+  return token
+}
+function finishDelete(token, sender) {
+  const entry = deleting.get(token)
+  return !!entry && entry.sender === sender && deleting.delete(token)
+}
+function checkBinding(filename, storage, storageId, coverId) {
+  for (const entry of deleting.values()) {
+    if (entry.filename !== filename) continue
+    const matches = id => entry.id === null || entry.id === id
+    if ((entry.storage === storage && matches(storageId)) || (coverId !== null && matches(coverId))) {
+      throw Error('Media deletion in progress')
+    }
+  }
+}
+module.exports = { mayDelete, beginDelete, finishDelete, checkBinding }

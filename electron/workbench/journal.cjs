@@ -48,7 +48,7 @@ function openJournal(filename) {
   try {
     const assets = write(() => {
       initialize(db)
-      return require('./media/assets.cjs').createAssetIndex(db, write)
+      return require('./media/assets.cjs').createAssetIndex(db, write, filename)
     })
     const createRun = db.prepare(`INSERT INTO runs
       (run_id, project_id, thread_id, profile_id, model_id, state)
