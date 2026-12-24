@@ -8,6 +8,8 @@
 | --- | --- |
 | 核对日期 | 2026-12-24 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
+| 第 47–50 批 | R1 `36742fe` 经典统一账户停止、撤权、重启未重发和中断提示。R3 `e012021` Messages 工具参数分片、`7f8ebff` Gemini 签名和顺序、`69712e8` Responses 与 `general.cjs` 三协议主进程多轮调度。仅测试注入执行器，无新增 IPC 或用户工具入口，S0 未整体验收 |
+| 第 50 批验证 | `npm test -- --maxWorkers=3` 143 文件、2304 通过、3 跳过。`npm run build` 成功，浏览器数据、混合导入和包体积警告仍在。`npx playwright test -c e2e/workbench/playwright.config.ts agent-tools.spec.ts agent-account.spec.ts agent-recovery.spec.ts projects.spec.ts text-chat.spec.ts connection.spec.ts legacy.spec.ts visual.spec.ts providers.spec.ts --output output/workbench/r50` Windows Electron 9 项、视觉 3 项通过。三协议模拟两轮、乱序、断流、重播、预算和模型撤权，未验证真实线路、账单、Mac、断电或本机工具。未部署、打包、发布、切换清单 |
 | 第 46 批 | R1 `eaaf063` 主进程 `classicTools.cjs` 校验双选择、模型与函数，`2c397b8` 在 `InputBar.tsx`、`store.ts`、`agentApi.ts` 接入经典 Agent 统一扣费。统一模式仅支持原两条 Responses 文本模型的 JSON 回复，禁用联网搜索，保留原分开扣费选项。S0 未整体验收 |
 | 第 46 批验证 | `npm test -- --maxWorkers=3` 141 文件 2271 项通过、3 跳过。`npm run build` 成功，浏览器数据、混合导入和包体积警告仍在。`npx playwright test -c e2e/workbench/playwright.config.ts agent-tools.spec.ts projects.spec.ts text-chat.spec.ts connection.spec.ts legacy.spec.ts visual.spec.ts providers.spec.ts --output output/workbench/r46` Windows Electron 7 项及视觉 3 项通过。模拟空旧 Key、标题、连续两次生图回传、续聊 502 不回退。未测真实计费、Mac 或断电。未部署、打包、发布或切换清单 |
 | 第 40–45 批 | `4a94c54`、`03a799d` 经典 Agent 生图整链路，`7c9d90a` 工作区文本授权，`8a167b1` Responses，`db02e7a` Messages，`4e05f9e` Gemini，`422338f` 新版三栏切换。S0 未整体验收 |
@@ -97,7 +99,7 @@
 ## 下一次开始
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 第 47 批继续[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)。补统一模式撤权、重启与中途停止测试，推进 Messages、Gemini 原生工具回传隔离测试。复跑 `npm run build` 和第 46 批桌面回归。继续[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)，以新版截图验收。保留旧配置依赖，补断电恢复、分段写盘性能、大目录与替换竞态验证。R2 在具备符号链接创建权限的环境复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包、Mac 授权待验证，保持真实本机工具关闭。获授权后核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 第 51 批继续[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)。优先补工具参数按定义校验、失败后取消同批任务、用量缺失和跨任务代次隔离，再接入[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md) 的模拟执行记录和暂停提示。复跑 `npm test -- --maxWorkers=3`、`npm run build` 和第 50 批桌面回归。保留旧配置依赖，补断电恢复、分段写盘性能、大目录与替换竞态验证。R2 在具备符号链接创建权限的环境复跑 `node --test scripts/workbench/windows-evidence.test.mjs scripts/workbench/windows-isolation.integration.mjs scripts/workbench/windows-snapshot.integration.mjs scripts/workbench/windows-review.integration.mjs`。网络隔离、安装包、Mac 授权待验证，保持真实本机工具关闭。获授权后核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)还需隔离测试网关、已授权 Key、额度与线路证据。主进程 `providers/verified.cjs` 新增线路清单为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 

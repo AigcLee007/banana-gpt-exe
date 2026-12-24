@@ -142,6 +142,8 @@ CREATE TABLE IF NOT EXISTS effects(
 
 ## R1　凭据迁移必须先于真实工具
 
+- [x] 第 47 批 `36742fe` Windows 模拟经典统一账户中途停止、撤权、重启后提示中断并要求重新选择。恢复时未观察到主进程自动 POST。
+
 - [x] 第 46 批 `eaaf063`、`2c397b8` 经典 Agent 显式选择工作台账户统一提交文字、标题与生图。旧配置可为空，失败不回退。仅 JSON，搜索关闭，分开扣费模式仍保留。
 
 2026-12-23 已落实工作台独立凭据库、系统加密失败处理、历史版本引用、断开清除、固定站点模型查询以及本地任务按凭据代次隔离。已将 Codex 提示记忆改成配置 ID 并提升 Zustand 持久化版本至 3，旧提示可能重新出现。这里只清理提示中的冗余凭据，不更改已有配置和任务的认证数据。旧版实际请求尚未迁移，不能宣称全站凭据迁移完成。
@@ -320,11 +322,12 @@ module.exports = { verdict }
 - [x] 第 46 批 `agent-tools.spec.ts` 隔离验证经典 Responses 两次生图回传及后续历史。通用引擎和其他协议仍待接入。
 
 - [x] 第四十二至四十四批 `8a167b1`、`db02e7a`、`4e05f9e` 在 `agentText.cjs` 复用受限纯文本调度。三个适配器分别校验 Responses 完成事件、Messages 内容块与 end_turn、Gemini 唯一候选与 STOP。仅提交成功历史与当前问题，复用主进程停止、超时、分片凭据保护。`general.test.ts` 离线验证 18 项。
-- [ ] R3 原生工具定义、回传和多步引擎仍未完成。真实本站 Bearer 鉴权、版本头和流事件需按 M0 核实。
+- [x] 第 48–50 批 `e012021`、`7f8ebff`、`69712e8` 主进程三协议工具定义、原生回传和多轮调度。`general.test.ts` 等 3 文件 51 项通过，使用模拟网关与测试执行器，未增加 IPC。按每轮返回用量累计后检查预算，不能提前保证真实费用上限。
+- [ ] 真实本站 Bearer 鉴权、版本头和流事件需按 M0 核实。仍需任务代次绑定、完整参数校验、暂停恢复、UI 事件和跨模型会话映射。
 
 **新建** `electron/workbench/general.cjs`、`electron/workbench/providers/messages.cjs`、`electron/workbench/providers/gemini.cjs`、`electron/workbench/providers/responses.cjs`。网关子计划已定义的目录和传输代码直接复用，禁止在 UI 各写一套。
 
-- [ ] 在 `src/workbench/runtime/general.test.ts` 锁定路由能力，运行 `npx vitest run src/workbench/runtime/general.test.ts`，预期首轮无法加载。
+- [x] 在 `src/workbench/runtime/general.test.ts` 验证缺少工具能力时不提交请求，运行 `npx vitest run src/workbench/runtime/general.test.ts` 通过。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -337,7 +340,7 @@ it('允许原生 Messages 工具，拒绝不支持工具的聊天线路', () => 
 })
 ```
 
-- [ ] 写 `general.cjs` 初始能力判断，原命令复跑通过。模型来自主进程按 Key 与渠道筛选的目录。
+- [x] 写 `general.cjs` 初始能力判断，原命令复跑通过。模型来自主进程按 Key 与渠道筛选的目录。
 
 ```js
 function canUseTools(m) {
@@ -347,7 +350,7 @@ function canUseTools(m) {
 module.exports = { canUseTools }
 ```
 
-- [ ] 实现独立适配器的请求组装、流解析、调用结果回传和用量映射。Responses 保留调用 ID，Messages 匹配 `tool_use`、`tool_result` 和原始内容块次序，Gemini 按当前线路保留完整原生函数调用部分、签名及结果。不得复用厂商之间不兼容的推理块或私有会话 ID。统一对 UI 仅发送可见内容。
+- [x] 实现独立适配器的请求组装、流解析、调用结果回传和用量映射。Responses 保留调用 ID，Messages 匹配 `tool_use`、`tool_result` 和原始内容块次序，Gemini 按当前线路保留完整原生函数调用部分、签名及结果。原生历史仅留在本次调度，返回可见文字和用量统计。
 - [ ] 无工具能力时仅开放对话，只有流式能力经验证才打开流式请求。一次模型回合以参数完整且原生完成事件到达后才可调度工具。每轮检查运行代次、预算、时间和取消，工具结果按调用 ID 对齐，反馈给同一路线。达到预算、上下文长度或工具轮次上限暂停，不自动切换更贵模型。换模型保留可移交的可见消息、文件引用和摘要，记录新原生会话映射。
 - [ ] 离线测试分别回放三家脱敏样本，覆盖 UTF-8 分片、并发乱序结果、同一 ID 重播、中途断流、超额和主动取消。联网验收复用网关子计划的许可测试账户，三家各完成一次「读项目 → 生成差异 → 授权写入 → 回读验证」，记录模型、协议、工具调用数、耗用和停止原因。提交建议 `feat: run provider-native multi-turn tool sessions`。
 
