@@ -1467,7 +1467,14 @@ html:has(#root > #atstudio) {
   }
 }
 #atstudio .ats-context .ats-folder-link { max-width: 42%; color: var(--ac); padding: 3px 6px; }
-#atstudio .ats-folder-panel { margin: 3%; border: 1px solid var(--line); padding: 3.5%; border-radius: 14px; background: var(--soft); }
+#atstudio .ats-folder-panel { flex: none; min-width: 0; margin: 3%; border: 1px solid var(--line); padding: 3.5%; border-radius: 14px; background: var(--soft); }
+#atstudio .ats-code-changes { margin-bottom: 0; }
+#atstudio .ats-code-changes strong { margin-left: auto; white-space: nowrap; }
+#atstudio .ats-code-changes pre { overflow: auto; max-height: 38vh; background: var(--bg); border-radius: 8px; padding-block: 8px; font: 13px/1.8 Consolas, monospace; }
+#atstudio .ats-code-changes pre span { display: block; width: max-content; min-width: 100%; padding-right: 1em; }
+#atstudio .ats-code-changes small { display: inline-block; color: var(--sub); width: 4ch; margin-right: 1ch; text-align: right; user-select: none; }
+#atstudio .ats-code-changes [data-edit=add] { color: var(--green); background: color-mix(in srgb, var(--green) 9%, transparent); }
+#atstudio .ats-code-changes [data-edit=remove] { color: var(--red); background: color-mix(in srgb, var(--red) 9%, transparent); }
 #atstudio .ats-folder-heading, #atstudio .ats-folder-buttons { display: flex; align-items: center; gap: 12px; }
 #atstudio .ats-folder-heading i { color: var(--ac); background: var(--lav); width: 44px; height: 44px; padding: 10px; border-radius: 12px; }
 #atstudio .ats-folder-heading small, #atstudio .ats-folder-panel p { color: var(--sub); }

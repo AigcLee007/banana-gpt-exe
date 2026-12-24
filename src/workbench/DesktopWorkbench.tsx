@@ -6,6 +6,7 @@ import { CodePreview, firstCodeBlock, TextPicker, TextTimeline, type TextChoice 
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
 import { ProjectTree } from './ProjectTree'
 import { directoryChanges } from './directoryChanges'
+import { CodeChanges } from './CodeChanges'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
@@ -72,8 +73,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const previewReady = hasExamplePreview(replay.view)
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
-  const completed = active?.turns.slice().reverse().find(turn => turn.status === 'done')
-  const code = firstCodeBlock(completed?.answer)
+  const [previous, code] = useMemo(() => {
+    const turns = active?.turns.filter(turn => turn.status === 'done') ?? []
+    return [firstCodeBlock(turns.at(-2)?.answer), firstCodeBlock(turns.at(-1)?.answer)]
+  }, [active?.turns])
   const connect = () => { setChoice(undefined); setConnecting(true) }
   function create(project: string, name?: string) {
     setChoice(undefined)
@@ -177,7 +180,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         panels={{
           browser: code ? <CodePreview key={`${active?.id}:${active?.turns.length}`} language={code.language} content={code.content} /> :
             <div className="ats-empty">回复中的代码块会在这里预览。</div>,
-          changes: active ? <section className="ats-folder-panel" aria-label="项目目录">
+          changes: active ? <>
+          {previous && code && previous.language === code.language &&
+            <CodeChanges before={previous.content} after={code.content} language={code.language} />}
+          <section className="ats-folder-panel" aria-label="项目目录">
             <div className="ats-folder-heading">
               <Icon name={folder.label ? 'fopen' : 'folder'} />
               <div><small>{project?.name} · 当前任务</small>
@@ -195,7 +201,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </div>
             {folder.error && <p role="alert">{folder.error}</p>}
             {folder.preview && <FolderEntries {...folder} />}
-          </section> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
+          </section></> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <div className="ats-diagnostics">
             <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
             <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} {...replay} />
