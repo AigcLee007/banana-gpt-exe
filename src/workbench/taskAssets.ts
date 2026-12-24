@@ -24,3 +24,9 @@ export function taskAssets(turns: TextTurn[]) {
   }
   return entries
 }
+
+export function filterAssets(entries: ReturnType<typeof taskAssets>, language: string, query: string) {
+  const text = query.trim().toLowerCase()
+  return entries.filter(entry => (!language || entry.language === language) &&
+    (!text || entry.label.toLowerCase().includes(text) || entry.content.toLowerCase().includes(text)))
+}

@@ -1345,6 +1345,9 @@ html:has(#root > #atstudio) {
 #atstudio .ats-task-snippets { text-align: left; margin: 18px auto; max-width: 480px; }
 #atstudio .ats-task-snippets h3 { color: var(--text); font-weight: 600; margin-bottom: 10px; }
 #atstudio .ats-task-snippets select { max-width: 100%; }
+#atstudio .ats-task-snippets .ats-folder-buttons { margin-bottom: 10px; }
+#atstudio .ats-task-snippets button { margin: 0; font-size: var(--xs); }
+#atstudio .ats-task-snippets input { min-width: 0; flex: 1; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; }
 #atstudio .ats-task-snippets .ats-code { margin-top: 10px; max-height: 26vh; background: var(--soft); border-radius: 10px; padding: 14px; }
 #atstudio .ats-task-snippets select, #atstudio .ats-code-changes select, #atstudio .ats-code-head select, #atstudio .ats-replay select {
   background: var(--bg);
