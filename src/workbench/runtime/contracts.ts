@@ -56,6 +56,15 @@ export interface WorkbenchBridge {
   submitAgentText(job: {
     localId: string
     accountId: string
+    imageId: string
+    model: string
+    input: unknown
+    instructions: string
+    tools: Record<string, unknown>[]
+  }): Promise<import('../../types').ResponsesApiResponse>
+  submitAgentText(job: {
+    localId: string
+    accountId: string
     model: string
     input: { role: 'user' | 'assistant'; content: string }[]
   }, onDelta?: (text: string) => void): Promise<{ text: string }>

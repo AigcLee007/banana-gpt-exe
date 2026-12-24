@@ -677,25 +677,32 @@ export default function InputBar() {
   }, [appMode, effectiveSettings, activeProfile.id, agentImageModel])
   const showImageAccount = appMode === 'gallery' && currentActiveProfile.id !== 'portal-managed' && canUseImageAccount(activeProfile)
   const showAgentAccount = appMode === 'agent' && canUseAgentAccount(currentActiveProfile)
-  type Billing = 'legacy' | 'loading' | 'missing' | {accountId:string;mask:string;model:string}
+  type Billing = 'legacy' | 'loading' | 'missing' | {accountId:string;mask:string;model:string;textId?:string;textModel?:string}
   const [imageBilling, setImageBilling] = useState<Billing>('legacy')
   const [agentBilling, setAgentBilling] = useState<Billing>('legacy')
   const [toolBilling, setToolBilling] = useState<Billing>('legacy')
+  const [unified, setUnified] = useState(false)
   const toolRequest = useRef(0)
   useLayoutEffect(() => {
     toolRequest.current++
     setToolBilling('legacy')
+    setUnified(false)
   }, [appMode, activeAgentConversationId])
   const requiresTool = !!activeAgentConversation?.rounds.some(round => round.workbenchImageTool)
+  const unifiedMode = requiresTool ? !!activeAgentConversation?.rounds.some(round => round.workbenchUnified) : unified
   const toolSelected = appMode === 'agent' && (requiresTool || toolBilling !== 'legacy')
   const toolAvailable = showAgentAccount && canUseImageAccount(getActiveApiProfile(paramsNormalizationSettings))
-  const toolChoice = toolAvailable && typeof toolBilling === 'object' && toolBilling.model === agentImageModel ? toolBilling : undefined
-  async function selectToolAccount() {
+  const toolChoice = toolAvailable && typeof toolBilling === 'object' && toolBilling.model === agentImageModel &&
+    (unifiedMode ? toolBilling.textId && toolBilling.textModel === settings.agentTextModel : !toolBilling.textId) ? toolBilling : undefined
+  async function selectToolAccount(all = unifiedMode) {
     const request = ++toolRequest.current
     setToolBilling('loading')
     try {
       const { accountId, mask } = await window.workbench!.imageAccount()
-      if (request === toolRequest.current) setToolBilling({ accountId, mask, model: agentImageModel })
+      const text = all ? await window.workbench!.agentAccount() : undefined
+      if (all && !text?.accountId) throw Error()
+      if (request === toolRequest.current) setToolBilling({ accountId, mask, model: agentImageModel,
+        textId: text?.accountId, textModel: settings.agentTextModel })
     } catch { if (request === toolRequest.current) setToolBilling('missing') }
   }
   const billing = showAgentAccount ? agentBilling : imageBilling
@@ -711,7 +718,7 @@ export default function InputBar() {
       setBilling({...account,model:billingModel})
     } catch { setBilling('missing') }
   }
-  const hasSubmitApiConfig = toolSelected ? Boolean(toolChoice && !textOnly && currentActiveProfile.apiKey)
+  const hasSubmitApiConfig = toolSelected ? Boolean(toolChoice && !textOnly && (unifiedMode || currentActiveProfile.apiKey))
     : usingAccount || textOnly ? Boolean(chosen) : Boolean(activeProfile.apiKey)
   const canSubmit = Boolean(prompt.trim() && hasSubmitApiConfig && !activeAgentIsRunning && !compressingReferences)
   const submitButtonAriaLabel = activeAgentIsRunning
@@ -2407,12 +2414,23 @@ export default function InputBar() {
                   onChange={event => { if (event.target.checked) void selectToolAccount(); else setToolBilling('legacy') }} />
                 生图工具使用工作台账户
               </label>
-              <span aria-live="polite">{toolChoice ? `生图从 ${toolChoice.mask} 扣费，可多次调用。文字、标题和搜索仍用原配置。`
+              {toolSelected && <select aria-label="工作台扣费范围" value={unifiedMode ? 'all' : 'image'}
+                disabled={requiresTool || toolBilling === 'loading' || activeAgentIsRunning}
+                className="bg-transparent dark:bg-gray-900"
+                onChange={event => {
+                  const all = event.target.value === 'all'
+                  setUnified(all)
+                  void selectToolAccount(all)
+                }}>
+                <option value="image">仅生图</option>
+                <option value="all">文字、标题和生图</option>
+              </select>}
+              <span aria-live="polite">{toolChoice ? unifiedMode ? `统一从 ${toolChoice.mask} 扣费，可多次调用。联网搜索关闭。` : `生图从 ${toolChoice.mask} 扣费，可多次调用。文字、标题和搜索仍用原配置。`
                 : !toolAvailable ? '请切换到支持工作台生图的本站模型。'
                 : toolBilling === 'loading' ? '正在核对连接…'
                 : toolSelected ? '请重新选择工作台生图账户。' : '文字和生图可分别扣费。'}</span>
               {toolSelected && toolAvailable && toolBilling !== 'loading' &&
-                <button type="button" className="text-blue-500" disabled={activeAgentIsRunning} onClick={selectToolAccount}>选择生图账户</button>}
+                <button type="button" className="text-blue-500" disabled={activeAgentIsRunning} onClick={() => void selectToolAccount()}>选择生图账户</button>}
             </div>
           )}
           {(showImageAccount || showAgentAccount) && (
@@ -2430,7 +2448,7 @@ export default function InputBar() {
                   {AGENT_TEXT_MODELS.map(item => <option key={item.model} value={item.model}>{item.label}</option>)}
                 </select>
               )}
-              <span aria-live="polite">{toolSelected ? (currentActiveProfile.apiKey ? '文字使用设置中的 API 配置' : '请先在设置中配置文字请求的密钥') :
+              <span aria-live="polite">{toolSelected ? (unifiedMode ? settings.agentTextModel : currentActiveProfile.apiKey ? '文字使用设置中的 API 配置' : '请先在设置中配置文字请求的密钥') :
                 chosen ? showAgentAccount ? `账户 ${chosen.mask} 扣费 · 发送当前分支文本，不生图、不联网搜索` : `本站生图将从账户 ${chosen.mask} 扣费` :
                 billing === 'legacy' ? (textOnly ? '请重新选择工作台账户后继续对话' : '当前使用设置中的 API 配置') : billing === 'loading' ? '正在核对连接…' :
                 billing === 'missing' ? '请先在工作台连接中验证并保存密钥' : '模型已变更，请重新选择'}</span>

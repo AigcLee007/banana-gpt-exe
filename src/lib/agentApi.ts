@@ -689,7 +689,31 @@ async function parseAgentStreamResponse(
   }
 }
 
+export type ClassicAccount = { accountId: string; imageId: string }
+
+async function classicRequest(account: ClassicAccount, model: string, input: unknown, instructions: string,
+  tools: Record<string, unknown>[], signal: AbortSignal) {
+  const bridge = window.workbench
+  if (!bridge || signal.aborted) throw Error('工作台连接不可用，未提交。')
+  const localId = crypto.randomUUID()
+  const stop = () => { void bridge.cancelAgentText(localId).catch(() => {}) }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const payload = await bridge.submitAgentText({ ...account, localId, model, input, instructions, tools })
+    throwIfAborted(signal)
+    return payload
+  } catch (error) {
+    throwIfAborted(signal)
+    if (String(error).endsWith('MODEL_UNAVAILABLE')) throw Error('工作台账户未授权此文本模型。')
+    if (String(error).endsWith('STALE_PROFILE')) throw Error('工作台账户已变更，请核对记录后重新选择。')
+    throw Error('未能确认工作台请求结果，请先核对本站记录，避免重复扣费。')
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+
 export async function callAgentResponsesApi(opts: {
+  classicAccount?: ClassicAccount
   settings: AppSettings
   profile: ApiProfile
   params: TaskParams
@@ -714,6 +738,11 @@ export async function callAgentResponsesApi(opts: {
   signal?.addEventListener('abort', abortFromCaller, { once: true })
 
   try {
+    if (opts.classicAccount) {
+      const payload = await classicRequest(opts.classicAccount, getAgentTextModel(settings), input,
+        createAgentInstructions(settings), createAgentTools(params, profile, settings, maskDataUrl), controller.signal)
+      return { text: extractText(payload), images: [], outputItems: payload.output }
+    }
     const body: Record<string, unknown> = {
       model: getAgentTextModel(settings),
       reasoning: { effort: 'high' },
@@ -758,6 +787,7 @@ export async function callAgentResponsesApi(opts: {
 }
 
 export async function callAgentConversationTitleApi(opts: {
+  classicAccount?: ClassicAccount
   settings: AppSettings
   profile: ApiProfile
   prompt: string
@@ -781,6 +811,11 @@ export async function callAgentConversationTitleApi(opts: {
       content.push({ type: 'input_image', image_url: dataUrl })
     }
 
+    if (opts.classicAccount) {
+      const payload = await classicRequest(opts.classicAccount, getAgentTextModel(settings),
+        [{ role: 'user', content }], AGENT_TITLE_INSTRUCTIONS, [], controller.signal)
+      return parseAgentConversationTitleXml(extractText(payload))
+    }
     const response = await desktopApiFetch(buildApiUrl(profile.baseUrl, 'responses', proxyConfig, useApiProxy), {
       method: 'POST',
       headers: createHeaders(profile),

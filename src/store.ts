@@ -429,6 +429,7 @@ function normalizeAgentRound(value: unknown, fallbackIndex: number): AgentRound 
     id: round.id,
     ...(round.workbenchText === true ? { workbenchText: true } : {}),
     ...(round.workbenchImageTool === true ? { workbenchImageTool: true } : {}),
+    ...(round.workbenchUnified === true ? { workbenchUnified: true } : {}),
     ...(round.midjourneyParams && typeof round.midjourneyParams === 'object' ? { midjourneyParams: { ...round.midjourneyParams } } : {}),
     ...(typeof round.midjourneyModel === 'string' && isMidjourneyModel(round.midjourneyModel) ? { midjourneyModel: round.midjourneyModel } : {}),
     index: typeof round.index === 'number' ? round.index : fallbackIndex + 1,
@@ -2546,6 +2547,7 @@ async function generateAgentConversationTitle(
   requestSettings: AppSettings,
   activeProfile: ApiProfile,
   fallbackTitle: string,
+  classicAccount?: import('./lib/agentApi').ClassicAccount,
 ) {
   useStore.setState((state) => {
     const next = { ...state.agentGeneratingTitleIds, [conversationId]: true as const }
@@ -2554,6 +2556,7 @@ async function generateAgentConversationTitle(
   try {
     const imageDataUrls = await readAgentImageDataUrls(inputImageIds)
     const title = await callAgentConversationTitleApi({
+      classicAccount,
       settings: requestSettings,
       profile: activeProfile,
       prompt,
@@ -3176,11 +3179,18 @@ async function buildAgentApiInput(conversation: AgentConversation, currentRound:
   return input
 }
 
-export async function submitAgentMessage(account?: { accountId: string }, imageTool?: { accountId: string; model: string }) {
+type AgentImageChoice = { accountId: string; model: string; textId?: string }
+
+export async function submitAgentMessage(account?: { accountId: string }, imageTool?: AgentImageChoice) {
   const state = useStore.getState()
   const { settings, prompt, inputImages, maskDraft, params, showToast } = state
   const normalizedSettings = normalizeSettings(settings)
-  const source = account ? nativeTextSettings(normalizedSettings.agentTextModel) : normalizedSettings
+  const classicAccount = imageTool?.textId ? { accountId: imageTool.textId, imageId: imageTool.accountId } : undefined
+  const source = classicAccount ? {
+    ...nativeTextSettings(normalizedSettings.agentTextModel), agentImageModel: imageTool!.model,
+    agentMaxToolRounds: normalizedSettings.agentMaxToolRounds,
+    agentMathFormattingPrompt: normalizedSettings.agentMathFormattingPrompt,
+  } : account ? nativeTextSettings(normalizedSettings.agentTextModel) : normalizedSettings
   const activeProfile = createFixedAgentProfile(getActiveApiProfile(source))
 
   if (activeProfile.provider !== 'openai' || activeProfile.apiMode !== 'responses') {
@@ -3200,7 +3210,9 @@ export async function submitAgentMessage(account?: { accountId: string }, imageT
     const image = getActiveApiProfile(createAgentImageSettings(normalizedSettings))
     if (account || !imageTool.accountId || !canUseAgentAccount(getActiveApiProfile(normalizedSettings)) ||
         !canUseImageAccount(image) || imageTool.model !== image.model ||
-        (await window.workbench!.imageAccount().catch(() => null))?.accountId !== imageTool.accountId) {
+        (await window.workbench!.imageAccount().catch(() => null))?.accountId !== imageTool.accountId ||
+        (imageTool.textId !== undefined && (!classicAccount ||
+          (await window.workbench!.agentAccount().catch(() => null))?.accountId !== classicAccount.accountId))) {
       showToast('工作台生图账户或模型已变更，请重新选择。', 'error')
       return
     }
@@ -3216,7 +3228,7 @@ export async function submitAgentMessage(account?: { accountId: string }, imageT
       return
     }
   }
-  if (!account && validateApiProfile(activeProfile)) {
+  if (!account && !classicAccount && validateApiProfile(activeProfile)) {
     showToast(`请先完善请求 API 配置：${validateApiProfile(activeProfile)}`, 'error')
     state.setShowSettings(true)
     return
@@ -3230,6 +3242,7 @@ export async function submitAgentMessage(account?: { accountId: string }, imageT
 
   const conversation = getActiveAgentConversation()
   if (conversation.rounds.some(round => Boolean(round.workbenchText) !== Boolean(account) ||
+      Boolean(round.workbenchUnified) !== Boolean(classicAccount) ||
       Boolean(round.workbenchImageTool) !== Boolean(imageTool))) {
     showToast('请使用本对话原有的密钥模式，或新建对话后切换。', 'error')
     return
@@ -3298,6 +3311,7 @@ export async function submitAgentMessage(account?: { accountId: string }, imageT
     id: roundId,
     ...(account ? { workbenchText: true } : {}),
     ...(imageTool ? { workbenchImageTool: true } : {}),
+    ...(classicAccount ? { workbenchUnified: true } : {}),
     ...(!account && isMidjourneyModel(getActiveApiProfile(imageParamSettings).model) ? { midjourneyParams: { ...normalizedParams }, midjourneyModel: getActiveApiProfile(imageParamSettings).model } : {}),
     index: shouldAppendToEditingRound && editingRound ? editingRound.index : parentPath.length + 1,
     parentRoundId,
@@ -3358,7 +3372,7 @@ export async function submitAgentMessage(account?: { accountId: string }, imageT
   state.setAgentEditingRoundId(null)
 
   if (fallbackTitle && !account) {
-    void generateAgentConversationTitle(conversation.id, trimmedPrompt, inputImageIds, requestSettings, activeProfile, fallbackTitle)
+    void generateAgentConversationTitle(conversation.id, trimmedPrompt, inputImageIds, requestSettings, activeProfile, fallbackTitle, classicAccount)
   }
 
   void executeAgentRound(conversation.id, roundId, normalizedParams, requestSettings, activeProfile, account?.accountId, imageTool)
@@ -3490,7 +3504,7 @@ async function executeAgentRound(
   requestSettings: AppSettings,
   activeProfile: ApiProfile,
   agentAccountId?: string,
-  imageTool?: { accountId: string; model: string },
+  imageTool?: AgentImageChoice,
 ) {
   const startedAt = Date.now()
   const controller = new AbortController()
@@ -3515,6 +3529,7 @@ async function executeAgentRound(
     const assistantMessageId = existingAssistantMessage?.id ?? genId()
     const shouldStreamAssistantMessage = Boolean(agentAccountId) || activeProfile.streamImages === true
     if (Boolean(round.workbenchImageTool) !== Boolean(imageTool)) throw Error('请重新选择工作台生图账户。')
+    if (Boolean(round.workbenchUnified) !== Boolean(imageTool?.textId)) throw Error('请重新选择工作台统一账户。')
     const imageRequestSettings = createAgentImageSettings(imageTool
       ? { ...nativeTextSettings(requestSettings.agentTextModel), agentImageModel: imageTool.model }
       : requestSettings)
@@ -3921,6 +3936,7 @@ async function executeAgentRound(
               appendAgentAssistantMessageContent(conversationId, assistantMessageId, delta)
           })
         : await callAgentResponsesApi({
+        classicAccount: imageTool?.textId ? { accountId: imageTool.textId, imageId: imageTool.accountId } : undefined,
         settings: requestSettings,
         profile: activeProfile,
         params,

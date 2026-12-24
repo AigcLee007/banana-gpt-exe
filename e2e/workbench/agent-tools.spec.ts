@@ -1,16 +1,29 @@
 import { _electron, expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
-test('classic tools keep legacy text separate from imported image credentials', async ({}, info) => {
+for (const unified of [false, true]) test(unified ? 'classic unified account handles title and two tool results without legacy credentials'
+  : 'classic tools keep legacy text separate from imported image credentials', async ({}, info) => {
   const app = await _electron.launch({ args: ['--user-data-dir=' + info.outputPath('profile'), '.'],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' } })
   try {
     await app.evaluate(() => {
       const images: string[] = []
       Reflect.set(globalThis, 'images', images)
+      const turns: string[][] = []
+      Reflect.set(globalThis, 'turns', turns)
       globalThis.fetch = async (url, init) => {
         if (new Headers(init?.headers).get('Authorization') !== 'Bearer offline-images-2222') throw Error('wrong login')
-        if (url === 'https://vip.aittco.com/v1/models') return Response.json({ data: [{ id: 'gemini-3-pro-image-preview' }] })
+        if (url === 'https://vip.aittco.com/v1/models') return Response.json({ data: ['gemini-3-pro-image-preview', 'gpt-6-astra', 'gpt-6.1-sol'].map(id => ({ id })) })
+        if (url === 'https://vip.aittco.com/v1/responses') {
+          const body = JSON.parse(String(init?.body))
+          if (body.tools) turns.push(body.input.filter((item: { type: string }) => item.type === 'function_call_output')
+            .map((item: { call_id: string }) => item.call_id))
+          const n = body.tools ? turns.length : 0
+          if (n > 3) return new Response(null, { status: 502 })
+          return Response.json({ status: 'completed', output: [n === 1 || n === 2 ?
+            { type: 'function_call', name: 'generate_image', call_id: 'c' + n, arguments: JSON.stringify({ id: 'i' + n, prompt: 'cup' + n }) }
+            : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: n ? '两次生成完成' : '<title>茶杯设计</title>' }] }] })
+        }
         if (url !== 'https://vip.aittco.com/v1beta/models/gemini-3-pro-image-preview:generateContent') throw Error('wrong route')
         images.push(JSON.parse(String(init?.body)).contents[0].parts[0].text)
         if (images.length > 3) return new Response(null, { status: 502 })
@@ -22,13 +35,13 @@ test('classic tools keep legacy text separate from imported image credentials', 
     await page.route(/^https?:/, route => route.abort())
     const open = page.locator('[data-wb="nav"],[data-wb="top"]').getByRole('button', { name: '打开经典 Agent' })
     await expect(open).toBeVisible()
-    await page.evaluate(async () => {
+    await page.evaluate(async unified => {
       await window.workbench!.importProfile('offline-images-2222')
-      const old = { id: 'old', name: '旧配置', provider: 'openai', baseUrl: 'https://vip.aittco.com', apiKey: 'offline-text-1111' }
+      const old = { id: 'old', name: '旧配置', provider: 'openai', baseUrl: 'https://vip.aittco.com', apiKey: unified ? '' : 'offline-text-1111' }
       localStorage.setItem('gpt-image-playground', JSON.stringify({ version: 2, state: { settings: {
         ...old, profiles: [old], activeProfileId: old.id, agentImageModel: 'gemini-3-pro-image-preview', agentEnterSubmit: true,
       }, dismissedCodexCliPrompts: [old.baseUrl + '\n' + old.apiKey] } }))
-    })
+    }, unified)
     await page.reload()
     await open.click()
     await page.evaluate(() => {
@@ -36,6 +49,7 @@ test('classic tools keep legacy text separate from imported image credentials', 
       const original = window.fetch
       window.fetch = async (url, init) => {
         if (String(url) !== '/desktop-api-proxy') return original(url, init)
+        Reflect.set(window, 'legacyAttempt', true)
         const headers = new Headers(init?.headers)
         if (!headers.get('X-Desktop-Api-Target')?.endsWith('/responses') || headers.get('Authorization') !== 'Bearer offline-text-1111') throw Error('wrong text login')
         const title = !JSON.parse(String(init?.body)).tools
@@ -49,6 +63,21 @@ test('classic tools keep legacy text separate from imported image credentials', 
     })
     await page.locator('[data-agent-tool-billing]').getByRole('checkbox').check()
     const prompt = page.locator('[data-input-bar] [contenteditable=true]').first()
+    if (unified) {
+      await page.getByLabel('工作台扣费范围').selectOption('all')
+      await expect(page.getByText(/统一从/)).toBeVisible()
+      await prompt.fill('生成两个杯子')
+      await prompt.press('Enter')
+      await expect(page.getByText('两次生成完成', { exact: true }).first()).toBeVisible({ timeout: 8000 })
+      await expect(page.getByText('茶杯设计', { exact: true }).first()).toBeVisible()
+      expect(await app.evaluate(() => Reflect.get(globalThis, 'images'))).toEqual(['cup1', 'cup2'])
+      await prompt.fill('再来一次')
+      await prompt.press('Enter')
+      await expect(page.getByText(/未能确认工作台请求结果/).first()).toBeVisible()
+      expect(await app.evaluate(() => Reflect.get(globalThis, 'turns'))).toEqual([[], ['c1'], ['c1', 'c2'], ['c1', 'c2']])
+      expect(await page.evaluate(() => Reflect.get(window, 'legacyAttempt'))).toBeUndefined()
+      return
+    }
     for (const n of [2, 4]) {
       await prompt.fill('生图' + n)
       await prompt.press('Enter')

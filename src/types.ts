@@ -293,6 +293,7 @@ export interface AgentRound {
   id: string
   workbenchText?: true
   workbenchImageTool?: true
+  workbenchUnified?: true
   /** Actual Midjourney line selected when this round was submitted. */
   midjourneyModel?: string
   /** Midjourney generation settings for history/regeneration; never contains credentials. */
