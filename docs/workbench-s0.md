@@ -10,6 +10,44 @@
 | 安装环境隔离 | 以往 Windows 独立临时目录实验验证了部分文件边界 | 在安装环境验证文件、进程树、网络和窗口授权，分别记录 Windows x64、Mac arm64 和 x64。证据不足的平台保持本机工具关闭 |
 | 缺口处置 | 现有终端明确标记离线示例 | 分开记录调试目录、安装包和真实线路结果。未完成项继续跟踪，不以模拟结果替代 |
 
+## 第 116 批集中验收
+
+2026-12-24，Windows x64，代码基线 `39c433f`，体验入口 `3559456`，验收对象为 `r116-pack` 的 `0.4.6-banana.28`。本轮按上表五项退出条件签收。后续素材、审批等功能迭代独立跟踪。
+
+**结论：Windows 免安装与离线体验有条件通过，S0 整体暂不签收。** 本轮未发现可稳定复现的体验阻塞问题。保留一次截图超时待观察。仅供内部体验，真实本机工具保持关闭，未验证线路不进入正式目录。未进行付费联测、部署、正式发布或下载站切换。
+
+### 桌面与浏览器验收
+
+使用独立测试配置和拦截请求的固定数据。实际启动 Windows EXE，检查工作台与经典入口、项目和草稿重开、账户切换、素材预览、停止与暂停、强制退出后重启两次不重发、视频恢复。浏览器检查 1024×700、1280×860、1920×1080 的输入区和面板，切换四栏保留输入。抽看桌面、聚焦、会话、素材、示例构图与恢复截图，未见整屏空白或主要控件被遮挡。浅色、深色、模型菜单像素差异分别为 0.628%、0.635%、0.767%，均低于 1%。生成与视频任务使用模拟响应，未验证真实出图、出片或扣费。
+
+全套首轮 48 项通过、1 项失败。`image-account.spec.ts:106` 在 `nano-banana-2.1-L` 重选账户后等待输入区稳定以截图，约 30 秒超时，未执行后续生成及编辑。未修改代码或放宽断言，单进程独立复测三次均通过，包括生成、编辑、请求次数和本地记录检查。首次超时原因未定。证据保留在本机 `output/workbench/s0-review/` 的 `e2e.log`、`screens/`、`retest.log`、`retest/`、`overview.png`。
+
+```powershell
+$env:WORKBENCH_PACKED_EXE=(Resolve-Path 'output/workbench/r116-pack/win-unpacked/艾特智绘.exe').Path
+npx playwright test -c e2e/workbench/playwright.config.ts --workers=2 --output output/workbench/s0-repeat/full
+npx playwright test -c e2e/workbench/playwright.config.ts image-account.spec.ts -g 'nano-banana-2.1-L' --workers=1 --repeat-each=3 --output output/workbench/s0-repeat/retest
+```
+
+### 本机证据
+
+- `npm test -- --maxWorkers=3` 共 160 个文件，2422 通过、3 跳过。`npm run build` 成功，仍有浏览器数据和包体积提示。`node --test scripts/workbench/*.test.mjs scripts/workbench/checkpoint.integration.mjs` 19 通过，包含 Windows 证据判定测试。三种原生协议使用固定响应，审批与额度只验证本地逻辑。
+- 启动器 `--check` 通过。初次用新构建直接核对旧包，因 `DesktopWorkbench` 资源名不同失败。`vite.config.ts` 会注入构建时间及提交号。包内 `dist/version.json` 记录 `0b748ff`、`2026-12-24T14:33:37.987Z`。在临时配置中固定这两个值，重新构建当前前端，配合当前 `electron/` 和 `package.json` 运行 `check-packed.mjs`，134 文件逐字节一致，包括 `f6a2019` 的主进程锁额改动。包内前端提交号不能单独用来识别整包。ASAR 指纹见下方第 116 批记录。
+- 从体验包副本用 `electron-builder --prepackaged`、`--publish never` 构建本地未签名 NSIS。`check-nsis.mjs` 核对清单、大小、SHA-512 和内嵌主程序、ASAR 通过。安装包 130359308 字节，SHA-256 `a1e1785c2a0d0984c772162a96b34cc180a345712e608a68b272090fe6880f03`。本机未找到 Windows Sandbox，未执行系统安装或覆盖升级。
+- `node --test scripts/workbench/windows-*.integration.mjs` 三份独立实验共 84 通过、2 跳过。系统拒绝创建文件及目录符号链接。AppContainer 相邻目录边界、进程树清理已观察到，IPv4 回环超时，网络隔离仍未证实。
+- `codex-offline.mjs` 使用 `0.180.0-alpha.5.1`，11 个协议方法和事件及初始化通过，模型轮次为零。`check-probes.mjs` 退出码 1，三份真实报告缺失或无效。
+
+### 签收条件
+
+以下七项按验收对象分列。完成后复核对应证据，保留原始失败和复测记录。
+
+- [ ] Responses 真实路由、账户权限、连续两次工具、取消、断流及对账。
+- [ ] Messages 同项实测及对账。
+- [ ] Gemini 同项实测及对账。
+- [ ] Codex 实际文件修改、命令批准与拒绝、中断恢复及对账。
+- [ ] Windows x64 隔离测试机安装后验证文件、进程树、网络和窗口授权，补测两类符号链接。
+- [ ] Mac Apple 芯片按[实机清单](workbench-mac-acceptance.md)验收安装与权限。
+- [ ] Mac Intel 按同一清单独立验收。
+
 ## 联测前置条件
 
 1. 网关负责人提供隔离组、获准模型、单价、测试额度和停止阈值。测试人员在受控客户端选择全权限、受限、已撤销三类测试账户。禁止在报告中写入凭据、请求正文或原始网络包。

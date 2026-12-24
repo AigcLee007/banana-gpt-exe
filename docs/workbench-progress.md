@@ -7,6 +7,7 @@
 | 项目 | 最近一次核对结果 |
 | --- | --- |
 | 核对日期 | 2026-12-24 |
+| [S0 集中验收](workbench-s0.md#第-116-批集中验收) | `39c433f` 基线，Windows 免安装及离线体验有条件通过。2422 通过、3 跳过，构建成功，脚本 19 通过，Windows 集成 84 通过、2 跳过。端到端 48 通过、1 截图超时，单独复测 3 次均通过。134 文件一致，本地 NSIS 内容核验通过。S0 仍待三协议、Codex 和三种安装环境共七项实测，未安装、部署或发布 |
 | 开发位置 | `D:\gpt-iamge-2`，开发分支 `codex/workbench-v1`，跟踪 `origin/codex/workbench-v1`。从 `main@5e4c1d88e7f4` 建立，包版本 `0.4.6-banana.28`。1.0 是产品代称 |
 | 第 112–116 批 | `6a8178b`、`e8816a0` 删除期间阻止同一主进程绑定，`f6a52f5`、`0b748ff` 本机 WebM 解码与视频索引按需回填，`f6a2019` 日志事务锁额和离线审批去重。多进程保护、完整审批与网络提交待补 |
 | 第 116 批验证 | 清理第 107 批旧文件和 Vite 缓存约 493 MiB。2422 通过、3 跳过，构建成功。离线脚本 18 项、Windows 与浏览器定向 16 项通过。`3559456` 启动 `r116-pack`，134 文件一致，D 盘余约 3.67 GiB。S0 未通过，未部署或发布。详见 [S0 记录](workbench-s0.md) |
@@ -128,6 +129,8 @@
 | 上线状态 | 仅备份开发代码和资料，未合入 `main`、未部署服务器。Windows 免安装调试目录和 NSIS 测试包仅在本地，未构建或发布正式安装包、未切换下载站清单 |
 
 ## 下一次开始
+
+S0 验收优先按照[七项签收条件](workbench-s0.md#签收条件)补证。先在可还原的 Windows x64 测试环境完成安装和权限验证。下列第 117 批为另行安排的功能工作，不影响本次验收范围。
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
 2. 第 117 批先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先沿[创作 C2/C3](superpowers/plans/2026-12-23-workbench-media.md)补齐跨进程删除保护、绑定前复查及旧媒体批量回填。离线验证审批快照生成、提交前登记与中断后查单。先运行 `npm test -- src/lib/mediaRetention.test.ts src/workbench/ProjectAssets.test.tsx src/workbench/media src/workbench/runtime/journal.test.ts`，再用独立测试目录复测 `project-assets.spec.ts`、`retention.spec.ts`、`history.spec.ts`、`projects.spec.ts`、`runtime.spec.ts` 和 `text-chat.spec.ts`。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。真实网关联测等待另行授权及预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
