@@ -1346,6 +1346,15 @@ html:has(#root > #atstudio) {
   cursor: pointer;
   display: list-item;
 }
+#atstudio .ats-replay li[data-status='failed'] span {
+  color: var(--red);
+}
+#atstudio .ats-replay li[data-status='completed'] span {
+  color: var(--green);
+}
+#atstudio .ats-replay li:not([data-status]) span {
+  color: var(--sub);
+}
 #atstudio .ats-replay details p {
   color: var(--sub);
   font-size: 0.9em;

@@ -1,66 +1,67 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { scenarios, tools, type Scenario } from './toolSimulation'
+import type { toolSessions } from './toolSessions'
+import type { ToolView } from './toolTimeline'
 
-const scenarios = {
-  TOOL_USAGE_UNKNOWN: ['用量未知', '已暂停 · 本轮缺少用量数据。请核对用量后再发起任务。'],
-  TOOL_BUDGET: ['预算耗尽', '已暂停 · 已用完 2,000 个令牌。请缩小任务范围或调整预算。'],
-  completed: ['正常完成', '回放完成 · 已生成预览。'],
+const labels = { completed: '已完成', cancelled: '已停止', failed: '失败', running: '进行中' }
+const messages = {
+  cancelled: '回放已停止',
+  running: '正在回放…',
+  completed: '回放完成 · 已生成预览。',
+  failed: '回放失败 · 预览参数无效。',
 }
-const calls = [
-  ['检查画布尺寸', '示例画布为 1920 × 1080 像素。'],
-  ['生成构图预览', '示例预览为 480 × 270 像素。'],
-]
 
-export function ToolReplay() {
-  const [scenario, setScenario] = useState<keyof typeof scenarios>('TOOL_USAGE_UNKNOWN')
-  const [step, setStep] = useState(0)
-  const [stopped, setStopped] = useState(false)
-  // Each simulated call has a start and a finish. Check usage before the second call.
-  const end = scenario === 'completed' ? 4 : 2
-  const running = !stopped && step > 0 && step < end
+export function ToolReplay({ open, task }: { open: ReturnType<typeof toolSessions>, task: string }) {
+  const [scenario, setScenario] = useState<Scenario>('TOOL_USAGE_UNKNOWN')
+  const [view, setView] = useState<ToolView>()
+  const session = useRef<ReturnType<typeof open> | null>(null)
   useEffect(() => {
-    if (!running) return
-    const timer = window.setTimeout(() => setStep(step + 1), 900)
-    return () => window.clearTimeout(timer)
-  }, [running, step])
-
+    const current = open(task, (choice, next) => {
+      setScenario(choice)
+      setView(next)
+    })
+    session.current = current
+    return () => current.close()
+  }, [open, task])
+  const running = view?.status === 'running'
+  const paused = view?.status === 'paused'
   return (
     <section className="ats-replay" aria-label="工具回放">
       <h2>工具回放 <span>离线模拟</span></h2>
       <p>仅使用示例数据，不调用工具，不产生费用。</p>
       <div className="ats-replay-controls">
         <select aria-label="模拟情景" disabled={running} value={scenario} onChange={event => {
-          setScenario(event.target.value as keyof typeof scenarios)
-          setStep(0)
-          setStopped(false)
+          session.current?.reset()
+          setScenario(event.target.value as Scenario)
+          setView(undefined)
         }}>
-          {Object.entries(scenarios).map(([code, [label]]) => <option key={code} value={code}>{label}</option>)}
+          {Object.entries(scenarios).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
         </select>
-        <button onClick={() => {
-          if (running) setStopped(true)
-          else {
-            setStopped(false)
-            setStep(1)
-          }
-        }}>
-          {!running && <Icon name={step ? 'refresh' : 'play'} />}
-          {running ? '停止回放' : step ? '重新回放' : '开始回放'}
+        <button onClick={() => running ? session.current?.stop() : session.current?.start(scenario)}>
+          {!running && <Icon name={view ? 'refresh' : 'play'} />}
+          {running ? '停止回放' : view ? '重新回放' : '开始回放'}
         </button>
       </div>
-      {step > 0 && <ol>
-        {calls.map(([name, result], index) => {
-          const progress = step - index * 2
-          const status = progress >= 2 ? '已完成' : progress <= 0 ? '未启动' : stopped ? '已停止' : '进行中'
-          return <li key={name}>
-            {progress >= 2 ? <details>
+      {view && <ol>
+        {tools.map(({ toolCallId, name }) => {
+          const call = view.calls.find(item => item.id === toolCallId)
+          return <li key={toolCallId} data-status={call?.status}>
+            {call?.result ? <details>
               <summary>{name}</summary>
-              <p>{result}</p>
+              <p>{call.result}</p>
             </details> : name}
-            <span>{status}</span>
+            <span>{!call ? '未启动' : call.status === 'running' ? `进行中 ${call.progress}%` : labels[call.status]}</span>
           </li>
         })}
       </ol>}
-      <p role="status">{stopped ? '回放已停止' : running ? '正在回放…' : step ? scenarios[scenario][1] : ''}</p>
+      <p role="status">{view && (view.status === 'paused'
+        ? view.reason === 'TOOL_BUDGET' ? '已暂停 · 已用完 2,000 个示例令牌。' : '已暂停 · 本轮缺少用量数据。'
+        : messages[view.status])}</p>
+      {paused && <div className="ats-replay-controls">
+        <button onClick={() => session.current?.stop()}>停止回放</button>
+        <button onClick={() => session.current?.resume()}><Icon name="play" />继续模拟</button>
+      </div>}
     </section>
   )
 }

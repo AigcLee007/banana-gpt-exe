@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { toolSessions } from './toolSessions'
 import { useStore } from '../store'
 import { CodePreview, firstCodeBlock, TextPicker, TextTimeline, type TextChoice } from './TextChat'
 import { taskTitle, useTextWorkspace } from './useTextWorkspace'
@@ -60,6 +61,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const [choice, setChoice] = useState<TextChoice>()
   const workspace = useTextWorkspace(generation, prompt, setPrompt)
   const { active, login, snapshot, session, warning, folder } = workspace
+  const openReplay = useMemo(() => toolSessions(), [profileId, generation, session])
+  const replayTask = JSON.stringify([active?.project, active?.id])
   const project = snapshot?.projects.find(p => p.id === active?.project)
   const running = active?.turns.at(-1)?.status === 'running'
   const completed = active?.turns.slice().reverse().find(turn => turn.status === 'done')
@@ -184,7 +187,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </section> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <div className="ats-diagnostics">
             <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
-            <ToolReplay key={JSON.stringify([profileId, generation, active?.project, active?.id])} />
+            <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} open={openReplay} task={replayTask} />
           </div>,
           library: (
             <div className="ats-empty">
