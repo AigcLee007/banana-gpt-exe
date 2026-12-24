@@ -320,6 +320,9 @@ export default defineConfig(({ command }) => {
     },
     server: {
       host: true,
+      // Electron profiles and project fixtures are rewritten during desktop tests.
+      // Watching them can keep Windows directory handles open across rename checks.
+      watch: { ignored: ['**/output/workbench/**'] },
       proxy:
         devProxyConfig?.enabled
           ? {
