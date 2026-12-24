@@ -31,3 +31,37 @@ it.each(['{', 'null', '[]'])('rejects invalid Messages arguments %s', partial =>
   p.event(delta(partial))
   expect(() => p.event(stop)).toThrow()
 })
+function thinking() {
+  const p = messages('route', [], { tools, history: [] })
+  p.event({ type: 'message_start', message: { role: 'assistant', content: [] } })
+  expect(p.event({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } })).toEqual({})
+  return p
+}
+it('keeps signed and redacted blocks private and in tool continuation order', () => {
+  const p = thinking()
+  for (const delta of [{ type: 'thinking_delta', thinking: 'private' }, { type: 'signature_delta', signature: 'sig' }]) {
+    expect(p.event({ type: 'content_block_delta', index: 0, delta })).toEqual({})
+  }
+  p.event({ type: 'content_block_stop', index: 0 })
+  const hidden = { type: 'redacted_thinking', data: 'opaque' }
+  expect(p.event({ type: 'content_block_start', index: 1, content_block: hidden })).toEqual({})
+  p.event(stop)
+  const call = { type: 'tool_use', id: 'a', name: 'lookup', input: {} }
+  p.event({ type: 'content_block_start', index: 2, content_block: call })
+  p.event({ type: 'content_block_stop', index: 2 })
+  p.event({ type: 'message_delta', delta: { stop_reason: 'tool_use' } })
+  const { result } = p.event({ type: 'message_stop' })
+  expect(JSON.stringify(result)).not.toMatch(/private|opaque|sig/)
+  expect(result.continuation(new Map())[0].content).toEqual([{ type: 'thinking', thinking: 'private', signature: 'sig' }, hidden, call])
+})
+it('rejects unsigned, oversized or out-of-order thinking and hidden-only answers', () => {
+  const p = thinking()
+  const send = (delta: unknown) => p.event({ type: 'content_block_delta', index: 0, delta })
+  expect(() => p.event({ type: 'content_block_stop', index: 0 })).toThrow()
+  expect(() => send({ type: 'thinking_delta', thinking: 'x'.repeat(262145) })).toThrow()
+  expect(() => send({ type: 'signature_delta', signature: ' ' })).toThrow()
+  send({ type: 'signature_delta', signature: 'sig' })
+  expect(() => send({ type: 'thinking_delta', thinking: 'late' })).toThrow()
+  p.event({ type: 'content_block_stop', index: 0 })
+  expect(() => p.event({ type: 'message_delta', delta: { stop_reason: 'end_turn' } })).toThrow()
+})

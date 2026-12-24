@@ -2,6 +2,12 @@
 module.exports = function messages(model, input, session) {
   let phase = 'start', index = 0
   const blocks = [], calls = []
+  let hiddenSize = 0, visible = false
+  function hidden(value, required = false) {
+    if (typeof value !== 'string' || (required && !value.trim()) || hiddenSize + value.length > 262144) throw Error()
+    hiddenSize += value.length
+    return value
+  }
   let partial = '', inputTokens, outputTokens
   const body = { model, messages: input, max_tokens: 4096, stream: true }
   if (session) {
@@ -22,6 +28,18 @@ module.exports = function messages(model, input, session) {
           inputTokens = frame.message.usage?.input_tokens
           return {}
         case 'content_block_start':
+          if (phase !== 'between' || frame.index !== index) throw Error()
+          if (frame.content_block?.type === 'thinking') {
+            const { thinking, signature = '' } = frame.content_block
+            blocks.push({ type: 'thinking', thinking: hidden(thinking), signature: hidden(signature, signature !== '') })
+            phase = 'thinking'
+            return {}
+          }
+          if (frame.content_block?.type === 'redacted_thinking') {
+            blocks.push({ type: 'redacted_thinking', data: hidden(frame.content_block.data, true) })
+            phase = 'redacted'
+            return {}
+          }
           if (session && frame.content_block?.type === 'tool_use') {
             const { id, name, input } = frame.content_block
             if (phase !== 'between' || frame.index !== index || !input || typeof input !== 'object' ||
@@ -35,9 +53,18 @@ module.exports = function messages(model, input, session) {
           if (phase !== 'between' || frame.index !== index || frame.content_block?.type !== 'text' ||
               typeof frame.content_block.text !== 'string') throw Error()
           phase = 'text'
-          if (session) blocks.push({ type: 'text', text: frame.content_block.text })
+          visible ||= !!frame.content_block.text.trim()
+          blocks.push({ type: 'text', text: frame.content_block.text })
           return { delta: frame.content_block.text }
         case 'content_block_delta':
+          if (phase === 'thinking') {
+            if (frame.index !== index) throw Error()
+            const block = blocks[index]
+            if (frame.delta?.type === 'signature_delta') block.signature += hidden(frame.delta.signature, true)
+            else if (!block.signature && frame.delta?.type === 'thinking_delta') block.thinking += hidden(frame.delta.thinking)
+            else throw Error()
+            return {}
+          }
           if (phase === 'tool') {
             if (frame.index !== index || frame.delta?.type !== 'input_json_delta' ||
                 typeof frame.delta.partial_json !== 'string') throw Error()
@@ -48,9 +75,11 @@ module.exports = function messages(model, input, session) {
           if (phase !== 'text' || frame.index !== index || frame.delta?.type !== 'text_delta' ||
               typeof frame.delta.text !== 'string') throw Error()
           if (session) blocks[index].text += frame.delta.text
+          visible ||= !!frame.delta.text.trim()
           return { delta: frame.delta.text }
         case 'content_block_stop':
-          if (frame.index !== index || !['text', 'tool'].includes(phase)) throw Error()
+          if (frame.index !== index || !['text', 'tool', 'thinking', 'redacted'].includes(phase)) throw Error()
+          if (phase === 'thinking' && !blocks[index].signature) throw Error()
           if (phase === 'tool') {
             const block = blocks[index]
             if (partial) block.input = JSON.parse(partial)
@@ -61,7 +90,7 @@ module.exports = function messages(model, input, session) {
           phase = 'between'
           return {}
         case 'message_delta':
-          if (phase !== 'between' || !index || frame.delta?.stop_reason !== (calls.length ? 'tool_use' : 'end_turn')) throw Error()
+          if (phase !== 'between' || (!visible && !calls.length) || frame.delta?.stop_reason !== (calls.length ? 'tool_use' : 'end_turn')) throw Error()
           outputTokens = frame.usage?.output_tokens
           phase = 'finished'
           return {}
