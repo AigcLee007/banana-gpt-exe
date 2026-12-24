@@ -8,6 +8,7 @@ import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
 import { Icon } from './Icon'
 import { LocalCheck } from './LocalCheck'
+import { ToolReplay } from './ToolReplay'
 
 interface Props {
   prompt: string
@@ -181,7 +182,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             {folder.error && <p role="alert">{folder.error}</p>}
             {folder.preview && <FolderEntries {...folder} />}
           </section> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
-          terminal: <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />,
+          terminal: <div className="ats-diagnostics">
+            <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
+            <ToolReplay key={JSON.stringify([profileId, generation, active?.project, active?.id])} />
+          </div>,
           library: (
             <div className="ats-empty">
               <button onClick={() => onLegacy('gallery')}>打开图库</button>
@@ -189,7 +193,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </div>
           ),
         }}
-        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检', library: '本地创作记录' }}
+        status={{ browser: code ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: '本地创作记录' }}
       />
     </>
   )

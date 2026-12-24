@@ -1,6 +1,45 @@
 import { _electron, expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 
+test('offline tool replay stops, pauses before the next call and restarts cleanly', async ({}, info) => {
+  const profile = '--user-data-dir=' + info.outputPath('replay-profile')
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
+  const app = await _electron.launch({
+    executablePath,
+    args: executablePath ? [profile] : [profile, '.'],
+    env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('tab', { name: '终端' }).click()
+    const panel = page.getByRole('region', { name: '工具回放' })
+    const scenario = panel.getByRole('combobox')
+    const start = panel.getByRole('button', { name: '开始回放' })
+    await start.click()
+    await expect(scenario).toBeDisabled()
+    await panel.getByText('停止回放').click()
+    await expect(panel.getByRole('status')).toHaveText('回放已停止')
+    await panel.getByText('重新回放').click()
+    await expect(panel.getByRole('status')).toContainText('缺少用量数据')
+    await expect(panel.getByText('未启动')).toBeVisible()
+    await panel.getByText('检查画布尺寸').click()
+    await expect(panel.getByText(/1920 × 1080/)).toBeVisible()
+    await panel.screenshot({ path: info.outputPath('tool-replay.png') })
+    await scenario.selectOption('TOOL_BUDGET')
+    await expect(panel.getByRole('listitem')).toHaveCount(0)
+    await start.click()
+    await expect(panel.getByRole('status')).toContainText('已用完')
+    await expect(panel.getByText('未启动')).toBeVisible()
+    await scenario.selectOption('completed')
+    await start.click()
+    await expect(panel.getByRole('status')).toContainText('回放完成')
+    await expect(panel.getByText('已完成')).toHaveCount(2)
+    await expect(page.getByRole('button', { name: '运行本地自检' })).toBeEnabled()
+  } finally {
+    await app.close()
+  }
+})
+
 test('local self-check, stop, replay and restart in an isolated desktop profile', async ({}, info) => {
   test.setTimeout(90000)
   const profile = '--user-data-dir=' + info.outputPath('runtime-profile')
