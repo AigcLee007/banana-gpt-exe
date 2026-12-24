@@ -46,7 +46,10 @@ function openJournal(filename) {
   }
 
   try {
-    write(() => initialize(db))
+    const assets = write(() => {
+      initialize(db)
+      return require('./media/assets.cjs').createAssetIndex(db, write)
+    })
     const createRun = db.prepare(`INSERT INTO runs
       (run_id, project_id, thread_id, profile_id, model_id, state)
       VALUES (?, ?, ?, ?, ?, 'run.started')`)
@@ -77,6 +80,7 @@ function openJournal(filename) {
     }
 
     return {
+      assets,
       start(request, payload) {
         return write(() => begin(request, payload))
       },

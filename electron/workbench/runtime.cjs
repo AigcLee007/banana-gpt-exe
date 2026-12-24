@@ -57,6 +57,10 @@ function createRuntime(journal, notify, principal = () => 'local', task) {
   }
 
   return {
+    assets() {
+      if (offline) throw Error('offline')
+      return journal.assets(principal, task)
+    },
     startExample(id, scenario) {
       if (offline) throw Error('offline')
       return examples.start(id, scenario)

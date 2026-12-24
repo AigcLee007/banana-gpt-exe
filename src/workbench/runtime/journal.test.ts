@@ -224,3 +224,54 @@ it('does not replay another credential generation through a known run id', () =>
   expect(journal.replay('a', 0, request.profileId)).toHaveLength(1)
   expect(journal.replay('a', 0, 'other')).toEqual([])
 })
+
+const image = { assetId: 'a', storage: 'images', storageId: 'h', outputIndex: 0, mime: 'image/png', width: 32, height: 24 }
+const video = { ...image, assetId: 'v', storage: 'media', storageId: 'h', mime: 'video/mp4', durationMs: 1200, coverId: 'c' }
+
+it('upgrades an existing v1 journal and restores only active project references after reopen', () => {
+  journal.start(request, payload)
+  journal.close()
+  const old = new DatabaseSync(file)
+  old.exec('DROP TABLE IF EXISTS project_assets')
+  old.close()
+  journal = openJournal(file)
+  let projectId = 'p'
+  let owner = 'u'
+  const { signal } = new AbortController()
+  const open = () => createRuntime(journal, vi.fn(), () => owner, () => ({ projectId, threadId: 'task:t', signal })).assets()
+  const first = open()
+  expect(first.bind(image)).toBe(true)
+  expect(first.bind(image)).toBe(false)
+  expect(() => first.bind({ ...image, storageId: 'different' })).toThrow()
+  expect(first.bind(video)).toBe(true)
+  projectId = 'q'
+  expect(() => first.list()).toThrow()
+  expect(open().list()).toEqual([])
+  open().bind(image)
+  projectId = 'p'
+  owner = 'other'
+  expect(open().list()).toEqual([])
+  expect(open().remove('a')).toBe(false)
+  owner = 'u'
+  expect(open().remove('a')).toBe(true)
+  journal.close()
+  journal = openJournal(file)
+  expect(journal.replay('a')).toHaveLength(1)
+  expect(open().bind(image)).toBe(false)
+  expect(open().list()).toEqual([expect.objectContaining({ ...video, projectId, threadId: 'task:t' })])
+  projectId = 'q'
+  expect(open().list()).toEqual([expect.objectContaining({ ...image, projectId })])
+})
+
+it('rejects stale task scopes, offline diagnostics and invalid media metadata', () => {
+  const controller = new AbortController()
+  const task = () => ({ projectId: 'p', threadId: 'task:t', signal: controller.signal })
+  expect(() => createRuntime(journal, vi.fn()).assets()).toThrow()
+  const refs = createRuntime(journal, vi.fn(), () => 'u', task).assets()
+  for (const patch of [{ storage: 'other' }, { mime: 'video/mp4' }, { width: -1 }, { assetId: '' }, { outputIndex: 0.5 }, { removedAt: 1 }]) {
+    expect(() => refs.bind({ ...image, ...patch })).toThrow()
+  }
+  expect(refs.list()).toEqual([])
+  controller.abort()
+  expect(() => refs.bind(image)).toThrow()
+})
