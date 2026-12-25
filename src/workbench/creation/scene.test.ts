@@ -16,3 +16,8 @@ import { titleLines } from './scene'
 it('wraps Chinese titles without splitting surrogate pairs or dropping manual breaks', () => {
   expect(titleLines('你好🌊\n\n山', s => [...s].length <= 2)).toEqual(['你好','🌊','','山'])
 })
+import { decodePhoto } from './photo'
+it('rejects disguised SVG, oversize and empty inputs before decoding', async () => {
+  await expect(decodePhoto(new File(['<svg/>'],'a.png',{type:'image/png'}))).rejects.toThrow('不符')
+  for (const size of [0,21*1024**2]) await expect(decodePhoto({size,type:'image/png'} as File)).rejects.toThrow('20 MB')
+})
