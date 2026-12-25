@@ -66,8 +66,12 @@ function PatchCard({ item, expanded = false, scope }: { item: CodeChange | GitCh
       <Icon name="right" />
       <small>{'kind' in item ? fileLabels[item.status] : item.created ? '新建' : '修改'}</small>
       <bdi>{item.path}</bdi>
+      {'kind' in item && item.eolInferred && <small>推断换行</small>}
       <Counts change={item} />
     </summary>
+    {open && 'kind' in item && item.eolInferred && <p className="ats-code-warn">
+      未确认 Git 的换行规则。下方按 CRLF 转 LF 显示，计入换行变化时为 +{item.rawAdded} −{item.rawRemoved}。
+    </p>}
     {open && (scope && 'deferred' in item && item.deferred
       ? <StoredPatch scope={scope} id={item.id} /> : <DiffLines change={item} />)}
   </details>

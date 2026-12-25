@@ -167,6 +167,48 @@ it('shows actual line ending changes when conversion is disabled or the checkout
   })
 }, 15000)
 
+it('keeps UTF-8 BOM additions and removals visible on both sides of the index', async () => {
+  const { git, file, review } = await fixture()
+  git('init', '-q')
+  file('add.js', 'line\n')
+  file('remove.js', '\ufeffline\n')
+  git('add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base')
+  file('add.js', '\ufeffline\n')
+  file('remove.js', 'line\n')
+  git('add', '.')
+  file('add.js', 'line\n')
+  file('remove.js', '\ufeffline\n')
+  const plus = { added: 1, removed: 1, diff: expect.stringContaining('-line\n+\ufeffline') }
+  const minus = { added: 1, removed: 1, diff: expect.stringContaining('-\ufeffline\n+line') }
+  expect((await review()).changes).toMatchObject([
+    { path: 'add.js', kind: 'staged', ...plus },
+    { path: 'remove.js', kind: 'staged', ...minus },
+    { path: 'add.js', kind: 'unstaged', ...minus },
+    { path: 'remove.js', kind: 'unstaged', ...plus },
+  ])
+}, 15000)
+
+it('discloses raw counts for ambiguous CRLF conversion with a simultaneous text edit', async () => {
+  const { git, root, file, review } = await fixture()
+  git('init', '-q')
+  git('config', 'core.autocrlf', 'false')
+  file('mixed.ts', 'one\ntwo\nthree\n')
+  file('explicit.ts', 'one\ntwo\nthree\n')
+  file('.gitattributes', 'explicit.ts text\n')
+  utimesSync(join(root, 'mixed.ts'), 1, 1)
+  git('add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base')
+  for (const name of ['mixed.ts', 'explicit.ts']) file(name, 'one\r\nchanged\r\nthree\r\n')
+  expect(git('diff', '--numstat').toString()).toBe('1\t1\texplicit.ts\n3\t3\tmixed.ts\n')
+  const { changes } = await review()
+  expect(changes).toMatchObject([
+    { path: 'explicit.ts', added: 1, removed: 1 },
+    { path: 'mixed.ts', added: 1, removed: 1, eolInferred: true, rawAdded: 3, rawRemoved: 3 },
+  ])
+  expect(changes[0]).not.toHaveProperty('eolInferred')
+}, 15000)
+
 it('handles unborn HEAD and never climbs to a parent repo or follows a gitdir pointer', async () => {
   const { git, file, review, project } = await fixture()
   expect(await review()).toMatchObject({ status: 'none', changes: [] })

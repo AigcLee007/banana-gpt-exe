@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { execFile } = require('node:child_process')
-const { safePath, decode, sensitive } = require('./files.cjs')
+const { safePath, decode, originalText, sensitive } = require('./files.cjs')
 
 // Keep trailing newlines part of each line. A missing final newline changes the
 // last line, without inventing a blank line at the end of every source file.
@@ -103,23 +103,28 @@ async function checkoutRules(run, requests) {
 }
 
 function cleanCheckout(before, after, rule, bytes) {
-  if (!rule || !after.includes('\r\n') || rule.text === 'unset') return after
+  const raw = { value: after }
+  if (!rule || !after.includes('\r\n') || rule.text === 'unset') return raw
   const { text, eol, crlf, size } = rule
   const legacy = text === 'unspecified' && crlf !== 'unspecified'
-  if (legacy && crlf === 'unset') return after
+  if (legacy && crlf === 'unset') return raw
   const explicit = text === 'set' || legacy || (text !== 'auto' && (eol === 'lf' || eol === 'crlf'))
-  const clean = after.replace(/\r\n/g, '\n')
+  const clean = { value: after.replace(/\r\n/g, '\n') }
   if (explicit) return clean
-  if (before.includes('\r\n') || /\r(?!\n)/.test(after)) return after
+  if (before.includes('\r\n') || /\r(?!\n)/.test(after)) return raw
   if (text === 'auto') return clean
   if (before.includes('\n') && !before.includes('\r')) {
     if (size === bytes + (before.match(/\n/g) || []).length) return clean
     // A previous LF checkout or an empty stat cache cannot reveal autocrlf.
-    // In that case keep EOL-only edits visible, but do not inflate an actual
-    // content edit when a Windows editor saved the whole file with CRLF.
-    if (clean !== before && !/(^|[^\r])\n/.test(after)) return clean
+    // Keep EOL-only edits visible and disclose both counts when guessing.
+    // LF and CRLF lines cannot match, except an identical unterminated tail.
+    if (clean.value !== before && !/(^|[^\r])\n/.test(after)) {
+      const a = lines(before), b = lines(after)
+      const sameTail = Number(a.at(-1) === b.at(-1))
+      return { ...clean, eolInferred: true, rawAdded: b.length - sameTail, rawRemoved: a.length - sameTail }
+    }
   }
-  return after
+  return raw
 }
 
 // Build an isolated metadata directory. Never execute Git in the repository,
@@ -229,7 +234,7 @@ async function gitReview(project, files, key, signal) {
           if (id !== got || type !== 'blob' || end === -1) refuse()
           pos = end + 1 + Number(size)
           try {
-            blobs.set(id, decode(data.subarray(end + 1, pos)).text)
+            blobs.set(id, originalText(decode(data.subarray(end + 1, pos))))
             blobSizes.set(id, Number(size))
           } catch { /* unavailable */ }
           pos++
@@ -251,14 +256,12 @@ async function gitReview(project, files, key, signal) {
       if (before === undefined || after === undefined || (key && (before.includes(key) || after.includes(key)))) {
         result.skipped++; continue
       }
-      if (kind === 'unstaged' && status === 'M') {
-        const clean = cleanCheckout(before, after, rules.get(name), blobSizes.get(left))
-        if (!modeChanged && clean !== after && clean === before) continue
-        after = clean
-      }
-      const change = patch(before, after)
+      const { value, ...conversion } = kind === 'unstaged' && status === 'M'
+        ? cleanCheckout(before, after, rules.get(name), blobSizes.get(left)) : { value: after }
+      if (!modeChanged && value !== after && value === before) continue
+      const change = patch(before, value)
       if ((total += change.diff.length) > 512 * 1024) { result.truncated = true; break }
-      result.changes.push({ path: name, kind, status, ...change })
+      result.changes.push({ path: name, kind, status, ...change, ...conversion })
     }
     state.verify()
     files.verify()

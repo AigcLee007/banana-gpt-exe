@@ -25,6 +25,7 @@ function decode(bytes) {
   if (/[\x00-\x08\x0b\x0e-\x1f]/u.test(text) || sensitive.test(text)) deny()
   return { text, bom }
 }
+const originalText = ({ text, bom }) => bom ? '\ufeff' + text : text
 
 const identity = info => [info.dev, info.ino, info.birthtimeNs].join(':')
 const stamp = info => [identity(info), info.size, info.ctimeNs, info.mtimeNs, info.nlink].join(':')
@@ -243,9 +244,9 @@ function projectFiles(project, key) {
     // Main-process Git comparison only. Missing and unreadable are different.
     comparison(relative) {
       const file = load(relative, true)
-      return file.id === 'new' ? null : file.text
+      return file.id === 'new' ? null : originalText(file)
     },
     apply: async change => write(change, false), restore: async point => write(point, true) }
 }
 
-module.exports = { projectFiles, safePath, decode, sensitive }
+module.exports = { projectFiles, safePath, decode, originalText, sensitive }
