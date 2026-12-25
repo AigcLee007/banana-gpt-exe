@@ -46,6 +46,36 @@ it('lists, searches and pages real project text without leaking absolute paths o
   await expect(files.read('src/a.js', 0)).rejects.toThrow()
 }, 20000)
 
+it('preserves exact mixed-EOL matches, rejects ambiguous normalized text and non-roundtrippable changes', async () => {
+  const { root, project, files } = await fixture()
+  const path = 'mixed.js'
+  writeFileSync(join(root, path), 'x\nA\r\nx\r\n')
+  const { version } = await files.read(path)
+  expect((await files.propose({ path, version, find: 'x\n', replace: 'Y\n' })).after).toBe('Y\nA\r\nx\r\n')
+  await expect(files.propose({ path, version, find: 'x\r', replace: 'Y' })).rejects.toThrow()
+  await expect(files.propose({ path, version, find: 'x\nA', replace: '\ufeffZ' })).rejects.toThrow()
+  const add = { path: 'example.js', version: 'new', find: '', replace: 'ok' }
+  await expect(files.propose({ ...add, replace: '\ufeffZ' })).rejects.toThrow()
+  await expect(projectFiles(project, 'example').propose(add)).rejects.toThrow()
+  expect(existsSync(join(root, add.path))).toBe(false)
+})
+
+it('respects page boundaries for supplementary characters and rejects invalid offsets', async () => {
+  const { root, files } = await fixture()
+  for (let i = 0; i < 61; i++) writeFileSync(join(root, `src/f${i}.ts`), '')
+  const page = await files.list('src', 0)
+  expect(page.next).toBe(60)
+  expect((await files.list('src', page.next)).entries).toHaveLength(2)
+  writeFileSync(join(root, 'long.txt'), 'a'.repeat(7999) + '🐈x')
+  expect((await files.read('long.txt')).next).toBe(7999)
+  expect((await files.read('long.txt', 7999)).text).toBe('🐈x')
+  await expect(files.read('long.txt', 8000)).rejects.toThrow()
+  for (const offset of [-1, 0.1, NaN, '0', 2 ** 53]) {
+    await expect(files.read('long.txt', offset)).rejects.toThrow()
+    await expect(files.list('', offset)).rejects.toThrow()
+  }
+})
+
 it.runIf(win)('preserves BOM, CRLF and unrelated local edits, creates new files only when absent', async () => {
   const { root, files } = await fixture()
   const path = 'src/a.js'

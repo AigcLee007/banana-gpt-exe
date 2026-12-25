@@ -66,7 +66,7 @@ function projectFiles(project, key) {
   }
   function locate(relative, folder = false) {
     verify()
-    if (!safePath(relative)) deny()
+    if (!safePath(relative) || sensitive.test(relative) || (key && relative.includes(key))) deny()
     const parts = relative.split('/')
     let dir = root, parents = original
     for (const part of folder ? parts : parts.slice(0, -1)) {
@@ -99,12 +99,12 @@ function projectFiles(project, key) {
       if (fs.readSync(fd, raw, 0, raw.length, 0) !== raw.length) deny()
       check()
       const { text, bom } = decode(raw)
-      if (key && (text.includes(key) || relative.includes(key))) deny()
+      if (key && text.includes(key)) deny()
       const id = identity(stat)
       return { ...target, id, version: digest(JSON.stringify([parents, stamp(stat), digest(raw)])), raw, text, bom }
     } finally { fs.closeSync(fd) }
   }
-  function walk(folder, signal) {
+  async function walk(folder, signal) {
     const entries = [], queue = [folder]
     let scanned = 0, truncated = false
     while (queue.length && !truncated) {
@@ -115,8 +115,13 @@ function projectFiles(project, key) {
       try {
         for (let item; (item = dir.readSync());) {
           if (++scanned > 5000 || entries.length >= 2000) { truncated = true; break }
+          if (scanned % 32 === 0) {
+            await new Promise(resolve => setImmediate(resolve))
+            signal?.throwIfAborted()
+            verify()
+          }
           const relative = parent ? `${parent}/${item.name}` : item.name
-          if (!safePath(relative) || (key && relative.includes(key)) || item.isSymbolicLink() ||
+          if (!safePath(relative) || sensitive.test(relative) || (key && relative.includes(key)) || item.isSymbolicLink() ||
               (!item.isFile() && !item.isDirectory())) continue
           const isDir = item.isDirectory()
           try { inspect(path.join(target.file, item.name), isDir) } catch { continue }
@@ -131,10 +136,12 @@ function projectFiles(project, key) {
     return { entries, truncated }
   }
   async function list(folder = '', offset = 0, signal) {
-    const { entries, truncated } = walk(folder, signal)
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2000) deny()
+    const { entries, truncated } = await walk(folder, signal)
     return { entries: entries.slice(offset, offset + 60), next: entries.length > offset + 60 ? offset + 60 : null, truncated }
   }
   async function read(relative, offset = 0) {
+    if (!Number.isSafeInteger(offset)) deny()
     const { text, version } = load(relative)
     const split = n => n > 0 && /[\uD800-\uDBFF]/.test(text[n - 1])
     if (offset > text.length || offset < 0 || split(offset)) deny()
@@ -143,7 +150,7 @@ function projectFiles(project, key) {
     return { path: relative, version, text: text.slice(offset, end), next: text.length > end ? end : null }
   }
   async function collect(signal, visit) {
-    const { entries, truncated } = walk('', signal)
+    const { entries, truncated } = await walk('', signal)
     let bytes = 0, count = 0, skipped = 0
     for (const item of entries) {
       if (item.kind !== 'file') continue
@@ -183,14 +190,22 @@ function projectFiles(project, key) {
     const current = load(path, version === 'new')
     if (version !== current.version) deny('CODE_WRITE_CONFLICT')
     const before = current.text
-    const normalize = text => text.replace(/\r\n?/g, '\n').replace(/\n/g, before.includes('\r\n') ? '\r\n' : '\n')
-    const original = normalize(find)
+    // Exact text wins. Only translate line endings when the file has a
+    // single convention. Never match just one half of a CRLF pair.
+    const endings = new Set(before.match(/\r\n|\r|\n/g))
+    const convert = (text, eol) => text.replace(/\r\n|\r|\n/g, eol)
+    const original = before.includes(find) || endings.size !== 1 ? find : convert(find, [...endings][0])
+    const start = before.indexOf(original), end = start + original.length
     if ((version === 'new' && original) || (version !== 'new' && !original && before) ||
-        !before.includes(original) || before.indexOf(original) !== before.lastIndexOf(original)) deny('CODE_EDIT_AMBIGUOUS')
-    const after = before.replace(original, () => normalize(replace))
+        start < 0 || start !== before.lastIndexOf(original) ||
+        (before[start - 1] === '\r' && before[start] === '\n') ||
+        (before[end - 1] === '\r' && before[end] === '\n')) deny('CODE_EDIT_AMBIGUOUS')
+    const eol = before.slice(start).match(/\r\n|\r|\n/)?.[0] ?? [...endings][0] ?? '\n'
+    const after = before.slice(0, start) + convert(replace, eol) + before.slice(end)
     if (after === before || !after.isWellFormed() || (key && after.includes(key)) ||
         Buffer.byteLength(after) + 3 > limit) deny()
-    decode(Buffer.from(after))
+    const decoded = decode(Buffer.from((current.bom ? '\ufeff' : '') + after))
+    if (decoded.bom !== current.bom || decoded.text !== after) deny()
     return { path, version, parent: digest(current.parents), before, after, bom: current.bom }
   }
   function write(change, undo) {
