@@ -80,3 +80,27 @@ it('marks interruptions as unknown without replaying an unverified file edit or 
   expect(() => open().beginCommand('r', 'b', { program: 'node', args: ['--test'] })).toThrow()
   expect(() => journal.beginCommand('r', 'c', { program: 'node', args: ['test-login'] })).toThrow()
 })
+
+it.each(['check', 'write'])('reports completed and untouched files if %s fails midway through undo', async reason => {
+  const { open, files, db } = await fixture()
+  const journal = open()
+  files.apply = async () => 'verified'
+  files.read = async () => ({ version: 'verified' })
+  const restored: string[] = []
+  files.restore = async (item: {path:string}) => { restored.push(item.path) }
+  for (const path of ['one', 'two', 'three']) {
+    await journal.apply('run', path, await files.propose({ path, version: 'new', find: '', replace: path }))
+  }
+  const ids = (await journal.review()).changes.map((c: {id:string}) => c.id)
+  if (reason === 'write') db.exec(`CREATE TRIGGER stop_claim BEFORE UPDATE ON workspace_code
+    WHEN OLD.id='${ids[1]}' BEGIN SELECT RAISE(FAIL, 'disk full'); END`)
+  const result = await journal.undo('run', ids, () => {
+    if (reason === 'check' && restored.length === 1) throw Error('STALE_PROFILE')
+  })
+  expect(restored).toEqual(['three'])
+  expect(result).toEqual([
+    { path: 'three', id: ids[0], status: 'undone' },
+    { path: 'two', id: ids[1], status: 'skipped' },
+    { path: 'one', id: ids[2], status: 'skipped' },
+  ])
+})

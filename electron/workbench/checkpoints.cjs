@@ -98,15 +98,20 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     const items = ids.map(get)
     if (items.some(item => item.kind !== 'edit' || item.runId !== runId || item.status !== 'ready')) throw Error('BAD_REQUEST')
     const results = []
-    for (const item of items) {
-      check()
+    for (const [index, item] of items.entries()) {
       const { id, path } = item
-      const matchesNow = await matches(item)
-      check()
-      if (!matchesNow) { results.push({ id, path, status: 'conflict' }); continue }
-      // Claim once before dispatch. An interrupted restore must be inspected
-      // by the user, never silently retried on a future program launch.
-      const pending = update(item, { status: 'unknown' })
+      let pending
+      try {
+        check()
+        const matchesNow = await matches(item)
+        check()
+        if (!matchesNow) { results.push({ id, path, status: 'conflict' }); continue }
+        // Claim once before dispatch. Leave an interrupted restore unknown.
+        pending = update(item, { status: 'unknown' })
+      } catch {
+        for (const { id, path } of items.slice(index)) results.push({ id, path, status: 'skipped' })
+        break
+      }
       try {
         await files.restore(item)
         update(pending, { status: 'undone' })
