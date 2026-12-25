@@ -153,6 +153,7 @@ function ImageEditor(props: ImageProps) {
   useEffect(() => { if (missing && !incomplete) setMissing(undefined) }, [missing, incomplete])
   const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
+  const [archived, setArchived] = useState(false)
   const [starred, setStarred] = useState(false)
   const [favorites, setFavorites] = useState<string[]>([])
   const favoriteKey = key.replace('image.history.', 'image.favorites.')
@@ -190,7 +191,7 @@ function ImageEditor(props: ImageProps) {
   const [allowUpload,setUpload]=useState(false)
   const credits = isSeedream55Model(model) ? estimateSeedream55Credits(refs.length, 1, tier) : mj?getBananaModelById(model)?.pricePerTaskCredits:getBananaModelCreditsPerImage(model, tier)
   const locked = loading || !!account || editing
-  const filtered = rows.filter(row => (!starred || row.outputs.some(id => favorites.includes(id))) &&
+  const filtered = rows.filter(row => !!row.archived === archived && (!starred || row.outputs.some(id => favorites.includes(id))) &&
     `${row.prompt} ${row.model} ${label(row.model)} ${states[row.status]}`.toLowerCase().includes(search.trim().toLowerCase()))
   useEffect(() => {
     const alive = new AbortController()
@@ -211,6 +212,7 @@ function ImageEditor(props: ImageProps) {
     const index = rows.findIndex(row => row.id === props.locate?.id)
     if (index < 0) return
     setSearch('')
+    setArchived(!!rows[index].archived)
     setStarred(false)
     setShown(n => Math.max(n, index + 1))
     const frame = requestAnimationFrame(() => document.getElementById(`image-${props.locate?.id}`)?.focus())
@@ -237,6 +239,15 @@ function ImageEditor(props: ImageProps) {
       localStorage.setItem(favoriteKey, JSON.stringify(next))
       setFavorites(next)
     } catch { setError('保存收藏失败，请检查本机存储。') }
+  }
+  function archive(row: ImageRun) {
+    try {
+      const next = imageHistory(key, queue.read().rows.map(job => job.run)).map(item =>
+        item.id === row.id && item.status === 'done' ? { ...item, archived: !item.archived } : item)
+      localStorage.setItem(key, JSON.stringify(next))
+      setRows(next.filter(item => !queue.read().rows.some(job => job.run === item.id && item.status === 'pending')))
+      setSelected(ids => ids.filter(id => !row.outputs.includes(id)))
+    } catch { setError('无法更新归档，请检查本机存储。') }
   }
   function save(row: ImageRun) {
     const next = [row, ...imageHistory(key,queue.read().rows.map(j=>j.run)).filter(old => old.id !== row.id)]
@@ -296,6 +307,7 @@ function ImageEditor(props: ImageProps) {
     if (!account || (needsUpload && !allowUpload) || props.activePage === false || incomplete) return
     setAccount(undefined)
     setSearch('')
+    setArchived(false)
     setStarred(false)
     if (results.current) results.current.scrollTop = 0
     const alive=lifetime.current!
@@ -442,6 +454,10 @@ function ImageEditor(props: ImageProps) {
       {!!rows.length && <div className="ic-filters">
         <input type="search" aria-label="搜索图片" placeholder="搜索提示词、模型或状态" value={search} onChange={e => setSearch(e.target.value)} />
         <button aria-pressed={starred} onClick={() => setStarred(!starred)}>只看收藏</button>
+        <button aria-pressed={archived} onClick={() => { setArchived(!archived); setSelected([]); setShown(12) }}>
+          {archived ? '返回当前记录' : `已归档 (${rows.filter(row => row.archived).length})`}
+        </button>
+        {archived && <small>归档仅隐藏创作记录，原图与项目引用仍保留。</small>}
         {!!selected.length && <>
           <select aria-label="批量下载格式" value={format} onChange={e => setFormat(e.target.value)}>
             <option value="original">原始格式</option><option value="jpeg">JPEG 白底</option><option value="webp">WebP</option>
@@ -457,6 +473,7 @@ function ImageEditor(props: ImageProps) {
       {!rows.length && <div className="ic-empty"><Icon name="image" /><strong>在这里预览生成结果</strong><span>输入提示词，或添加参考图继续创作</span></div>}
       {filtered.slice(0, shown).map(row => <article tabIndex={-1} id={`image-${row.id}`} key={row.id}>
         <div className="ic-bar"><strong>{states[row.status]} · {row.completed}/{row.count}</strong>
+          {row.status === 'done' && <button disabled={locked} onClick={() => archive(row)}>{row.archived ? '恢复记录' : '归档记录'}</button>}
           {row.remote && <button disabled={locked || busy} onClick={()=>lookup(row)}>继续查询原任务</button>}
           <button disabled={locked || row.status === 'running' || !!row.remote} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : row.status==='pending'?'恢复参数':'重试'}</button></div>
         <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {isMidjourneyModel(row.model)?'按组':row.tier} · {row.refs.length} 张参考图</small>
