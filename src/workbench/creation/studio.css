@@ -28,3 +28,13 @@
   & .ats-export:hover {background:#543bc8}
   & output {width:42px; text-align:right; font-variant-numeric:tabular-nums}
 }
+
+@media (max-height: 760px) {
+  #atstudio .ats-studio {
+    & aside {padding:12px; gap:9px}
+    & fieldset, & footer {gap:7px}
+    & legend {margin-bottom:5px}
+    & button, & select, & .ats-photo {padding-block:5px}
+    & textarea {padding:5px}
+  }
+}

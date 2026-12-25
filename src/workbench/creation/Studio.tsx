@@ -1,3 +1,5 @@
+import { getVideoMetadata } from '../../lib/videoDb'
+import { storeClip } from './storeClip'
 import { type Ref, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { initial, paint, palettes, sizes, type Scene } from './scene'
 import { decodePhoto } from './photo'
@@ -24,8 +26,10 @@ export function Studio({ ref, mode, navigate, classic, draft }: Props) {
   const [seconds, setSeconds] = useState(3)
   const [progress, seek] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [clip, setClip] = useState<Blob>()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  useLayoutEffect(() => { setClip(undefined); setNotice('') }, [scene, motion, seconds, format, mode])
   const job = useRef<AbortController | null>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const photo = useRef<ImageBitmap | undefined>(undefined)
@@ -36,7 +40,7 @@ export function Studio({ ref, mode, navigate, classic, draft }: Props) {
     setNotice('')
   }
   useLayoutEffect(() => {
-    if (!mode || !canvas.current || job.current && busy) return
+    if (!mode || !canvas.current || busy) return
     if (video) frame(canvas.current,scene,motion,progress)
     else paint(canvas.current,scene)
   },[scene,mode,motion,progress,busy,video])
@@ -81,11 +85,36 @@ export function Studio({ ref, mode, navigate, classic, draft }: Props) {
   function save() {
     void run(async signal => {
       const target = canvas.current!
-      const blob = video ? await withDuration(await record(target,seconds,t => {
-        frame(target,scene,motion,t)
-        seek(t)
-      },signal),seconds) : await snapshot(target,format)
+      let blob: Blob
+      if (video) {
+        setClip(undefined)
+        const preview = target.getContext('2d')!
+        const encode = async () => {
+          // A cancelled capture can still be draining. Give each encoder its own surface.
+          const surface = document.createElement('canvas')
+          surface.width = width
+          surface.height = height
+          const raw = await record(surface,seconds,t => {
+            frame(surface,scene,motion,t)
+            preview.drawImage(surface,0,0)
+            seek(t)
+          },signal)
+          const result = await withDuration(raw,seconds)
+          const meta = await getVideoMetadata(result)
+          return meta.width === width && meta.height === height && meta.duration && Math.abs(meta.duration-seconds) <= .25
+            ? result : undefined
+        }
+        let verified = await encode()
+        if (signal.aborted) return
+        if (!verified) {
+          setNotice('录制不完整，正在本机重新编码…')
+          verified = await encode()
+        }
+        if (!verified) throw new Error('未能完整录制，请保持窗口可见并重新导出。')
+        blob = verified
+      } else blob = await snapshot(target,format)
       if (!signal.aborted) {
+        if (video) setClip(blob)
         download(blob)
         setNotice('已请求保存，请在下载位置确认文件。')
       }
@@ -131,6 +160,13 @@ export function Studio({ ref, mode, navigate, classic, draft }: Props) {
         toggle={() => setPlaying(!playing)} seek={t => { setPlaying(false); seek(t) }} />}
       <footer>
         {busy ? <button onClick={() => job.current?.abort()}>取消处理</button> : <button className="ats-export" onClick={save}>导出 {video?'WebM':format.toUpperCase()}</button>}
+        {clip && !busy && <button onClick={() => void run(async signal => {
+          await storeClip(clip,signal)
+          if (!signal.aborted) {
+            setClip(undefined)
+            setNotice('已存入本机库。可在项目素材中选择“从本机添加”。')
+          }
+        })}>将导出的短片存入本机库</button>}
         {notice && <small role="status">{notice}</small>}
         <small>切换任务或离开新版前请先导出。AI 生成请使用经典编辑器。</small>
         <button onClick={() => classic(mode)}>经典{kind}编辑器</button>

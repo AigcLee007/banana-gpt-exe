@@ -26,3 +26,29 @@ it('writes finite WebM duration only in the supported streaming header',async ()
   expect(await withDuration(junk,3)).toBe(junk)
 })
 const junk = new Blob(['other'])
+it('ignores a late data event from a cancelled capture', async () => {
+  const stop = vi.fn()
+  const cancel = vi.fn()
+  const controller = new AbortController()
+  vi.stubGlobal('requestAnimationFrame', () => 7)
+  vi.stubGlobal('cancelAnimationFrame', cancel)
+  vi.stubGlobal('MediaRecorder', class {
+    state = 'recording'
+    static isTypeSupported() { return true }
+    start() {}
+    ondataavailable?: (event: {data: Blob}) => void
+    onstop?: () => void
+    stop() {
+      this.ondataavailable?.({data:new Blob(['partial'])})
+      this.onstop?.()
+    }
+  })
+  try {
+    const canvas = {captureStream:()=>({getTracks:()=>[{stop}]})} as unknown as HTMLCanvasElement
+    const result = record(canvas,3,vi.fn(),controller.signal)
+    controller.abort()
+    await expect(result).rejects.toThrow('中断')
+    expect(stop).toHaveBeenCalledOnce()
+    expect(cancel).toHaveBeenCalledWith(7)
+  } finally { vi.unstubAllGlobals() }
+})

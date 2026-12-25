@@ -48,11 +48,33 @@ test('local poster to motion clip and back keeps draft, files decode',async ({},
     expect(decoded.slice(0,2)).toEqual([720,1280])
     // Realtime capture timestamps start at the first encoded frame.
     expect(Math.abs(decoded[2]-3)).toBeLessThan(.25)
+    await button('将导出的短片存入本机库').click()
+    await expect(page.getByText(/已存入本机库/)).toBeVisible()
     await button('← 返回工作台').click()
     await expect(draft).toHaveValue('山海之间')
     await button('图片创作').click()
     await expect(button('移除照片')).toBeVisible()
     await button('素材库').click()
     await expect(page.getByRole('tabpanel',{name:'素材'})).toBeVisible()
+    await page.reload()
+    await expect(draft).toBeVisible()
+    const stored = await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve,reject) => {
+        const req = indexedDB.open('gpt-image-playground')
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      try {
+        return await new Promise((resolve,reject) => {
+          const tx = db.transaction(['media','videoAssets'])
+          const media = tx.objectStore('media').getAll()
+          const assets = tx.objectStore('videoAssets').getAll()
+          tx.oncomplete = () => resolve([media.result.length,assets.result.length,media.result[0]?.blob.size,
+            media.result[0]?.id === assets.result[0]?.storageId,assets.result[0]?.height])
+          tx.onabort = () => reject(tx.error)
+        })
+      } finally {db.close()}
+    })
+    expect(stored).toEqual([1,1,clip.length,true,1280])
   } finally {await app.close()}
 })
