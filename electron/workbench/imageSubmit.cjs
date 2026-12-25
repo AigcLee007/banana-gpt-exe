@@ -3,7 +3,11 @@ const { bananaRequest, bananaResult } = require('./bananaImage.cjs')
 const { origin } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const limit = 128 * 1024 * 1024
-const models = ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K']
+const outputModel = 'gpt-image-2.6-sunburst-1k'
+const extendedQuality = ['gpt-image-2.5-sunburst-official','gpt-image-2.6-sunburst','gpt-image-2.6-sunburst-official',
+  'gpt-image-2.6-sunburst-better','gpt-image-2.6-sunburst-better-4K',outputModel]
+const models = ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K',
+  'gpt-image-2.5-sunburst','gpt-image-2.5-sunburst-better','gpt-image-2.5-sunburst-better-4K',...extendedQuality]
 const only = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
   Object.keys(obj).every(key => keys.includes(key))
 
@@ -12,11 +16,27 @@ function valid(job, banana) {
   const f = job.fields
   if (banana) return !Object.hasOwn(job,'files')
   if (geminiPath(f?.model)) return !Object.hasOwn(job,'files') && validGemini(f,limit)
-  if (!only(f,['model','prompt','size','quality','output_format','moderation','response_format']) ||
+  const advanced = f?.model === outputModel
+  if (!only(f,['model','prompt','size','quality','output_format','moderation','response_format',
+        ...(advanced ? ['complexity','output_compression'] : [])]) ||
       !models.includes(f.model) || typeof f.prompt !== 'string' || !f.prompt.trim() || f.prompt.length > 65536 ||
       typeof f.size !== 'string' || !/^(auto|[1-9]\d{1,4}x[1-9]\d{1,4})$/.test(f.size) ||
-      !['auto','low','medium','high',undefined].includes(f.quality) || f.output_format !== 'png' ||
+      !['auto','low','medium','high',undefined,...(extendedQuality.includes(f.model) ? ['xhigh','max'] : [])].includes(f.quality) ||
+      !(advanced ? ['png','jpeg','webp'] : ['png']).includes(f.output_format) ||
       !['auto','low'].includes(f.moderation) || ![undefined,'b64_json'].includes(f.response_format)) return false
+  if (f.model.includes('sunburst')) {
+    const [w,h] = f.size.split('x').map(Number)
+    if (!w || !h || w%16 || h%16 || Math.max(w,h) > 3840 || Math.max(w/h,h/w) > 3 ||
+      w*h < 655360 || w*h > (advanced ? 1572864 : 8294400) || (f.model.endsWith('-4K') && w*h <= 4194304)) return false
+  }
+  if (advanced) {
+    if (![undefined,'low','medium','high'].includes(f.complexity)) return false
+    if (Object.hasOwn(f,'output_compression')) {
+      const value = f.output_compression
+      if (f.output_format === 'png' || (job.files ? typeof value !== 'string' || !/^(0|[1-9]\d?|100)$/.test(value)
+        : !Number.isInteger(value) || value < 0 || value > 100)) return false
+    }
+  }
   if (!Object.hasOwn(job,'files')) return true
   if (!Array.isArray(job.files) || !job.files.length || job.files.length > 17) return false
   let total = 0

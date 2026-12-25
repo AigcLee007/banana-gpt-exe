@@ -5,6 +5,12 @@ import type { CallApiOptions, CallApiResult } from './imageApiShared'
 
 export type NativeImage = {localId:string; accountId:string; signal:AbortSignal}
 
+export const sunburstModels = [
+  'gpt-image-2.5-sunburst', 'gpt-image-2.5-sunburst-official', 'gpt-image-2.5-sunburst-better',
+  'gpt-image-2.5-sunburst-better-4K', 'gpt-image-2.6-sunburst', 'gpt-image-2.6-sunburst-official',
+  'gpt-image-2.6-sunburst-better', 'gpt-image-2.6-sunburst-better-4K', 'gpt-image-2.6-sunburst-1k',
+]
+
 export function isWorkbenchGemini(model:string) {
   return ['gemini-3-pro-image-preview','nano-banana-2.1-L','gemini-nano-banana-3-offical','gemini-nano-banana-3'].includes(model)
 }
@@ -18,6 +24,7 @@ export function canUseImageAccount(profile: ApiProfile) {
   return typeof window !== 'undefined' && !!window.workbench && !window.__AAP__?.baseUrl &&
     profile.id !== 'portal-managed' && profile.provider === 'openai' && profile.apiMode === 'images' &&
     isSiteUrl(profile.baseUrl) && (isWorkbenchGemini(profile.model) || isWorkbenchBananaImages(profile.model) ||
+      (profile.id === 'workbench' && sunburstModels.includes(profile.model)) ||
       ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K'].includes(profile.model))
 }
 
@@ -52,7 +59,9 @@ export async function sendNativeImage(
       frame = await bridge.nextImage(localId)
     }
     signal.throwIfAborted()
-    return {images:['data:image/png;base64,' + frame.b64]}
+    const format = job.fields.output_format
+    const mime = format === 'jpeg' || format === 'webp' ? `image/${format}` : 'image/png'
+    return {images:[`data:${mime};base64,` + frame.b64]}
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (/^HTTP 4\d\d$/.test(message)) throw Error('本站拒绝图片请求（' + message + '），请检查账户、额度和参数。')

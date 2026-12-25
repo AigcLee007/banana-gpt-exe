@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createRequire } from 'node:module'
+import { storeImage } from '../../lib/db'
+import { sunburstModels } from '../../lib/nativeImage'
 import { createImages, imageModels, tiers } from './imageCreation'
 import { imageHistory, imageKey, retainCreationImages, type ImagePlan, type ImageRun } from './imageHistory'
 
@@ -23,6 +26,62 @@ beforeEach(() => {
   controller = new AbortController()
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
+
+const main = createRequire(import.meta.url)('../../../electron/workbench/imageSubmit.cjs')
+it.each(['gemini-nano-banana-3','gemini-nano-banana-3-offical'])('sends and retains advanced options for %s', async model => {
+  const options = { model, thinking: 'LOW', googleSearch: true, transparent: true, layers: true } as const
+  await submit(options)
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining(options))
+  const request = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json({ candidates: [{ content: { parts: [{ inlineData: { data: 'YQ==' } }] } }] }))
+  const api = main.createImages(request, controller.signal, () => 'offline')
+  await api.submitImage(bridge.submitImage.mock.calls[0][0])
+  expect(JSON.parse(String(request.mock.calls[0][1].body))).toMatchObject({
+    tools: [{ googleSearch: {} }], transparentBackground: true, background: 'transparent',
+    generationConfig: { thinkingConfig: { thinkingLevel: 'minimal' } },
+    layer_decomposition: true, layer_decomposition_options: {},
+  })
+  await expect(submit({ ...options, tier: '8K' })).rejects.toThrow('请核对')
+  await expect(submit({ ...options, model: 'gemini-3-pro-image-preview' })).rejects.toThrow('请核对')
+  expect(bridge.submitImage).toHaveBeenCalledOnce()
+})
+
+it.each(sunburstModels)('checks %s against the main process before posting to the fixed site', async model => {
+  const options = model.endsWith('-1k') ? { format: 'webp', complexity: 'high', compression: 73, moderation: 'low' } as const : {}
+  const quality = model.includes('2.6') || model.endsWith('official') ? 'max' : 'high'
+  await submit({ model, tier: tiers(model)[0], quality, ...options })
+  const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data: [{ b64_json: 'YQ==' }] }))
+  const api = main.createImages(request, controller.signal, () => 'offline')
+  const job = bridge.submitImage.mock.calls[0][0]
+  for (const unsupported of [{ output_format: 'svg' }, { output_compression: 101 }, { complexity: 'max' }]) {
+    await expect(api.submitImage({ ...job, fields: { ...job.fields, ...unsupported } })).rejects.toThrow('BAD_REQUEST')
+  }
+  await api.submitImage(job)
+  expect(request).toHaveBeenCalledOnce()
+  expect(request.mock.calls[0][0]).toBe('https://vip.aittco.com/v1/images/generations')
+  const payload = JSON.parse(String(request.mock.calls[0][1].body))
+  expect(payload).toMatchObject({ model, quality, response_format: 'b64_json' })
+  if (model.endsWith('-1k')) {
+    expect(payload).toMatchObject({ complexity: 'high', output_format: 'webp', output_compression: 73, moderation: 'low' })
+    expect(storeImage).toHaveBeenCalledWith('data:image/webp;base64,YQ==','generated',expect.anything())
+  }
+})
+
+it('keeps JPEG options in the 1K edit form and rejects unsupported combinations before billing', async () => {
+  const model = 'gpt-image-2.6-sunburst-1k'
+  const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ data: [{ b64_json: 'YQ==' }] }))
+  const api = main.createImages(request, controller.signal, () => 'offline')
+  await expect(submit({ model, tier: '2K' })).rejects.toThrow('请核对')
+  await expect(submit({ quality: 'max' })).rejects.toThrow('请核对')
+  await expect(submit({ model, tier: '1K', format: 'png', compression: 0 })).rejects.toThrow('请核对')
+  await submit({ model, tier: '1K', format: 'jpeg', compression: 0 }, ['data:image/png;base64,YQ=='])
+  expect(bridge.submitImage).toHaveBeenCalledOnce()
+  await api.submitImage(bridge.submitImage.mock.calls[0][0])
+  const [url, init] = request.mock.calls[0]
+  expect(url).toBe('https://vip.aittco.com/v1/images/edits')
+  expect((init.body as FormData).get('output_compression')).toBe('0')
+  expect((init.body as FormData).get('output_format')).toBe('jpeg')
+})
 
 it.each(imageModels)('uses a single native request with the selected model %s', async model => {
   await submit({ model, tier: tiers(model)[0] })
