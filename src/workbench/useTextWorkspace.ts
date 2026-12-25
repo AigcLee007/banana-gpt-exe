@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { AGENT_INTERRUPTED_MESSAGE, ModelSelectionError, sendTask } from '../lib/nativeAgent'
 import { beginDesktopWork } from '../lib/desktopWorkActivity'
 import { useStore } from '../store'
-import type { TaskProgress, TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
+import type { CodeGrant, SelectedProject, TaskProgress, TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
 import type { TextChoice } from './TextChat'
 import { canPersistDraft } from './workspaceStore'
 
 export type ProjectAction = 'pin' | 'archive' | 'restore'
 type Preview = Awaited<ReturnType<WorkbenchBridge['previewProject']>>
-type Folder = { label: string; busy: boolean; error: string; preview?: Preview; previous?: Preview }
+type Folder = Partial<SelectedProject> & { label: string; busy: boolean; error: string; preview?: Preview; previous?: Preview }
 const emptyFolder: Folder = { label: '', busy: false, error: '' }
 
 function visible(data: WorkspaceData, project: string) {
@@ -92,12 +92,12 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       }
       const selected = await window.workbench!.chooseProject(owner.session, task)
       if (ticket === folderRequest.current) {
-        setFolder(previous => selected ? { ...emptyFolder, label: selected.label } : { ...previous, busy: false })
+        setFolder(previous => selected ? { ...emptyFolder, ...selected } : { ...previous, busy: false })
       }
     } catch (error) {
       if (ticket !== folderRequest.current) return
       const stale = String(error).endsWith('STALE_PROFILE')
-      setFolder(previous => ({ label: stale ? '' : previous.label, busy: false,
+      setFolder(previous => ({ ...(stale ? emptyFolder : previous), busy: false, preview: undefined, previous: undefined,
         error: stale ? '任务已变化，请重新打开工作台。' : remove ? '解除失败，请重新打开工作台。' : '此目录不可用，请选择普通项目文件夹。' }))
     }
   }
@@ -324,19 +324,25 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     return () => { readTicket.current++ }
   }, [activeId, session])
 
-  async function send(choice: TextChoice, options: { agent?: boolean; documents?: boolean; resume?: string; onUnavailable?: () => void } = {}) {
+  const projectRuns = useRef(new WeakSet<AbortController>())
+  async function send(choice: TextChoice, options: {
+    agent?: boolean; documents?: boolean; resume?: string; code?: CodeGrant; onUnavailable?: () => void
+  } = {}) {
     const owner = current.current
     if (!owner || !active || owner.data.active !== active.id || owner.runs.has(active.id)) return
     const prior = active.turns.at(-1)
     if (options.resume && (prior?.status !== 'error' || progress?.turn !== active.turns.length ||
       progress.status !== 'paused' || progress.id !== options.resume)) return setWarning('任务进度已变化，请重新打开任务核对。')
     const mode = options.agent ? choice.engine : 'chat'
+    if (options.code && (!mode || mode === 'chat' || folder.busy || !folder.selection ||
+        folder.selection !== options.code.selection)) return setWarning('请检查当前目录和智能体模式，再选择本轮权限。')
     if (mode === 'chat' && choice.agentOnly) return setWarning('该模型仅支持智能体，请切换模式。')
     if (!mode) return setWarning('该模型仅支持对话，请切换模型或改用对话模式。')
     const prompt = options.resume ? prior!.prompt : active.draft.trim()
     if (!prompt) return
     if (new TextEncoder().encode(prompt).length > 512 * 1024) return setWarning('本次提问超过 512 KB，请缩短选段。草稿已保留。')
     const controller = new AbortController()
+    if (options.code) projectRuns.current.add(controller)
     const finish = beginDesktopWork()
     owner.runs.set(active.id, controller)
     const turn: TextTurn = { prompt, answer: options.resume ? prior!.answer : '', status: 'running', error: '' }
@@ -359,7 +365,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       let answer = '', lastSave = 0
       const result = await sendTask({ session: owner.session, task: active.id, project: active.project, turn: count,
         accountId: choice.accountId, model: choice.model, mode, documents: mode !== 'chat' && !!options.documents,
-        resume: options.resume ?? null }, controller.signal, delta => {
+        resume: options.resume ?? null, ...(options.code ? { code: options.code } : {}) }, controller.signal, delta => {
         answer += delta
         const save = Date.now() - lastSave >= 500
         if (save) lastSave = Date.now()
@@ -382,8 +388,9 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     folder, changeFolder, previewFolder, waitBeforeDowngrade,
     stop: () => {
       if (!active) return
-      current.current?.runs.get(active.id)?.abort()
-      if (folder.label || folder.busy) void changeFolder(true)
+      const run = current.current?.runs.get(active.id)
+      run?.abort()
+      if ((!run || !projectRuns.current.has(run)) && (folder.label || folder.busy)) void changeFolder(true)
     },
     draft: (draft: string) => {
       const owner = current.current

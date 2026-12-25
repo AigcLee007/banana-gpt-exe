@@ -38,13 +38,40 @@ async function mount(data: WorkspaceData | null = null, progress: TaskProgress |
   const taskProgress = vi.fn().mockResolvedValue(progress)
   window.workbench = { connectionStatus: async () => ({ persistent: true, mask: '****' }),
     openWorkspace: async () => ({ session: 'local', data }), saveWorkspace, saveDraft, submitTask: submitAgentText, taskProgress,
-    chooseProject, releaseProject, leaveWorkspace, saveReply } as unknown as WorkbenchBridge
+    chooseProject, releaseProject, leaveWorkspace, saveReply, cancelAgentText: async () => {} } as unknown as WorkbenchBridge
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(createElement(Probe)))
   return { root, saveWorkspace, saveDraft, submitAgentText, taskProgress, chooseProject, releaseProject, leaveWorkspace, saveReply }
 }
 afterEach(() => { delete window.workbench })
 
+it('binds an explicit coding grant to this selection, never sends it in chat and preserves local review after stop', async () => {
+  const { root, chooseProject, submitAgentText, releaseProject, saveWorkspace } = await mount()
+  const project = { label: '算术示例', selection: crypto.randomUUID(), writable: true, terminal: true }
+  chooseProject.mockResolvedValueOnce(project).mockRejectedValueOnce(Error('PROJECT_UNAVAILABLE'))
+  await act(async () => state.changeFolder())
+  await act(async () => state.changeFolder())
+  expect(state.folder).toMatchObject(project)
+  await act(async () => state.draft('运行测试'))
+  const code = { selection: project.selection, access: 'edit' as const }
+  const engine = { ...choice, engine: 'codex' as const }
+  await act(async () => state.send(engine, { code }))
+  await act(async () => state.send(engine, { agent: true, code: { ...code, selection: 'stale' } }))
+  expect(submitAgentText).not.toHaveBeenCalled()
+  expect(state.active?.draft).toBe('运行测试')
+  let finish!: () => void
+  submitAgentText.mockImplementationOnce(() => new Promise((_, reject) => { finish = () => reject(Error('AGENT_CANCELLED')) }))
+  let result!: Promise<void>
+  await act(async () => { result = state.send(engine, { agent: true, code }) })
+  expect(submitAgentText.mock.calls[0][0].code).toEqual(code)
+  expect(JSON.stringify(saveWorkspace.mock.calls)).not.toContain(project.selection)
+  await act(async () => { state.stop(); finish(); await result })
+  expect(releaseProject).not.toHaveBeenCalled()
+  expect(state.folder.selection).toBe(project.selection)
+  await act(async () => state.create('local'))
+  expect(state.folder.selection).toBeUndefined()
+  act(() => root.unmount())
+})
 const checkpoint: TaskProgress = { id: 'resume', turn: 1, model: 'old', mode: 'general', documents: true,
   protocol: 'messages', status: 'paused', requests: 2, inputTokens: 10, outputTokens: 2, compressed: 0, plan: [], activity: [] }
 function interrupted() {
