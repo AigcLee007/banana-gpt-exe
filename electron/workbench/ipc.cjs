@@ -3,6 +3,7 @@ const { validLookup, validLocalId } = require('./h3Submit.cjs')
 const { examples } = require('./simulations.cjs')
 const { valid: validTask } = require('./taskAgent.cjs')
 const { validView, validUndo, validDecision } = require('./codeSession.cjs')
+const { validLocalCode, validStop } = require('./localCode.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
     event.senderFrame && event.senderFrame === main.mainFrame &&
@@ -48,7 +49,7 @@ const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RES
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','AGENT_INTERRUPTED','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE','CONNECTION_CANCELLED',
   'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_SERVICE_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE',
   'CODEX_UNAVAILABLE','TOOL_USAGE_UNKNOWN','TOOL_BUDGET','BAD_TOOL_ARGUMENTS','BAD_TOOL_RESULT','TOOL_FAILED',
-  'CODE_FILE_UNAVAILABLE','CODE_WRITE_CONFLICT','CHECKPOINT_FAILED','TASK_CHANGED','CONTEXT_LIMIT',
+  'CODE_FILE_UNAVAILABLE','CODE_WRITE_CONFLICT','CODE_LOCAL_EDIT','CHECKPOINT_FAILED','TASK_CHANGED','CONTEXT_LIMIT',
   'AGENT_TASK_SWITCHED','AGENT_INCOMPLETE','AGENT_GATEWAY_ERROR'])
 
 function registerConnection(ipc, getMain, getConnection) {
@@ -95,6 +96,8 @@ function registerConnection(ipc, getMain, getConnection) {
     chooseProject: ['chooseProject', task],
     codeView: ['codeView', projectAction(validView)],
     codeDecision: ['codeDecision', projectAction(validDecision)],
+    runLocalCode: ['runLocalCode', projectAction(validLocalCode)],
+    stopLocalCode: ['stopLocalCode', projectAction(validStop)],
     undoCode: ['undoCode', projectAction(validUndo)],
     previewProject: ['previewProject', task],
     releaseProject: ['releaseProject', task],
@@ -125,7 +128,16 @@ function registerConnection(ipc, getMain, getConnection) {
       try {
         const frame = event.senderFrame
         const origin = { windowId: event.sender.id, current: () => trusted(event, getMain()) && event.senderFrame === frame }
-        if (method === 'codeView' || method === 'codeDecision' || method === 'undoCode') {
+        if (method === 'runLocalCode') {
+          const send = state => {
+            if (!origin.current()) throw Error('STALE_PROFILE')
+            frame.send('workbench:localCodeState', args[2].localId, state)
+          }
+          const result = await getConnection().runLocalCode(...args, send, origin)
+          if (!origin.current()) throw Error('STALE_PROFILE')
+          return result
+        }
+        if (method === 'codeView' || method === 'codeDecision' || method === 'undoCode' || method === 'stopLocalCode') {
           const connection = getConnection()
           const result = method === 'codeView' ? await connection.codeView(...args) : await connection[method](...args, origin)
           if (!origin.current()) throw Error('STALE_PROFILE')

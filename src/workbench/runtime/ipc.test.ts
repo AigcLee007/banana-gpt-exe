@@ -198,6 +198,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'replay',
     'resumeExample',
     'resumeH3',
+    'runLocalCode',
     'saveDraft',
     'saveReply',
     'saveWorkspace',
@@ -205,6 +206,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'start',
     'startExample',
     'stop',
+    'stopLocalCode',
     'submitAgentText',
     'submitH3',
     'submitImage',
@@ -251,9 +253,48 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   const approval = { runId: request.runId, approvalId: crypto.randomUUID(), decision: 'accept' as const }
   await expect(api.codeDecision(request.runId, 'task', approval)).rejects.toThrow()
   expect(ipcRenderer.invoke).not.toHaveBeenCalledWith('workbench:codeDecision', request.runId, 'task', approval)
+  const command = { localId: crypto.randomUUID(), kind: 'test' as const, selection: crypto.randomUUID(), path: '' }
+  const output = vi.fn()
+  await expect(api.runLocalCode(request.runId, 'task', command, output)).rejects.toThrow()
+  expect(ipcRenderer.invoke).not.toHaveBeenCalledWith('workbench:runLocalCode', request.runId, 'task', command)
   userActivation.isActive = true
   await api.codeDecision(request.runId, 'task', approval)
   expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:codeDecision', request.runId, 'task', approval)
+  const executed = api.runLocalCode(request.runId, 'task', command, output)
+  ipcRenderer.emit('workbench:localCodeState', { private: true }, 'other', { approval: {} })
+  ipcRenderer.emit('workbench:localCodeState', { private: true }, command.localId, { approval })
+  await executed
+  expect(output.mock.calls).toEqual([[{ approval }]])
+  expect(ipcRenderer.listenerCount('workbench:localCodeState')).toBe(0)
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:runLocalCode', request.runId, 'task', command)
+})
+it('permits local operations from a single frame with a relative target and routes progress only to that frame', async () => {
+  const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')
+  const { event, main, frame } = setup()
+  Object.assign(main, { id: 33 })
+  const send = vi.fn()
+  Object.assign(frame, { send })
+  const handlers = new Map()
+  const runLocalCode = vi.fn(async (_session, _task, _request, emit) => { emit({ approval: true }); return 'result' })
+  const stopLocalCode = vi.fn()
+  registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => ({ runLocalCode, stopLocalCode }))
+  const run = handlers.get('workbench:runLocalCode')
+  const stop = handlers.get('workbench:stopLocalCode')
+  const scope = { localId: crypto.randomUUID(), selection: crypto.randomUUID() }
+  const action = { ...scope, kind: 'script', path: 'example.js' }
+  for (const extra of [{ program: 'cmd' }, { args: ['--test'] }, { path: '../test.js' }, { path: 'D:/test.js' },
+    { path: '.env' }, { kind: 'shell' }, { localId: 'stale' }, { cwd: 'project' }, { kind: 'edit' }])
+    await expect(run(event, request.runId, 't', { ...action, ...extra })).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(stop(event, request.runId, 't', action)).rejects.toThrow('WORKBENCH_DENIED')
+  await expect(run({ ...event, senderFrame: {} }, request.runId, 't', action)).rejects.toThrow('WORKBENCH_DENIED')
+  expect(runLocalCode).not.toHaveBeenCalled()
+  expect(await run(event, request.runId, 't', action)).toBe('result')
+  expect(send.mock.calls).toEqual([['workbench:localCodeState', scope.localId, { approval: true }]])
+  await stop(event, request.runId, 't', scope)
+  expect(stopLocalCode).toHaveBeenCalledWith(request.runId, 't', scope, expect.objectContaining({ windowId: 33 }))
+  main.mainFrame = { ...frame }
+  expect(() => runLocalCode.mock.calls[0][3]({ private: true })).toThrow('STALE_PROFILE')
+  expect(send).toHaveBeenCalledOnce()
 })
 it('binds local reads, approval replies and undo to the originating frame without accepting renderer paths or authority', async () => {
   const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')

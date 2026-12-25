@@ -23,10 +23,10 @@ export type GitChange = CodeDiff & {
 }
 export type CodeChange = CodeDiff & {
   id: string; runId: string; at: number; path: string; created: boolean
-  deferred?: boolean
+  deferred?: boolean; local?: boolean
   status: 'ready' | 'conflict' | 'unknown' | 'undone'
 }
-export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[]; files?: number; skipped?: number }
+export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[]; files?: number; skipped?: number; local?: boolean }
 export type CodeCommand = CommandInfo & {
   status: 'unknown' | 'done'; stdout?: string; stderr?: string; exitCode?: number | null
   cancelled?: boolean; timedOut?: boolean; truncated?: boolean; durationMs?: number
@@ -41,10 +41,15 @@ export type CodeView = { selection: string } & (
   { kind: 'list'; folder: string; offset: number } | { kind: 'read'; path: string; offset: number }
   | { kind: 'search'; query: string } | { kind: 'review' } | { kind: 'change'; id: string }
 )
-export type CodeApproval = { runId: string; approvalId: string; expires: number; label: string } & (
+export type CodeApproval = { runId: string; approvalId: string; expires: number; label: string; local?: boolean } & (
   ({ kind: 'edit'; path: string; created: boolean } & CodeDiff)
   | { kind: 'command'; program: string; args: string[]; files: number; skipped: number; timeoutMs: number }
 )
+export type LocalAction = { kind: 'test' | 'check' | 'script'; path: string }
+  | { kind: 'edit'; path: string; version: string; text: string }
+export type LocalOperation = { selection: string; localId: string }
+export type LocalProgress = Pick<TaskProgress, 'approval' | 'liveCommand'>
+export type LocalResult = { failed: boolean; detail: string }
 export type UndoRequest = { selection: string; runId: string; ids: string[] }
 export type UndoResult = { id: string; path: string; status: 'undone' | 'conflict' | 'skipped' | 'unavailable' | 'unknown' }
 export interface TaskSubmission {
@@ -214,6 +219,9 @@ export interface WorkbenchBridge {
     A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile :
       A extends {kind:'change'} ? CodeDiff : CodeReview>
   codeDecision(session: string, task: string, reply: Decision): Promise<boolean>
+  runLocalCode(session: string, task: string, request: LocalOperation & LocalAction, onProgress: (progress: LocalProgress) => void):
+    Promise<LocalResult>
+  stopLocalCode(session: string, task: string, request: LocalOperation): Promise<boolean>
   undoCode(session: string, task: string, request: UndoRequest): Promise<UndoResult[]>
   previewProject(session: string, task: string): Promise<{
     entries: { name: string; kind: 'folder' | 'file' }[]

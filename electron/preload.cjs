@@ -186,6 +186,19 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         if (reply?.decision === 'accept' && !navigator.userActivation.isActive) throw Error('Confirm action first')
         return ipcRenderer.invoke('workbench:codeDecision', session, task, reply)
       },
+      runLocalCode: async (session, task, request, onProgress) => {
+        if (!navigator.userActivation.isActive || typeof onProgress !== 'function') throw Error('Confirm action first')
+        const progress = (_event, id, state) => {
+          if (id === request.localId) onProgress(state)
+        }
+        ipcRenderer.on('workbench:localCodeState', progress)
+        try {
+          return await ipcRenderer.invoke('workbench:runLocalCode', session, task, request)
+        } finally {
+          ipcRenderer.removeListener('workbench:localCodeState', progress)
+        }
+      },
+      stopLocalCode: (session, task, request) => ipcRenderer.invoke('workbench:stopLocalCode', session, task, request),
       undoCode: (session, task, request) => ipcRenderer.invoke('workbench:undoCode', session, task, request),
       previewProject: (session, task) => ipcRenderer.invoke('workbench:previewProject', session, task),
       releaseProject: (session, task) => ipcRenderer.invoke('workbench:releaseProject', session, task),
