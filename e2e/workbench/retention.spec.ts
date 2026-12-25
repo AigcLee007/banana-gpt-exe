@@ -13,7 +13,7 @@ test('classic startup keeps a shared project image and removes only the unbound 
   try {
     for (const projectId of ['first', 'second']) {
       const refs = journal.assets(() => 'fixture', () => ({ projectId, threadId: 'thread', signal }))
-      refs.bind({ storage: 'images', storageId: 'kept', assetId: 'image:kept', mime: 'image/png', width: 1, height: 1, outputIndex: 0 })
+      refs.bind(() => ({ storage: 'images', storageId: 'kept', assetId: 'image:kept', mime: 'image/png', width: 1, height: 1, outputIndex: 0 }))
       if (projectId === 'first') refs.remove('image:kept')
     }
   } finally { journal.close() }

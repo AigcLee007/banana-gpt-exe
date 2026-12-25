@@ -25,26 +25,80 @@ function mayDelete(filename, storage, id) {
     return !live.get(storage, id, id, id, id)
   } finally { db.close() }
 }
-// Serialized with bind() on this desktop main thread. Keep overlapping operations
-// separate. A lost renderer cannot safely imply that its IDB transaction finished.
+// Classic mode never writes the runtime journal. Both processes take this
+// sidecar lock first, including while committing a new journal reference.
+const { randomUUID } = require('node:crypto')
 const deleting = new Map()
+function guarded(filename, operation) {
+  require('node:fs').mkdirSync(require('node:path').dirname(filename), { recursive: true })
+  const { DatabaseSync } = require('node:sqlite')
+  const db = new DatabaseSync(filename + '.retention')
+  try {
+    db.exec(`PRAGMA busy_timeout=500;
+      BEGIN IMMEDIATE;
+      CREATE TABLE IF NOT EXISTS pending(token TEXT PRIMARY KEY, pid INTEGER NOT NULL,
+        storage TEXT NOT NULL, source TEXT) STRICT;
+      CREATE TABLE IF NOT EXISTS revision(id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL) STRICT;
+      INSERT OR IGNORE INTO revision VALUES(1, hex(randomblob(16)))`)
+    const result = operation(db)
+    db.exec('COMMIT')
+    return result
+  } finally { db.close() }
+}
+
+function advance(db) {
+  db.exec('UPDATE revision SET value=hex(randomblob(16)) WHERE id=1')
+}
+
 function beginDelete(filename, storage, id, sender) {
-  if (!mayDelete(filename, storage, id)) return null
-  const token = require('node:crypto').randomUUID()
-  deleting.set(token, { filename, storage, id, sender })
+  const token = guarded(filename, db => {
+    if (!mayDelete(filename, storage, id)) return null
+    const key = randomUUID()
+    db.prepare('INSERT INTO pending VALUES(?,?,?,?)').run(key, process.pid, storage, id)
+    advance(db)
+    return key
+  })
+  if (token) deleting.set(token, { filename, sender })
   return token
 }
 function finishDelete(token, sender) {
   const entry = deleting.get(token)
-  return !!entry && entry.sender === sender && deleting.delete(token)
+  if (!entry || entry.sender !== sender) return false
+  const finished = guarded(entry.filename, db => {
+    if (!db.prepare('DELETE FROM pending WHERE token=? AND pid=?').run(token, process.pid).changes) return false
+    advance(db)
+    return true
+  })
+  deleting.delete(token)
+  return finished
 }
-function checkBinding(filename, storage, storageId, coverId) {
-  for (const entry of deleting.values()) {
-    if (entry.filename !== filename) continue
-    const matches = id => entry.id === null || entry.id === id
-    if ((entry.storage === storage && matches(storageId)) || (coverId !== null && matches(coverId))) {
-      throw Error('Media deletion in progress')
+
+function beginVerification(filename) {
+  return guarded(filename, db => {
+    // A renderer disconnect or timeout does not imply its IDB transaction ended.
+    // Probe with signal zero only. Keep guards when liveness is uncertain.
+    for (const { pid } of db.prepare('SELECT DISTINCT pid FROM pending').all()) {
+      if (pid === process.pid || !Number.isSafeInteger(pid) || pid <= 0) continue
+      try { process.kill(pid, 0) } catch (error) {
+        if (error.code !== 'ESRCH') continue
+        db.prepare('DELETE FROM pending WHERE pid=?').run(pid)
+        advance(db)
+      }
     }
-  }
+    return db.prepare('SELECT value FROM revision WHERE id=1').get().value
+  })
 }
-module.exports = { mayDelete, beginDelete, finishDelete, checkBinding }
+
+function commitBinding(filename, revision, storage, storageId, coverId, commit) {
+  return guarded(filename, db => {
+    if (db.prepare('SELECT value FROM revision WHERE id=1').get().value !== revision) {
+      throw Error('Media deletion changed during verification')
+    }
+    const conflict = db.prepare(`SELECT 1 FROM pending WHERE
+      (storage=? AND (source IS NULL OR source=?)) OR
+      (? IS NOT NULL AND (source IS NULL OR source=?)) LIMIT 1`)
+    if (conflict.get(storage, storageId, coverId, coverId)) throw Error('Media deletion in progress')
+    return commit()
+  })
+}
+module.exports = { mayDelete, beginDelete, finishDelete, beginVerification, commitBinding }

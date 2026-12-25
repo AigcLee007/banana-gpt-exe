@@ -66,24 +66,32 @@ function createAssetIndex(db, write, filename) {
         check()
         return select.all(projectId, owner)
       },
-      bind(asset) {
-        const { assetId, outputIndex, storage, storageId, mime, width, height, durationMs = null, coverId = null, mediaTaskId = null } = asset
-        const image = storage === 'images'
-        if ((mediaTaskId !== null && !validId(mediaTaskId)) || asset.removedAt != null || !validId(assetId) || !validId(storageId) ||
-          !Number.isSafeInteger(outputIndex) || outputIndex < 0 || !positive(width) || !positive(height) ||
-          (!image && storage !== 'media') || !validId(mime) || !/^(image|video)\/[a-z0-9.+-]+$/.test(mime) ||
-          image !== mime.startsWith('image/') || (durationMs !== null && (image || !positive(durationMs))) ||
-          (coverId !== null && (image || !validId(coverId)))) throw Error('Invalid media reference')
+      bind(verify) {
         check()
-        return write(() => {
-          require('./retention.cjs').checkBinding(filename, storage, storageId, coverId)
-          if (mediaTaskId !== null && !source.get(mediaTaskId, owner, projectId, threadId)) throw Error('Unavailable media output')
-          const values = [projectId, owner, threadId, assetId, outputIndex, storage, storageId, mime, width, height, durationMs, coverId, mediaTaskId]
-          if (insert.run(...values).changes) return true
-          // Replaying a completed registration must never resurrect a removed link.
-          if (!existing.get(...values)) throw Error('Conflicting media reference')
-          return false
-        })
+        if (typeof verify !== 'function') throw Error('Media verification required')
+        const { beginVerification, commitBinding } = require('./retention.cjs')
+        const revision = beginVerification(filename)
+        const result = verify()
+        return result?.then ? Promise.resolve(result).then(register) : register(result)
+
+        function register(asset) {
+          const { assetId, outputIndex, storage, storageId, mime, width, height, durationMs = null, coverId = null, mediaTaskId = null } = asset
+          const image = storage === 'images'
+          if ((mediaTaskId !== null && !validId(mediaTaskId)) || asset.removedAt != null || !validId(assetId) || !validId(storageId) ||
+            !Number.isSafeInteger(outputIndex) || outputIndex < 0 || !positive(width) || !positive(height) ||
+            (!image && storage !== 'media') || !validId(mime) || !/^(image|video)\/[a-z0-9.+-]+$/.test(mime) ||
+            image !== mime.startsWith('image/') || (durationMs !== null && (image || !positive(durationMs))) ||
+            (coverId !== null && (image || !validId(coverId)))) throw Error('Invalid media reference')
+          check()
+          return commitBinding(filename, revision, storage, storageId, coverId, () => write(() => {
+            if (mediaTaskId !== null && !source.get(mediaTaskId, owner, projectId, threadId)) throw Error('Unavailable media output')
+            const values = [projectId, owner, threadId, assetId, outputIndex, storage, storageId, mime, width, height, durationMs, coverId, mediaTaskId]
+            if (insert.run(...values).changes) return true
+            // Replaying a completed registration must never resurrect a removed link.
+            if (!existing.get(...values)) throw Error('Conflicting media reference')
+            return false
+          }))
+        }
       },
       remove(assetId) {
         check()

@@ -240,14 +240,14 @@ it('upgrades an existing v1 journal and restores only active project references 
   const { signal } = new AbortController()
   const open = () => createRuntime(journal, vi.fn(), () => owner, () => ({ projectId, threadId: 'task:t', signal })).assets()
   const first = open()
-  expect(first.bind(image)).toBe(true)
-  expect(first.bind(image)).toBe(false)
-  expect(() => first.bind({ ...image, storageId: 'different' })).toThrow()
-  expect(first.bind(video)).toBe(true)
+  expect(first.bind(() => image)).toBe(true)
+  expect(first.bind(() => image)).toBe(false)
+  expect(() => first.bind(() => ({ ...image, storageId: 'different' }))).toThrow()
+  expect(first.bind(() => video)).toBe(true)
   projectId = 'q'
   expect(() => first.list()).toThrow()
   expect(open().list()).toEqual([])
-  open().bind(image)
+  open().bind(() => image)
   projectId = 'p'
   owner = 'other'
   expect(open().list()).toEqual([])
@@ -257,7 +257,7 @@ it('upgrades an existing v1 journal and restores only active project references 
   journal.close()
   journal = openJournal(file)
   expect(journal.replay('a')).toHaveLength(1)
-  expect(open().bind(image)).toBe(false)
+  expect(open().bind(() => image)).toBe(false)
   expect(open().list()).toEqual([expect.objectContaining({ ...video, projectId, threadId: 'task:t' })])
   projectId = 'q'
   expect(open().list()).toEqual([expect.objectContaining({ ...image, projectId })])
@@ -269,11 +269,11 @@ it('rejects stale task scopes, offline diagnostics and invalid media metadata', 
   expect(() => createRuntime(journal, vi.fn()).assets()).toThrow()
   const refs = createRuntime(journal, vi.fn(), () => 'u', task).assets()
   for (const patch of [{ storage: 'other' }, { mime: 'video/mp4' }, { width: -1 }, { assetId: '' }, { outputIndex: 0.5 }, { removedAt: 1 }]) {
-    expect(() => refs.bind({ ...image, ...patch })).toThrow()
+    expect(() => refs.bind(() => ({ ...image, ...patch }))).toThrow()
   }
   expect(refs.list()).toEqual([])
   controller.abort()
-  expect(() => refs.bind(image)).toThrow()
+  expect(() => refs.bind(() => image)).toThrow()
 })
 
 it('reads pending jobs for the original active task after restart without changing held budget', () => {
@@ -315,7 +315,7 @@ it('migrates existing links and binds each saved task output once within its ori
   const refs = (owner = 'u', projectId = 'p', threadId = 't') => createRuntime(journal, vi.fn(),
     () => owner, () => ({ projectId, threadId, signal })).assets()
   journal.start(request, payload)
-  refs().bind(image)
+  refs().bind(() => image)
   journal.close()
   const db = new DatabaseSync(file)
   try {
@@ -329,14 +329,14 @@ it('migrates existing links and binds each saved task output once within its ori
   expect(load('../../../electron/workbench/media/retention.cjs').mayDelete(file, 'images', 'unregistered')).toBe(false)
   const output = { ...video, mediaTaskId: 'm1' }
   expect(refs().list()[0]).toMatchObject({ ...image, mediaTaskId: null })
-  for (const scope of [refs('b'), refs('u', 'q'), refs('u', 'p', 'other')]) expect(() => scope.bind(output)).toThrow()
-  expect(() => refs().bind({ ...output, mediaTaskId: 'missing' })).toThrow()
-  expect(refs().bind(output)).toBe(true)
-  expect(refs().bind(output)).toBe(false)
-  expect(() => refs().bind(video)).toThrow()
+  for (const scope of [refs('b'), refs('u', 'q'), refs('u', 'p', 'other')]) expect(() => scope.bind(() => output)).toThrow()
+  expect(() => refs().bind(() => ({ ...output, mediaTaskId: 'missing' }))).toThrow()
+  expect(refs().bind(() => output)).toBe(true)
+  expect(refs().bind(() => output)).toBe(false)
+  expect(() => refs().bind(() => video)).toThrow()
   expect(refs().remove('v')).toBe(true)
-  expect(() => refs().bind({ ...output, assetId: 'duplicate' })).toThrow()
-  expect(refs().bind({ ...output, assetId: 'second', outputIndex: 1 })).toBe(true)
+  expect(() => refs().bind(() => ({ ...output, assetId: 'duplicate' }))).toThrow()
+  expect(refs().bind(() => ({ ...output, assetId: 'second', outputIndex: 1 }))).toBe(true)
 })
 
 it('protects shared sources and covers until the last removal, even with the workbench closed', () => {
@@ -344,9 +344,9 @@ it('protects shared sources and covers until the last removal, even with the wor
   expect(mayDelete(join(directory, 'absent.sqlite'), 'images', 'h')).toBe(true)
   const { signal } = new AbortController()
   const refs = (projectId: string) => createRuntime(journal, vi.fn(), () => 'u', () => ({ projectId, threadId: 't', signal })).assets()
-  refs('p').bind(image)
-  refs('q').bind(image)
-  refs('p').bind(video)
+  refs('p').bind(() => image)
+  refs('q').bind(() => image)
+  refs('p').bind(() => video)
   refs('p').remove('a')
   journal.close()
   expect(mayDelete(file, 'images', 'h')).toBe(false)
@@ -368,7 +368,7 @@ it('protects shared sources and covers until the last removal, even with the wor
 it('paginates active links without returning private ledger or source task fields', () => {
   const { signal } = new AbortController()
   const refs = createRuntime(journal, vi.fn(), () => 'u', () => ({ projectId: 'p', threadId: 't', signal })).assets()
-  for (let i = 0; i < 14; i++) refs.bind({ ...image, assetId: `item${i}` })
+  for (let i = 0; i < 14; i++) refs.bind(() => ({ ...image, assetId: `item${i}` }))
   refs.remove('item1')
   const first = refs.page(0)
   expect(first.more).toBe(true)
@@ -384,20 +384,20 @@ it('holds source and cover protection across overlapping deletes and journal reo
   const first = beginDelete(file, 'images', 'h', 1)
   const second = beginDelete(file, 'images', null, 1)
   expect(first).toBeTruthy()
-  expect(() => refs().bind(image)).toThrow('deletion')
-  expect(() => refs().bind(video)).toThrow('deletion')
+  expect(() => refs().bind(() => image)).toThrow('deletion')
+  expect(() => refs().bind(() => video)).toThrow('deletion')
   expect(finishDelete(second, 2)).toBe(false)
   expect(finishDelete(second, 1)).toBe(true)
   expect(finishDelete(second, 1)).toBe(false)
   journal.close()
   journal = openJournal(file)
-  expect(() => refs().bind(image)).toThrow('deletion')
-  expect(refs().bind(video)).toBe(true)
+  expect(() => refs().bind(() => image)).toThrow('deletion')
+  expect(refs().bind(() => video)).toBe(true)
   expect(beginDelete(file, 'media', 'c', 1)).toBeNull()
   expect(finishDelete(first, 1)).toBe(true)
   const cover = beginDelete(file, 'media', 'other', 1)
-  expect(() => refs().bind({ ...video, assetId: 'other', coverId: 'other' })).toThrow('deletion')
-  expect(refs().bind(image)).toBe(true)
+  expect(() => refs().bind(() => ({ ...video, assetId: 'other', coverId: 'other' }))).toThrow('deletion')
+  expect(refs().bind(() => image)).toBe(true)
   expect(finishDelete(cover, 1)).toBe(true)
   expect(beginDelete(file, 'images', null, 1)).toBeNull()
 })
@@ -440,4 +440,45 @@ it('reserves an offline approval once across two journal handles and refuses a c
     controller.abort()
     expect(() => scope(other).reserveMedia(second)).toThrow()
   } finally { other.close(); db.close() }
+})
+
+it('blocks another process during deletion and rejects a validation that spans a completed deletion', async () => {
+  const { signal } = new AbortController()
+  const refs = journal.assets(() => 'u', () => ({ projectId: 'p', threadId: 't', signal }))
+  const { beginDelete, finishDelete } = load('../../../electron/workbench/media/retention.cjs')
+  const token = beginDelete(file, 'images', 'h', 1)
+  try {
+    const child = load('node:child_process').spawnSync(process.execPath, ['-e', `
+      const j = require('./electron/workbench/journal.cjs').openJournal(process.argv[1])
+      const {signal} = new AbortController()
+      const refs = j.assets(() => 'u', () => ({projectId:'p', threadId:'t', signal}))
+      try { refs.bind(() => (${JSON.stringify(image)})); process.exitCode = 2 }
+      catch (error) { if (!/deletion/.test(error.message)) throw error }
+      finally { j.close() }
+    `, file], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
+    expect(child.status, child.stderr).toBe(0)
+  } finally { finishDelete(token, 1) }
+  let resume!: (value: typeof image) => void
+  const pending = refs.bind(() => new Promise(resolve => { resume = resolve }))
+  const next = beginDelete(file, 'images', 'h', 1)
+  expect(finishDelete(next, 1)).toBe(true)
+  resume(image)
+  await expect(pending).rejects.toThrow('deletion')
+  expect(refs.list()).toEqual([])
+  expect(await refs.bind(async () => image)).toBe(true)
+})
+
+it('recovers an abandoned deletion before a fresh verification and rejects stale tasks', async () => {
+  const child = load('node:child_process').spawnSync(process.execPath, ['-e', `
+    const retention = require('./electron/workbench/media/retention.cjs')
+    if (!retention.beginDelete(process.argv[1], 'images', 'h', 1)) process.exitCode = 2
+  `, file], { encoding: 'utf8', windowsHide: true, timeout: 10000 })
+  expect(child.status, child.stderr).toBe(0)
+  const controller = new AbortController()
+  const refs = journal.assets(() => 'u', () => ({ projectId: 'p', threadId: 't', signal: controller.signal }))
+  expect(() => refs.bind(image)).toThrow('verification')
+  expect(refs.bind(() => image)).toBe(true)
+  const result = refs.bind(async () => video)
+  controller.abort()
+  await expect(result).rejects.toThrow('Stale project')
 })
