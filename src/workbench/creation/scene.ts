@@ -67,3 +67,15 @@ export function caption(ctx: CanvasRenderingContext2D, scene: Scene) {
   lines.forEach((line, i) => ctx.fillText(line, width / 2, center + (i - (lines.length-1)/2) * font * 1.35))
   ctx.restore()
 }
+
+export function cover(w: number, h: number, source: {width:number, height:number}, scale: number, x: number, y: number) {
+  const zoom = Math.max(w/source.width, h/source.height) * Math.max(1,scale)
+  const width = source.width * zoom, height = source.height * zoom
+  return [(w-width)*x/100, (h-height)*y/100, width, height] as const
+}
+export function paint(canvas: HTMLCanvasElement, scene: Scene) {
+  const ctx = canvas.getContext('2d')!
+  background(ctx, scene)
+  if (scene.photo) ctx.drawImage(scene.photo, ...cover(canvas.width, canvas.height, scene.photo, scene.scale, scene.x, scene.y))
+  caption(ctx, scene)
+}

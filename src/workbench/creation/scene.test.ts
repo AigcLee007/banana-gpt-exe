@@ -21,3 +21,8 @@ it('rejects disguised SVG, oversize and empty inputs before decoding', async () 
   await expect(decodePhoto(new File(['<svg/>'],'a.png',{type:'image/png'}))).rejects.toThrow('不符')
   for (const size of [0,21*1024**2]) await expect(decodePhoto({size,type:'image/png'} as File)).rejects.toThrow('20 MB')
 })
+import { cover } from './scene'
+it('keeps the image covering the frame across both crop axes', () => {
+  expect(cover(200,100,{width:100,height:100},1,50,100)).toEqual([0,-100,200,200])
+  expect(cover(100,100,{width:200,height:100},2,50,50)).toEqual([-150,-50,400,200])
+})
