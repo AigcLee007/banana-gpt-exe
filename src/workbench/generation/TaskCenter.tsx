@@ -27,7 +27,23 @@ const labels = {
 export function TaskCenter({ identity, data, queue, navigate, stop, select }: Props) {
   const { owner, project, task } = identity
   const jobs = useJobs(queue)
-  const videos = useVideoStore((s) => s.tasks).filter((row) => belongsToProjectVideo(row, owner, project))
+  const available = new Set(data.projects.filter((p) => !p.archived).map((p) => p.id))
+  const liveTasks = new Set(
+    data.tasks
+      .filter((t) => !t.archived && available.has(t.project))
+      .map((t) => JSON.stringify([t.project, t.id])),
+  )
+  const activeProjects = JSON.stringify([...liveTasks])
+  const allVideos = useVideoStore((s) => s.tasks)
+  const videos = allVideos.filter((row) => belongsToProjectVideo(row, owner, project))
+  const background = allVideos.filter(
+    (row) =>
+      row.workbench &&
+      row.workbench.project !== project &&
+      liveTasks.has(JSON.stringify([row.workbench.project, row.workbench.task])) &&
+      belongsToProjectVideo(row, owner, row.workbench.project) &&
+      ['running', 'queued'].includes(row.status),
+  )
   const dialog = useRef<HTMLDialogElement>(null)
   const [error, warn] = useState('')
   const [query, setQuery] = useState('')
@@ -38,6 +54,7 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
   const threads = data.tasks.filter((t) => !t.archived && t.project === project && t.turns.length)
   const count =
     jobs.rows.length +
+    background.length +
     videos.filter((v) => ['running', 'queued'].includes(v.status)).length +
     threads.filter((t) => t.turns.at(-1)?.status === 'running').length
   useEffect(() => {
@@ -48,14 +65,20 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
       .then(() => {
         if (live)
           for (const row of useVideoStore.getState().tasks) {
-            if (belongsToProjectVideo(row, owner, project)) resumeProjectVideo(row.id, owner, project)
+            const target = row.workbench
+            if (
+              target &&
+              liveTasks.has(JSON.stringify([target.project, target.task])) &&
+              belongsToProjectVideo(row, owner, target.project)
+            )
+              resumeProjectVideo(row.id, owner, target.project)
           }
       })
       .catch(() => warn('视频记录读取失败，可重新打开视频页。'))
     return () => {
       live = false
     }
-  }, [owner, project])
+  }, [owner, project, activeProjects])
   async function checkBalance() {
     setBalance('正在查询…')
     try {
@@ -179,11 +202,50 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
           <button onClick={close}>关闭任务中心</button>
         </header>
         {error && <p role="alert">{error}</p>}
+        {background.map((row) => {
+          const target = row.workbench!
+          return (
+            <article key={row.id}>
+              <strong>{data.projects.find((p) => p.id === target.project)?.name} · 视频</strong>
+              <small>
+                {' '}
+                {row.model} · {row.queryPaused ? '已暂停查询' : labels[row.status]} {row.progress ?? 0}%
+              </small>
+              <p>{row.prompt.slice(0, 180)}</p>
+              {row.remoteTaskId && !row.processing && (
+                <button
+                  onClick={() =>
+                    row.queryPaused
+                      ? resumeProjectVideo(row.id, owner, target.project, true)
+                      : void pauseProjectVideo(row.id, owner, target.project).catch(() => warn('暂停查询失败'))
+                  }
+                >
+                  {row.queryPaused ? '继续查询' : '暂停查询'}
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  close()
+                  navigate()
+                  select(target.task)
+                }}
+              >
+                打开所属任务
+              </button>
+            </article>
+          )
+        })}
         {jobs.rows.length > 0 && (
           <>
             <div className="wb-tools">
               <strong>图片队列 · {jobs.rows.length}/8</strong>
-              <label>并发项目 <select value={jobs.concurrency} onChange={e=>queue.parallel(Number(e.target.value))}><option value={1}>1</option><option value={2}>2</option></select></label>
+              <label>
+                并发项目{' '}
+                <select value={jobs.concurrency} onChange={(e) => queue.parallel(Number(e.target.value))}>
+                  <option value={1}>1</option>
+                  <option value={2}>2</option>
+                </select>
+              </label>
               <button onClick={() => queue.pause(!jobs.paused)}>
                 {jobs.paused ? '继续队列' : '暂停后续任务'}
               </button>
@@ -192,11 +254,25 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
             {jobs.rows.map((j, i) => (
               <article key={j.id}>
                 <small>
-                  {data.projects.find(p=>p.id===j.project)?.name} · {j.started ? '生成中' : jobs.paused ? '已暂停' : '等待提交'} · {j.model} · 已完成{' '}
+                  {data.projects.find((p) => p.id === j.project)?.name} ·{' '}
+                  {j.started ? '生成中' : jobs.paused ? '已暂停' : '等待提交'} · {j.model} · 已完成{' '}
                   {j.completed ?? 0}/{j.count} 张
                 </small>
                 <p>{j.prompt}</p>
-                {!j.started && i > 0 && !jobs.rows[i - 1].started && <button onClick={() => queue.advance(j.id)}>前移</button>}
+                {j.task && j.task !== task && (
+                  <button
+                    onClick={() => {
+                      close()
+                      navigate()
+                      select(j.task!)
+                    }}
+                  >
+                    打开所属任务
+                  </button>
+                )}
+                {!j.started && i > 0 && !jobs.rows[i - 1].started && (
+                  <button onClick={() => queue.advance(j.id)}>前移</button>
+                )}
                 <button onClick={() => queue.cancel(j.id)}>{j.started ? '取消本次生成' : '移出队列'}</button>
               </article>
             ))}

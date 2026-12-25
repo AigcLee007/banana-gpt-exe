@@ -145,9 +145,10 @@ export function VideoCreator(props: VideoCreatorProps) {
 function Editor(scope: VideoCreatorProps) {
   const { owner, session, task, project, launch } = scope
   const [prompt, setPrompt] = useState(launch?.prompt ?? '')
-  const [first, setFirst] = useState(launch?.image)
+  const inputVideo=launch?.image?.type.startsWith('video/')?launch.image:undefined
+  const [first, setFirst] = useState(inputVideo?undefined:launch?.image)
   const [last, setLast] = useState<File>()
-  const [multi, setMulti] = useState(false)
+  const [multi, setMulti] = useState(!!inputVideo)
   const [refs, setRefs] = useState<VideoReference[]>([])
   const [query, setQuery] = useState('')
   const [favorites, setFavorites] = useState(false)
@@ -236,6 +237,7 @@ function Editor(scope: VideoCreatorProps) {
     } catch (error) { setError(error instanceof Error ? error.message : '无法读取参考素材。') }
     finally { setBusy(false) }
   }
+  useEffect(()=>{if(inputVideo) void append([inputVideo])},[inputVideo])
   async function reuse(row: VideoTaskRecord) {
     setBusy(true)
     setError('')

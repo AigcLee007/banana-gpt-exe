@@ -119,3 +119,33 @@
   outline: 2px solid var(--ac);
   outline-offset: -2px;
 }
+#atstudio .wb-sheet .wb-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  max-height: 270px;
+  overflow: auto;
+}
+#atstudio .wb-sources img, #atstudio .wb-tools button img {
+  display: block;
+  margin: 4px auto;
+  width: 96px;
+  height: 60px;
+  object-fit: contain;
+  background: var(--side);
+}
+#atstudio .wb-sheet label { display: inline-flex; align-items: center; gap: 6px; margin: 5px 4px; }
+#atstudio .wb-sheet label select { min-width: 0; max-width: 190px; padding: 6px 8px; }
+#atstudio .wb-sheet header { position: sticky; top: -22px; z-index: 1; background: var(--bg); padding-top: 12px; }
+#atstudio .wb-sheet button:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+@media(max-width: 960px) {
+  #atstudio .wb-sheet { padding: 12px; max-height: 92vh; }
+  #atstudio .wb-sheet header { top: -12px; }
+  #atstudio .wb-sheet article { padding: 10px; }
+}

@@ -1,3 +1,4 @@
+import { PlanSources, projectFile } from './PlanSources'
 import { useEffect, useRef, useState } from 'react'
 import { sendTextInput } from '../../lib/nativeAgent'
 import { withDesktopWork } from '../../lib/desktopWorkActivity'
@@ -117,13 +118,17 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
     try {
       const source = plan.steps.find((item) => item.id === step.source)
       if (step.source && (!source?.selected || !outputs(step.source).includes(source.selected))) throw Error()
-      const file = source?.selected ? imageFile(await originalImage(source.selected)) : undefined
+      const file = step.reference
+        ? await projectFile(identity, step.reference, new AbortController().signal)
+        : source?.selected
+          ? imageFile(await originalImage(source.selected))
+          : undefined
       if (alive.current && dialog.current?.open) {
         dialog.current.close()
         launch(step, file)
       }
     } catch {
-      warn('请检查前序步骤的图片，重新选择首帧。')
+      warn('请检查原件是否仍在项目中，重新选择素材或前序图片。')
     } finally {
       setBusy(false)
     }
@@ -197,12 +202,36 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
             </button>
           )}
         </div>
+        {show && (
+          <PlanSources
+            identity={identity}
+            disabled={busy || review}
+            append={(text) => {
+              const next = [goal, text].filter(Boolean).join('\n')
+              if (next.length > 4000 || !valid(next)) {
+                warn('请缩短摘录或移除敏感内容后再加入。')
+                return false
+              }
+              setGoal(next)
+              warn('')
+              return true
+            }}
+          />
+        )}
         {(!valid(goal) || goal.length > 4000) && <p role="alert">请移除敏感信息并将目标缩短到 4000 字以内。</p>}
         {error && <p role="alert">{error}</p>}
-        {!!plan.steps.length && <div className="wb-tools">
-          <button disabled={busy || review} onClick={()=>setPlan({...plan,paused:!plan.paused})}>{plan.paused?'继续计划':'暂停计划'}</button>
-          <small>{plan.paused?'已暂停新步骤，已提交任务可在任务中心管理。':`预计 ${plan.steps.reduce((n,s)=>n+(s.count??1),0)} 次生成，实际费用以各步骤所选模型为准。`}</small>
-        </div>}
+        {!!plan.steps.length && (
+          <div className="wb-tools">
+            <button disabled={busy || review} onClick={() => setPlan({ ...plan, paused: !plan.paused })}>
+              {plan.paused ? '继续计划' : '暂停计划'}
+            </button>
+            <small>
+              {plan.paused
+                ? '已暂停新步骤，已提交任务可在任务中心管理。'
+                : `预计 ${plan.steps.reduce((n, s) => n + (s.count ?? 1), 0)} 次生成，实际费用以各步骤所选模型为准。`}
+            </small>
+          </div>
+        )}
         {show &&
           plan.steps.map((step, i) => {
             const ids = outputs(step.id)
@@ -226,10 +255,42 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                         ? ' · 视频生成中'
                         : ' · 待核对'}
                 </small>
-                {isImage ? <label> 数量 <select aria-label={`步骤 ${i+1} 数量`} disabled={busy || review} value={step.count??1} onChange={e=>edit(step.id,{count:Number(e.target.value)})}>
-                  {[1,2,3,4].map(n=><option key={n} value={n}>{n} 张</option>)}</select></label> :
-                  <label> 时长 <select aria-label={`步骤 ${i+1} 时长`} disabled={busy || review} value={step.seconds??''} onChange={e=>edit(step.id,{seconds:Number(e.target.value)||undefined})}>
-                  <option value="">模型默认</option>{Array.from({length:30},(_,n)=><option key={n} value={n+1}>{n+1} 秒</option>)}</select></label>}
+                {isImage ? (
+                  <label>
+                    {' '}
+                    数量{' '}
+                    <select
+                      aria-label={`步骤 ${i + 1} 数量`}
+                      disabled={busy || review}
+                      value={step.count ?? 1}
+                      onChange={(e) => edit(step.id, { count: Number(e.target.value) })}
+                    >
+                      {[1, 2, 3, 4].map((n) => (
+                        <option key={n} value={n}>
+                          {n} 张
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <label>
+                    {' '}
+                    时长{' '}
+                    <select
+                      aria-label={`步骤 ${i + 1} 时长`}
+                      disabled={busy || review}
+                      value={step.seconds ?? ''}
+                      onChange={(e) => edit(step.id, { seconds: Number(e.target.value) || undefined })}
+                    >
+                      <option value="">模型默认</option>
+                      {Array.from({ length: 30 }, (_, n) => (
+                        <option key={n} value={n + 1}>
+                          {n + 1} 秒
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {!!done && <small> 再次执行将产生新请求</small>}
                 {!isImage && (
                   <label>
@@ -239,9 +300,11 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                       aria-label={`步骤 ${i + 1} 首帧来源`}
                       disabled={busy || review}
                       value={step.source ?? ''}
-                      onChange={(e) => edit(step.id, { source: e.target.value || undefined })}
+                      onChange={(e) =>
+                        edit(step.id, { source: e.target.value || undefined, reference: undefined })
+                      }
                     >
-                      <option value="">不引用，文生视频</option>
+                      <option value="">{step.reference ? (step.reference.assetId.startsWith('media:') ? '项目视频 · 多参考' : '项目图片 · 首帧') : '不引用，文生视频'}</option>
                       {plan.steps.slice(0, i).map(
                         (earlier, index) =>
                           earlier.tool === 'image' && (
@@ -253,6 +316,13 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                     </select>
                   </label>
                 )}
+                <PlanSources
+                  identity={identity}
+                  disabled={busy || review}
+                  video={!isImage}
+                  selected={step.reference}
+                  choose={(reference) => edit(step.id, { reference, source: undefined })}
+                />
                 <textarea
                   aria-label={`步骤 ${i + 1} 提示词`}
                   rows={2}
@@ -287,7 +357,9 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                       !!waiting ||
                       !step.prompt.trim() ||
                       !valid(step.prompt) ||
-                      plan.paused || jobs.rows.some(j=>j.stepId===step.id) || rows.some(v=>['running','queued'].includes(v.status))
+                      plan.paused ||
+                      jobs.rows.some((j) => j.stepId === step.id) ||
+                      rows.some((v) => ['running', 'queued'].includes(v.status))
                     }
                     onClick={() => run(step)}
                   >
