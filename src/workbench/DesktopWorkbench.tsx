@@ -25,6 +25,9 @@ import { taskTitle, useTextWorkspace } from './useTextWorkspace'
 import { ProjectTree } from './ProjectTree'
 import { directoryChanges } from './directoryChanges'
 import { CodeChanges } from './CodeChanges'
+import { ApprovalDialog } from './CodeApproval'
+import { CodeTerminal, CodeWorkspace, useCodeReview, type CodeScope } from './CodeWorkspace'
+import type { CodeGrant } from './runtime/contracts'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
@@ -105,18 +108,35 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const scope = JSON.stringify([profileId, generation, session, replayTask])
   const [agentScope, setAgentScope] = useState<string>()
   const [consent, setConsent] = useState<string>()
+  const [permission, setPermission] = useState<{ grant: string; code: CodeGrant }>()
   const agent = agentScope === scope
   const grant = JSON.stringify([scope, choice?.accountId, choice?.model, agent])
   const documents = agent && consent === grant
+  const codeScope: CodeScope | undefined = session && active && folder.selection ? {
+    session, task: active.id, selection: folder.selection, label: folder.label,
+    writable: !!folder.writable, terminal: !!folder.terminal,
+  } : undefined
+  const review = useCodeReview(codeScope, workspace.progress, running)
+  const code = agent && permission?.grant === grant && permission.code.selection === folder.selection ? permission.code : undefined
   const ready = !!choice && (agent ? !!choice.engine : !choice.agentOnly)
+  const canSend = ready && !(code && (folder.busy || !!warning))
   const chatChoice = choice?.agentOnly ? undefined : choice
   useEffect(() => { setAgentScope(undefined) }, [scope])
   useEffect(() => { setConsent(undefined) }, [grant, mode])
+  useEffect(() => { setPermission(undefined) }, [grant, mode, folder.selection])
   function submit(resume?: string) {
-    if (!ready || !choice || running) return
+    if (!canSend || !choice || running) return
     setConsent(undefined)
-    void workspace.send(choice, { agent, documents, resume,
+    setPermission(undefined)
+    void workspace.send(choice, { agent, documents, resume, code,
       onUnavailable: () => setChoice(selected => selected === choice ? undefined : selected) })
+  }
+  function prepareRepair() {
+    if (!active || active.draft || running) return
+    setAgentScope(scope)
+    setPermission(undefined)
+    setConsent(undefined)
+    append('请查看项目目录、测试和已有 Git 改动。先解释计划，再运行 node --test，定位失败原因并做最小修复。用原命令复测，核对实际差异和退出码，保留我已有的修改。')
   }
   const [local, setLocal] = useState(false)
   const [pages, setPages] = useState<{scope:string; image?:Launch; video?:Launch}>({scope})
@@ -210,6 +230,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         </div>
       )}
       <Workbench
+        modal={session && active && running && workspace.progress?.approval && <ApprovalDialog
+          key={workspace.progress.approval.approvalId} session={session} task={active.id}
+          action={workspace.progress.approval} stop={workspace.stop} />}
         layoutKey={identity && 'atstudio.layout.v1:' + JSON.stringify([identity.owner, identity.project])}
         resumeKey={identity && 'atstudio.recent.v1:' + JSON.stringify([identity.owner, identity.project, identity.task])}
         mode={mode}
@@ -247,17 +270,40 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           actions: identity && <DialogueActions key={scope} draft={active?.draft ?? ''} append={append} create={transfer} />,
           label: choice?.label,
           running,
-          agent, ready,
+          agent, ready: canSend,
           onMode: enabled => setAgentScope(enabled ? scope : undefined),
           consent: (agent || choice?.agentOnly) && !running && <div className="ats-tool-consent">
             {!ready ? <strong role="status">{choice?.agentOnly ? '该模型仅支持智能体，请切换模式。'
               : choice?.coreUnavailable ? 'Codex 核心未就绪，请检查安装或选择其他模型。'
               : choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
               <strong>{toolLabel(choice!.protocol, choice!.engine)}{choice!.preview ? ' · 预览' : ''}</strong>
-              <span>最多 9 次模型请求，按次计费。切换任务将暂停。</span>
+              <span>最多 {code ? 17 : 9} 次模型请求，按次计费。切换任务将暂停。</span>
               <label><input type="checkbox" checked={documents}
                 onChange={e => setConsent(e.target.checked ? grant : undefined)} />仅本轮允许向模型发送本项目文字资料</label>
             </>}
+            {agent && <div className="ats-code-access">
+              <Icon name="code" />
+              {codeScope ? <>
+                <bdi className="truncate" title={folder.label}>{folder.label}</bdi>
+                <select aria-label="本轮目录权限" value={code?.access ?? ''} disabled={!ready || folder.busy}
+                  onChange={event => {
+                    const access = event.target.value
+                    setPermission(access === 'read' || access === 'edit' ?
+                      { grant, code: { selection: codeScope.selection, access } } : undefined)
+                  }}>
+                  <option value="">本轮不发送目录</option>
+                  <option value="read">只读分析</option>
+                  {(codeScope.writable || codeScope.terminal) && <option value="edit">编程执行 · 逐次确认</option>}
+                </select>
+                {code && <p>允许本轮向模型发送相对路径、项目文字和 Git 差异{code.access === 'edit' ? '及命令输出。写入和运行前逐次确认。' : '。禁止写入和执行。'}
+                  请确认项目不含私人信息。</p>}
+              </> : <>
+                <button disabled={folder.busy || !!warning} onClick={() => void workspace.changeFolder()}>
+                  <Icon name="folder" />{folder.busy ? '选择中…' : '选择编程目录'}
+                </button><span>可只读分析，或逐次确认写入和执行</span>
+              </>}
+              {folder.error && <p role="alert">{folder.error}</p>}
+            </div>}
           </div>,
           status: choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '请选择账户和模型',
           picker: session
@@ -308,8 +354,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
           </p>}
           {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onCreate={transfer} onReuse={append}
-            progress={workspace.progress} timeline={workspace.timeline} onResume={ready && !running ? submit : undefined}
-            resumeLabel={ready ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}` : undefined}
+            progress={workspace.progress} timeline={workspace.timeline} onResume={canSend && !running ? submit : undefined}
+            openCode={open}
+            resumeLabel={canSend ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}${
+              code ? ` · ${folder.label} ${code.access === 'read' ? '只读分析' : '编程执行'}` : ''}` : undefined}
           /> : <div className="ats-empty">
             <h2>{connectFirst ? '开始使用工作台智能体' : '今天想做什么？'}</h2>
             <p>{login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。'
@@ -338,28 +386,39 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             }} /> :
             <div className="ats-empty">回复中的代码块会在这里预览。</div>,
           changes: active ? <>
-          {!!previous.length && !!latest.length &&
-            <CodeChanges key={codeKey} previous={previous} latest={latest} />}
           <section className="ats-folder-panel" aria-label="项目目录">
             <div className="ats-folder-heading">
               <Icon name={folder.label ? 'fopen' : 'folder'} />
               <div><small>{project?.name} · 当前任务</small>
                 <h2>{folder.label || '选择项目目录'}</h2></div>
             </div>
-            <p>预览仅在本机显示顶层名称和类型，不读取文件内容。切换任务、停止生成或离开工作台后解除绑定。</p>
+            <p>{folder.label ? '浏览和审阅仅在本机进行。向模型发送项目内容需单独授权。切换任务或离开工作台后解除绑定。' :
+              '选择普通项目文件夹，在本机浏览文件和 Git 差异。需要修复时，选择工具模型并在智能体中授权本轮编程执行。'}</p>
             <div className="ats-folder-buttons">
               {folder.label && <button disabled={folder.busy || !!warning} onClick={() => void workspace.previewFolder()}>
                 <Icon name={folder.preview ? 'refresh' : 'folder'} />{folder.preview ? '刷新预览' : '预览目录'}
               </button>}
-              <button disabled={folder.busy || !!warning} onClick={() => void workspace.changeFolder()}>
+              <button disabled={folder.busy || !!warning || running} onClick={() => void workspace.changeFolder()}>
                 {folder.busy ? '处理中…' : folder.label ? '更换目录' : '选择文件夹'}
               </button>
               {folder.label && <button disabled={folder.busy} onClick={() => void workspace.changeFolder(true)}>解除绑定</button>}
             </div>
             {folder.error && <p role="alert">{folder.error}</p>}
             {folder.preview && <FolderEntries {...folder} />}
-          </section></> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
+          </section>
+          {codeScope && <CodeWorkspace key={codeScope.selection} scope={codeScope} review={review}
+            progress={workspace.progress} running={running} timeline={workspace.timeline} />}
+          {!!previous.length && !!latest.length &&
+            <CodeChanges key={codeKey} previous={previous} latest={latest} />}
+          </> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <div className="ats-diagnostics">
+            {codeScope && <CodeTerminal key={codeScope.selection} scope={codeScope} review={review}
+              progress={workspace.progress} running={running} stop={workspace.stop}
+              draft={!active?.draft ? prepareRepair : undefined} />}
+            {!codeScope && active && <div className="ats-code-workspace ats-code-terminal"><h3><Icon name="term" />项目终端</h3>
+              <p>在「变更」选择目录，或重新选择原目录查看本任务的命令记录。</p>
+              <button className="ats-code-template" disabled={folder.busy || running} onClick={() => void workspace.changeFolder()}>
+                <Icon name="folder" />选择终端目录</button></div>}
             <LocalCheck key={JSON.stringify([profileId, generation])} profileId={profileId} />
             <ToolReplay key={JSON.stringify([profileId, generation, session, replayTask])} {...replay} />
           </div>,
@@ -384,7 +443,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </div>
           ),
         }}
-        status={{ browser: latest.length ? '代码预览 · 未写入文件，未执行' : guide ? '智能体体验版 · 数据保存在独立目录' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
+        status={{ browser: latest.length ? '回复代码块 · 仅作预览' : guide ? '智能体体验版 · 数据保存在独立目录' : '暂无预览',
+          changes: codeScope ? codeScope.writable ? '本机审阅 · 写入前逐次确认' : '目录已绑定 · 仅支持读取' : '未绑定目录',
+          terminal: codeScope ? codeScope.terminal ? '隔离终端 · 临时副本' : '当前环境不支持隔离终端' : '本地自检与离线回放',
+          library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
       />
     </>
   )

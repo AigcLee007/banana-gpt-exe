@@ -45,6 +45,7 @@ type Props = {
   navigate?: (mode?: 'image' | 'video') => void
   onNew?: () => void
   decorations?: ReactNode
+  modal?: ReactNode
   layoutKey?: string
   resumeKey?: string
   ready?: boolean
@@ -147,6 +148,7 @@ export function Workbench(props: Props) {
   return (
     <div id="atstudio" style={{ colorScheme: props.theme }} data-view={view} data-no-nav={collapsed || undefined} data-drawer={drawer || undefined}>
       <div className="ats-frame" data-wb="frame" data-ready={props.ready ?? true}>
+        {props.modal}
         {drawer && <button className="ats-scrim" aria-label="关闭导航" onClick={() => setDrawer(false)} />}
         <aside onClick={() => setDrawer(false)} className="ats-nav" data-wb="nav">
           <div className="ats-brand" data-wb="brand">
@@ -350,7 +352,12 @@ export function Workbench(props: Props) {
                             props.text?.onMode?.(true)
                             setMenu(null)
                           }}>智能体</button>
-                          <p>智能体可规划步骤、计算、检查文字、查找本任务历史。多次请求按本站规则计费。</p>
+                          {props.folder !== undefined && <button onClick={() => {
+                            props.text?.onMode?.(true)
+                            open('changes')
+                            setMenu(null)
+                          }}><Icon name="code" />编程 · 打开项目</button>}
+                          <p>智能体可规划步骤、查资料和编程。项目目录按轮授权，多次请求按本站规则计费。</p>
                         </>}
                         <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>
                       </>

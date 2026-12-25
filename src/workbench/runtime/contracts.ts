@@ -17,7 +17,7 @@ export type CodeSearch = {
   truncated: boolean
 }
 export type CodeDiff = { added: number | null; removed: number | null; diff: string; truncated: boolean }
-export type GitChange = CodeDiff & { path: string; kind: 'staged' | 'unstaged' | 'untracked' }
+export type GitChange = CodeDiff & { path: string; kind: 'staged' | 'unstaged' | 'untracked'; status: 'A' | 'M' | 'D' | '?' }
 export type CodeChange = CodeDiff & {
   id: string; runId: string; at: number; path: string; created: boolean
   status: 'ready' | 'conflict' | 'unknown' | 'undone'

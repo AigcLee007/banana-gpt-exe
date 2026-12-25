@@ -26,6 +26,6 @@ export function AgentGuide({ connected, hasDraft, useExample }: {
       </button>
       <small>{hasDraft ? '已保留当前草稿，清空后可填入示例。' : '只填入草稿，确认后再发送。'}</small>
     </div>}
-    <small>每次智能体任务最多发起 9 次模型请求，按本站规则计费。此版本不执行本机命令或改写目录文件。</small>
+    <small>编程时在「变更」选择项目目录，再授予本轮权限。写入和命令逐次确认。普通智能体最多 9 次模型请求，授权目录后最多 17 次，按本站规则计费。</small>
   </section>
 }

@@ -111,7 +111,7 @@ function exportConversation(conversation: TextTask) {
   }
 }
 
-export function TextTimeline({ conversation, onReuse, onCreate, progress, timeline, onResume, resumeLabel }: RunProps & {
+export function TextTimeline({ conversation, onReuse, onCreate, progress, timeline, onResume, resumeLabel, openCode }: RunProps & {
   conversation: TextTask
   timeline?: TaskProgress[]
   onReuse?: (text: string) => void
@@ -194,7 +194,8 @@ export function TextTimeline({ conversation, onReuse, onCreate, progress, timeli
           {round.status === 'running' && (!progress || progress.mode === 'chat') && <span role="status">正在回复…</span>}
         </div>
         {progress?.turn === index + 1 && index === conversation.turns.length - 1 &&
-          <TaskRun progress={progress} resumeLabel={resumeLabel} onResume={round.status === 'error' ? onResume : undefined} />}
+          <TaskRun progress={progress} resumeLabel={resumeLabel} openCode={openCode}
+            onResume={round.status === 'error' ? onResume : undefined} />}
         {past && <details className="ats-past-run">
           <summary>{past.model} · {(past.priorRequests ?? 0) + past.requests} 次请求 · 查看执行记录</summary>
           <TaskRun progress={past} historical />

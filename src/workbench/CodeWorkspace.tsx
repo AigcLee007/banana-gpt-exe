@@ -1,0 +1,203 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CodeChange, CodeCommand, CodeReview, GitChange, SelectedProject, TaskProgress } from './runtime/contracts'
+import { Icon } from './Icon'
+import { commandText, Counts, DiffLines, displayedText } from './CodeApproval'
+import { CodeBrowser } from './CodeBrowser'
+
+export type CodeScope = SelectedProject & { session: string; task: string }
+type ReviewState = { selection: string; data?: CodeReview; busy?: boolean; error?: string }
+const timestamp = (at: number) => new Date(at).toLocaleString('zh-CN', { hour12: false })
+
+export function useCodeReview(scope: CodeScope | undefined, progress: TaskProgress | null, running: boolean) {
+  const [snapshot, setSnapshot] = useState<ReviewState>()
+  const { session, task, selection } = scope ?? {}
+  const serial = useRef(0)
+  const activeSelection = useRef(selection)
+  activeSelection.current = selection
+  const refresh = useCallback(async () => {
+    if (!session || !task || !selection || activeSelection.current !== selection) return
+    const ticket = ++serial.current
+    setSnapshot(old => ({ selection, busy: true, data: old?.selection === selection ? old.data : undefined }))
+    try {
+      const data = await window.workbench!.codeView(session, task, { selection, kind: 'review' })
+      if (ticket === serial.current) setSnapshot({ selection, data })
+    } catch (reason) {
+      if (ticket === serial.current) setSnapshot({ selection, error: String(reason).endsWith('PROJECT_UNAVAILABLE')
+        ? '项目目录已失效，请重新选择。' : '未能读取变更和终端记录，请刷新或重新选择目录。' })
+    }
+  }, [session, task, selection])
+  // Reload once after each operation, never once per output chunk or token.
+  const completed = progress?.code ? progress.activity.filter(a => a.name === 'edit_file' || a.name === 'run_command').length : 0
+  const runState = progress?.code ? `${progress.id}/${running}/${completed}` : ''
+  useEffect(() => {
+    if (!selection) { setSnapshot(undefined); return }
+    const timer = setTimeout(() => void refresh(), 120)
+    return () => { serial.current++; clearTimeout(timer) }
+  }, [refresh, selection, runState])
+  return { ...(snapshot?.selection === selection ? snapshot : undefined), refresh }
+}
+type Shared = {
+  scope: CodeScope
+  review: ReturnType<typeof useCodeReview>
+  progress: TaskProgress | null
+  running: boolean
+}
+
+const states = { ready: '可撤销', undone: '已撤销', conflict: '冲突 · 保留现有文件', unknown: '结果未确认' }
+const gitLabels = { staged: '已暂存', unstaged: '未暂存', untracked: '未跟踪' } as const
+const fileLabels = { A: '新增', D: '删除', M: '修改', '?': '新增' }
+function PatchCard({ item, expanded = false }: { item: CodeChange | GitChange; expanded?: boolean }) {
+  const [open, setOpen] = useState(expanded)
+  return <details className="ats-diff-card" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>
+      <Icon name="right" />
+      <small>{'kind' in item ? fileLabels[item.status] : item.created ? '新建' : '修改'}</small>
+      <bdi>{item.path}</bdi>
+      <Counts change={item} />
+    </summary>
+    {open && <DiffLines change={item} />}
+  </details>
+}
+
+function GitReview({ git }: Pick<CodeReview, 'git'>) {
+  return <section aria-label="Git 差异">
+    <h3><Icon name="branch" />Git 差异 <small>只读 · 含项目原有改动</small></h3>
+    {git.status === 'ready' ? <>
+      {!git.changes.length && <p>没有可显示的 Git 差异。</p>}
+      {(Object.keys(gitLabels) as (keyof typeof gitLabels)[]).map(kind => {
+        const items = git.changes.filter(c => c.kind === kind)
+        return items.length > 0 && <div key={kind}>
+          <div className="ats-code-row"><strong>{gitLabels[kind]} · {items.length}</strong></div>
+          {items.map(item => <PatchCard key={item.path} item={item} />)}
+        </div>
+      })}
+      {(git.skipped > 0 || git.truncated) && <p>过滤或跳过 {git.skipped} 项。{git.truncated && '仅显示部分差异。'}</p>}
+    </> : <p>{git.status === 'none' ? '所选目录没有 Git 仓库，仍能查看和撤销工作台修改。' :
+      'Git 审阅不可用。请选择标准 Git 仓库根目录，并检查本机是否已安装 Git。'}</p>}
+  </section>
+}
+
+export function CodeWorkspace({ scope, review, progress, running, timeline }: Shared & { timeline?: TaskProgress[] }) {
+  const [files, setFiles] = useState(false)
+  const [restoring, setRestoring] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [warning, setWarning] = useState('')
+  const groups = new Map<string, CodeChange[]>()
+  for (const item of review.data?.changes ?? []) {
+    const group = groups.get(item.runId) ?? []
+    group.push(item)
+    groups.set(item.runId, group)
+  }
+  const blocked = running || restoring || review.busy || !scope.writable
+  async function undo(runId: string, changes: CodeChange[]) {
+    if (blocked || !changes.length) return
+    setRestoring(true)
+    setNotice('')
+    setWarning('')
+    try {
+      const result = await window.workbench!.undoCode(scope.session, scope.task,
+        { selection: scope.selection, runId, ids: changes.map(c => c.id) })
+      const undone = result.filter(c => c.status === 'undone')
+      setNotice(!result.length ? '已取消撤销或确认已过期。' : `已撤销 ${undone.length} 个文件的改动。`)
+      const rest = result.filter(c => c.status !== 'undone')
+      if (rest.length) setWarning(rest.map(c => `${c.path}（${c.status === 'conflict' ? '冲突，已保留' :
+        c.status === 'skipped' ? '未执行' : '结果未确认，请核对文件'}）`).join('、'))
+    } catch {
+      setWarning('未能确认撤销结果。请重新核对文件和冲突状态。')
+    } finally { await review.refresh(); setRestoring(false) }
+  }
+  return <div className="ats-code-workspace">
+    <div className="ats-code-row ats-code-tabs">
+      <button aria-pressed={!files} onClick={() => setFiles(false)}><Icon name="diff" />审阅变更</button>
+      <button aria-pressed={files} onClick={() => setFiles(true)}><Icon name="folder" />浏览文件</button>
+      {!files && <button aria-label="刷新变更" title="刷新变更" disabled={review.busy || restoring}
+        onClick={() => { setNotice(''); setWarning(''); void review.refresh() }}><Icon name="refresh" /></button>}
+    </div>
+    {files ? <CodeBrowser {...scope} /> : <>
+      {review.error && <p role="alert">{review.error}</p>}
+      {review.busy && !review.data && <p role="status">正在核对本机变更…</p>}
+      <section aria-label="工作台修改" aria-busy={!!review.busy}>
+        <h3><Icon name="code" />工作台修改 <small>当前任务 · 仅本机</small></h3>
+        {notice && <p role="status">{notice}</p>}
+        {warning && <p role="alert">{warning}</p>}
+        {review.data && !groups.size && <p>暂无工作台修改。发送前选择「编程执行」，每次写入都要单独确认。</p>}
+        {Array.from(groups).map(([id, items], index) => {
+          const current = progress?.id === id
+          const row = current ? progress : timeline?.find(t => t.id === id)
+          const ready = items.filter(c => c.status === 'ready')
+          return <div key={id} className="ats-change-group">
+            <div className="ats-code-row">
+              <strong>{current ? '本轮' : row ? `第 ${row.turn} 轮` : '历史执行'} · {items.length} 项</strong>
+              <small>{timestamp(items[0].at)}</small>
+              {items.length > 1 && ready.length > 0 && <button disabled={blocked}
+                onClick={() => void undo(id, ready)}>撤销此轮可撤销项（{ready.length}）</button>}
+            </div>
+            {items.map(item => <div key={item.id}>
+              <PatchCard item={item} expanded={!index && item === items[0]} />
+              <div className="ats-code-row ats-change-meta">
+                <span data-state={item.status}>{states[item.status]}</span>
+                {item.status === 'ready' && <button disabled={blocked} aria-label={`撤销 ${item.path}`}
+                  onClick={() => void undo(id, [item])}>撤销此文件</button>}
+              </div>
+            </div>)}
+          </div>
+        })}
+        {!!groups.size && <p>只撤销版本仍然匹配的工作台修改。遇到冲突会保留当前内容，不操作 Git 暂存区。</p>}
+        {review.data?.truncated && <p>当前仅展示最近部分记录，请核对实际文件。</p>}
+      </section>
+      {review.data && <GitReview git={review.data.git} />}
+    </>}
+  </div>
+}
+
+function Command({ item, first, stop }: {
+  item: CodeCommand | NonNullable<TaskProgress['liveCommand']>; first: boolean; stop: () => void
+}) {
+  const [copied, setCopied] = useState('')
+  const line = commandText(item)
+  const live = !('status' in item)
+  const status = live ? '执行中' : item.status === 'unknown' ? '结果未确认' : item.cancelled ? '已停止' :
+    item.timedOut ? '超时' : item.exitCode == null ? '无退出码' : `退出码 ${item.exitCode}`
+  const duration = live || item.durationMs === undefined ? '' : ` · ${item.durationMs} ms`
+  const truncated = !live && item.truncated
+  const ok = !live && item.exitCode === 0 && !item.timedOut && !item.cancelled && !truncated
+  const copy = async () => {
+    const data = [`$ ${line}`, `${status}${duration}${truncated ? ' · 输出已截断' : ''}`,
+      `stdout\n${item.stdout ?? ''}`, `stderr\n${item.stderr ?? ''}`].join('\n')
+    try { await navigator.clipboard.writeText(displayedText(data)); setCopied('已复制') }
+    catch { setCopied('复制失败，请手动选择') }
+  }
+  return <details className="ats-code-command" open={first || live} data-result={live ? 'running' : ok ? 'ok' : 'warn'}>
+    <summary><Icon name="right" /><code dir="ltr">{line}</code><span>{status}{duration}</span></summary>
+    <div className="ats-code-row"><small>{timestamp(item.at)}</small>
+      {live && <button onClick={stop}>停止执行</button>}
+      <button onClick={() => void copy()}><Icon name="copy" />{copied || '复制日志'}</button>
+    </div>
+    {truncated && <p className="ats-code-warn">输出超过限制，已截断。</p>}
+    {(['stdout', 'stderr'] as const).map(key => item[key] && <div key={key}>
+      <small>{key === 'stdout' ? '标准输出' : '标准错误'} · {key}</small>
+      <pre className="ats-console" data-stream={key} tabIndex={0} dir="ltr">{displayedText(item[key])}</pre>
+    </div>)}
+    {!item.stdout && !item.stderr && <p>{live ? '等待进程输出…' : '没有记录到输出。'}</p>}
+  </details>
+}
+
+export function CodeTerminal({ scope, review, progress, running, stop, draft }: Shared & {
+  stop: () => void; draft?: () => void
+}) {
+  const live = running ? progress?.liveCommand : undefined
+  const logs = review.data?.commands.filter(c => c.id !== live?.id) ?? []
+  return <section className="ats-code-workspace ats-code-terminal" aria-label="项目终端">
+    <h3><Icon name="term" />项目终端 <small><bdi>{displayedText(scope.label)}</bdi> · 隔离副本</small>
+      <button aria-label="刷新终端" disabled={review.busy} onClick={() => void review.refresh()}><Icon name="refresh" /></button></h3>
+    <p>{scope.terminal ? '可运行 Node 脚本、语法检查和测试。每次需确认，副本不含依赖目录，不回写项目。'
+      : '当前环境不能启动 Windows 隔离终端。'}</p>
+    {draft && !running && scope.writable && scope.terminal &&
+      <button className="ats-code-template" onClick={draft}><Icon name="plus" />填入测试修复任务</button>}
+    {review.error && <p role="alert">{review.error}</p>}
+    {live && <Command key={live.id} item={live} first stop={stop} />}
+    {logs.map((item, index) => <Command key={item.id} item={item} first={!live && index === 0} stop={stop} />)}
+    {!live && !logs.length && !review.error && <p>{review.busy ? '正在读取记录…' : '当前任务在此目录还没有命令记录。'}</p>}
+    {review.data?.truncated && <p>仅保留最近部分记录供查看。</p>}
+  </section>
+}
