@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelDescriptor } from './models/selection'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
 import type { TextTask } from './runtime/contracts'
@@ -102,6 +102,31 @@ function exportConversation(conversation: TextTask) {
 export function TextTimeline({ conversation, onReuse }: { conversation: TextTask; onReuse?: (text: string) => void }) {
   const end = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const [query, setQuery] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const needle = query.trim().toLowerCase()
+  const hits = useMemo(() => needle ? conversation.turns.flatMap(({ prompt, answer }, i) =>
+    prompt.toLowerCase().includes(needle) || answer.toLowerCase().includes(needle) ? [i] : []) : [],
+  [conversation.turns, needle])
+  const position = cursor < hits.length ? cursor : 0
+  const current = hits[position]
+  function search(text: string) {
+    setQuery(text)
+    setCursor(0)
+  }
+  function step(delta: number) {
+    if (hits.length) setCursor((position + delta + hits.length) % hits.length)
+  }
+  useEffect(() => {
+    if (current === undefined) return
+    const turn = end.current?.parentElement?.querySelector<HTMLElement>('.ats-turn[data-match]')
+    if (!turn) return
+    const target = Array.from(turn.querySelectorAll<HTMLElement>('.ats-prompt, .ats-text, pre'))
+      .find(element => element.textContent?.toLowerCase().includes(needle))
+    const code = target?.closest('details')
+    if (code) code.open = true
+    ;(target ?? turn).scrollIntoView({ block: 'start' })
+  }, [current, needle])
   useEffect(() => {
     const container = end.current!.parentElement!
     const update = () => { follow.current = container.scrollHeight - container.scrollTop - container.clientHeight < 60 }
@@ -109,17 +134,31 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
     return () => container.removeEventListener('scroll', update)
   }, [])
   useEffect(() => {
-    if (follow.current) end.current?.scrollIntoView({ block: 'nearest' })
-  }, [conversation])
+    if (!needle && follow.current) end.current?.scrollIntoView({ block: 'nearest' })
+  }, [conversation, needle])
   return <>
     <div className="ats-chat-tools">
+      <input type="search" aria-label="搜索当前对话" placeholder="搜索当前对话" value={query}
+        onChange={event => search(event.target.value)} onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            step(event.shiftKey ? -1 : 1)
+          }
+          if (event.key === 'Escape') search('')
+        }} />
+      {needle && <>
+        <span role="status">{hits.length ? `${position + 1}/${hits.length} 轮` : '无匹配'}</span>
+        <button type="button" aria-label="上一个匹配轮次" disabled={hits.length < 2} onClick={() => step(-1)}><Icon name="left" /></button>
+        <button type="button" aria-label="下一个匹配轮次" disabled={hits.length < 2} onClick={() => step(1)}><Icon name="right" /></button>
+      </>}
       <button type="button" onClick={() => exportConversation(conversation)}
         title="以 Markdown 明文保存当前提问和回复，不含草稿">导出 Markdown</button>
     </div>
     {conversation.turns.map((round, index) => {
       const answer = round.answer
       const blocks = completedBlocks(round)
-      return <section className="ats-turn" key={index}>
+      return <section className="ats-turn" key={index} data-match={index === current || undefined}>
         <div className="ats-prompt">{round.prompt}</div>
         <div className="ats-assistant"><img className="ats-mark" src={brand} alt="" /><strong>艾特智绘</strong>
           {round.status === 'running' && <span role="status">正在回复…</span>}

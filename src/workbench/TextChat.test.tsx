@@ -68,3 +68,31 @@ it('downloads a Markdown file using a generated local URL', () => {
   expect(anchor.href).toMatch(/^blob:/)
   expect(anchor.download).toMatch(/^艾特智绘对话-\d+\.md$/)
 })
+
+function search(query: string) {
+  const input = host.querySelector('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  return input
+}
+
+it('finds folded code case-insensitively, cycles through turns and clears the selection', () => {
+  renderTimeline()
+  search(' VALUE ')
+  expect(host.querySelector('details')?.open).toBe(true)
+  const selected = () => host.querySelector('[data-match] .ats-prompt')?.textContent
+  search('问')
+  expect(selected()).toBe('第一问\n第二行')
+  const next = host.querySelector<HTMLButtonElement>('[aria-label="下一个匹配轮次"]')!
+  act(() => next.click())
+  expect(selected()).toBe('第二问')
+  act(() => next.click())
+  expect(selected()).toBe('第一问\n第二行')
+  search('未发草稿')
+  expect(host.textContent).toContain('无匹配')
+  search('')
+  expect(selected()).toBeUndefined()
+  expect(host.querySelectorAll('.ats-turn')).toHaveLength(2)
+})
