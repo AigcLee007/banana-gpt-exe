@@ -1,4 +1,5 @@
 import { mayDeleteMedia } from './lib/mediaRetention'
+import { retainCreationImages } from './workbench/generation/imageHistory'
 import { canUseImageAccount, isWorkbenchBananaImages, isWorkbenchGemini } from './lib/nativeImage'
 import { AGENT_INTERRUPTED_MESSAGE, canUseAgentAccount, nativeTextSettings, sendAgentText } from './lib/nativeAgent'
 import type { GalleryFilters } from './lib/galleryPresentation'
@@ -914,6 +915,9 @@ export async function deleteImageIfUnreferenced(imageId: string) {
   thumbnailSubscribers.delete(imageId)
   if (isImageReferencedByState(useStore.getState(), imageId)) return
   try {
+    const retained = new Set<string>()
+    retainCreationImages(retained)
+    if (retained.has(imageId)) return
     await deleteImage(imageId)
   } catch {
     // 清理是内存/存储优化，失败不影响替换结果。
@@ -2131,6 +2135,7 @@ export async function initStore() {
 
   // 收集所有任务引用的图片 id
   const referencedIds = new Set<string>()
+  const canCleanImages = retainCreationImages(referencedIds)
   const state = useStore.getState()
   const persistedInputImages = state.inputImages
   const galleryInputDraft = state.galleryInputDraft
@@ -2158,7 +2163,7 @@ export async function initStore() {
   for (const imgId of imageIds) {
     if (referencedIds.has(imgId)) {
       referencedImageIds.push(imgId)
-    } else {
+    } else if (canCleanImages) {
       await deleteImage(imgId)
     }
   }
@@ -2725,6 +2730,7 @@ function uniqueIds(ids: string[]) {
 }
 
 function addAgentReferencedImageIds(target: Set<string>, conversations = useStore.getState().agentConversations, inputDrafts = useStore.getState().agentInputDrafts) {
+  retainCreationImages(target)
   for (const conversation of conversations) {
     for (const round of conversation.rounds) {
       for (const id of round.inputImageIds) target.add(id)
