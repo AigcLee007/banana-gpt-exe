@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelDescriptor } from './models/selection'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
-import type { TextTask } from './runtime/contracts'
+import type { TaskMode, TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
@@ -9,7 +9,8 @@ import { completedBlocks } from './taskAssets'
 import type { CreateFromText } from './DialogueActions'
 import './textTimeline.css'
 
-export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string }
+export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string
+  engine?: Exclude<TaskMode, 'chat'>; preview?: boolean }
 const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
 
 type Props = {

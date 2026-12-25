@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { AGENT_INTERRUPTED_MESSAGE, sendTextInput } from '../lib/nativeAgent'
+import { AGENT_INTERRUPTED_MESSAGE, sendTask } from '../lib/nativeAgent'
 import { beginDesktopWork } from '../lib/desktopWorkActivity'
 import { useStore } from '../store'
-import type { TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
+import type { TaskProgress, TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
 import type { TextChoice } from './TextChat'
 import { canPersistDraft } from './workspaceStore'
 
@@ -278,52 +278,85 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       projects: name ? [...data.projects, { id: project, name }] : data.projects }, task.id))
   }
   const active = snapshot?.tasks.find(task => task.id === snapshot.active)
-  async function send(choice: TextChoice) {
+  const [recent, setRecent] = useState<{ owner: Session; task: string; state: TaskProgress | null }>()
+  const readTicket = useRef(0)
+  const activeId = active?.id
+  const session = current.current?.session
+  const progress = recent && recent.owner === current.current && recent.task === activeId ? recent.state : null
+  function show(owner: Session, task: string, state: TaskProgress | null) {
+    if (current.current !== owner || owner.data.active !== task) return
+    readTicket.current++
+    setRecent({ owner, task, state })
+  }
+  function refresh(owner: Session, task: string) {
+    if (current.current !== owner || owner.data.active !== task) return
+    const ticket = ++readTicket.current
+    void window.workbench!.taskProgress(owner.session, task).then(state => {
+      if (ticket === readTicket.current) show(owner, task, state)
+    }, () => {
+      if (ticket === readTicket.current && current.current === owner && owner.data.active === task)
+        setWarning('暂时无法读取任务进度，请重新打开任务核对。')
+    })
+  }
+  useEffect(() => {
     const owner = current.current
-    if (!owner || !active || owner.runs.has(active.id)) return
-    const prompt = active.draft.trim()
+    setRecent(undefined)
+    if (owner && activeId) refresh(owner, activeId)
+    return () => { readTicket.current++ }
+  }, [activeId, session])
+
+  async function send(choice: TextChoice, options: { agent?: boolean; documents?: boolean; resume?: string } = {}) {
+    const owner = current.current
+    if (!owner || !active || owner.data.active !== active.id || owner.runs.has(active.id)) return
+    const prior = active.turns.at(-1)
+    if (options.resume && (prior?.status !== 'error' || progress?.turn !== active.turns.length ||
+      progress.status !== 'paused' || progress.id !== options.resume)) return setWarning('任务进度已变化，请重新打开任务核对。')
+    const mode = options.agent ? choice.engine : 'chat'
+    if (!mode) return setWarning('该模型仅支持对话，请切换模型或改用对话模式。')
+    const prompt = options.resume ? prior!.prompt : active.draft.trim()
     if (!prompt) return
-    // Match agentText.cjs before consuming the draft, including imported excerpts.
-    const input = textInput(active, prompt)
-    if (input.length > 101) return setWarning('对话历史已满，请新建任务后再发送。草稿已保留。')
-    const encoder = new TextEncoder()
-    let bytes = 0
-    for (const { content } of input) {
-      bytes += encoder.encode(content).length
-      if (bytes > 512 * 1024) return setWarning('文字和历史合计超过 512 KB，请缩短选段或新建任务。草稿已保留。')
-    }
+    if (new TextEncoder().encode(prompt).length > 512 * 1024) return setWarning('本次提问超过 512 KB，请缩短选段。草稿已保留。')
     const controller = new AbortController()
     const finish = beginDesktopWork()
     owner.runs.set(active.id, controller)
-    const turn: TextTurn = { prompt, answer: '', status: 'running', error: '' }
+    const turn: TextTurn = { prompt, answer: options.resume ? prior!.answer : '', status: 'running', error: '' }
+    const count = active.turns.length + (options.resume ? 0 : 1)
     const update = (patch: Partial<TextTurn>, save = true) => {
       if (current.current !== owner || owner.runs.get(active.id) !== controller) return
       void edit(active.id, task => ({ ...task, turns: [...task.turns.slice(0, -1), { ...task.turns.at(-1)!, ...patch }] }), save, true)
     }
     try {
-      const saved = await edit(active.id, task => ({ ...task, draft: '', turns: [...task.turns, turn] }))
+      const saved = await edit(active.id, task => options.resume
+        ? { ...task, turns: [...task.turns.slice(0, -1), turn] }
+        : { ...task, draft: '', turns: [...task.turns, turn] })
       if (!saved) {
-        if (current.current === owner) void edit(active.id, task => ({ ...task, turns: task.turns.slice(0, -1), draft: task.draft || prompt }), false)
+        if (current.current === owner) void edit(active.id, task => ({ ...task, turns: active.turns,
+          draft: options.resume ? task.draft : task.draft || active.draft }), false)
         return
       }
       if (controller.signal.aborted) { update({ status: 'error', error: '已停止生成。' }); return }
+      show(owner, active.id, null)
       let answer = '', lastSave = 0
-      const result = await sendTextInput(choice.accountId, choice.model, input, controller.signal, delta => {
+      const result = await sendTask({ session: owner.session, task: active.id, project: active.project, turn: count,
+        accountId: choice.accountId, model: choice.model, mode, documents: mode !== 'chat' && !!options.documents,
+        resume: options.resume ?? null }, controller.signal, delta => {
         answer += delta
         const save = Date.now() - lastSave >= 500
         if (save) lastSave = Date.now()
         update({ answer }, save)
+      }, state => {
+        if (owner.runs.get(active.id) === controller && state.turn === count) show(owner, active.id, state)
       })
-      if (controller.signal.aborted) throw Error()
       update({ status: 'done', answer: result.text })
     } catch (error) {
-      update({ status: 'error', error: controller.signal.aborted ? '已停止生成。' : (error as Error).message })
+      update({ status: 'error', error: controller.signal.aborted ? '已停止生成。已发出的请求仍可能计费。' : (error as Error).message })
+      refresh(owner, active.id)
     } finally {
       owner.runs.delete(active.id)
       finish()
     }
   }
-  return { login, snapshot, active, mediaPartition: current.current?.mediaPartition, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
+  return { login, snapshot, active, mediaPartition: current.current?.mediaPartition, session, progress, warning, select, create, rename, archive, projectAction, send,
     folder, changeFolder, previewFolder, waitBeforeDowngrade,
     stop: () => {
       if (!active) return

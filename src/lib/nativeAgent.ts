@@ -2,6 +2,7 @@ import type { AgentConversation, AgentRound, ApiProfile, AppSettings } from '../
 import { DEFAULT_SETTINGS } from './apiProfiles'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import type { AgentApiResult } from './agentApi'
+import type { TaskProgress, TaskSubmission, WorkbenchBridge } from '../workbench/runtime/contracts'
 
 export const AGENT_INTERRUPTED_MESSAGE = '上次请求已中断'
 
@@ -40,6 +41,30 @@ export async function sendAgentText(accountId: string, model: string, conversati
 export async function sendTextInput(accountId: string, model: string,
   input: { role: 'user' | 'assistant'; content: string }[], signal: AbortSignal,
   onDelta: (text: string) => void): Promise<AgentApiResult> {
+  return streamText(signal, onDelta, (bridge, localId, delta) =>
+    bridge.submitAgentText({ localId, accountId, model, input }, delta))
+}
+
+export function sendTask(job: Omit<TaskSubmission, 'localId'>, signal: AbortSignal,
+  onDelta: (text: string) => void, onProgress: (progress: TaskProgress) => void) {
+  return streamText(signal, onDelta, (bridge, localId, delta) =>
+    bridge.submitTask({ ...job, localId }, delta, onProgress))
+}
+
+const taskErrors = new Map([
+  ['CODEX_UNAVAILABLE', 'Codex 核心未就绪。请检查桌面安装或重新选择可用模型。'],
+  ['TOOL_USAGE_UNKNOWN', '无法确认模型用量，已暂停。请先核对本站扣费记录。'],
+  ['TOOL_BUDGET', '本次连续执行已达上限。请检查进度后决定是否继续。'],
+  ['BAD_TOOL_ARGUMENTS', '工具参数不符合要求，已停止执行。'],
+  ['BAD_TOOL_RESULT', '工具结果未通过检查，未继续发送。'],
+  ['TOOL_FAILED', '本地工具未能完成，已暂停。'],
+  ['CHECKPOINT_FAILED', '执行进度保存失败，已停止。请先核对本站请求记录。'],
+  ['TASK_CHANGED', '任务进度已变化，请重新打开任务核对。'],
+  ['CONTEXT_LIMIT', '本次内容超过上下文限制，请缩短提问或新建任务。'],
+  ['AGENT_CANCELLED', '本地已停止，已发出的请求仍可能计费。'],
+])
+async function streamText(signal: AbortSignal, onDelta: (text: string) => void,
+  submit: (bridge: WorkbenchBridge, localId: string, delta: (value: string) => void) => Promise<{ text: string }>): Promise<AgentApiResult> {
   const bridge = window.workbench
   if (!bridge || signal.aborted) throw Error('工作台连接不可用，未提交。')
   const localId = crypto.randomUUID()
@@ -54,7 +79,7 @@ export async function sendTextInput(accountId: string, model: string,
   const stop = () => { void bridge.cancelAgentText(localId).catch(() => {}) }
   signal.addEventListener('abort', stop, { once: true })
   try {
-    const { text } = await bridge.submitAgentText({ localId, accountId, model, input }, delta => {
+    const { text } = await submit(bridge, localId, delta => {
       if (!active || signal.aborted) return
       buffer += delta
       if (timer === undefined) timer = setTimeout(flush, 40)
@@ -62,6 +87,7 @@ export async function sendTextInput(accountId: string, model: string,
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
+    if (code && taskErrors.has(code)) throw Error(taskErrors.get(code))
     if (code === 'AGENT_INTERRUPTED') throw Error(AGENT_INTERRUPTED_MESSAGE)
     if (code === 'STALE_PROFILE') throw Error('工作台连接已变更，请核对账户和请求记录后重新选择。')
     if (code === 'MODEL_UNAVAILABLE') throw Error('当前账户未授权此文本模型，请更换模型。')

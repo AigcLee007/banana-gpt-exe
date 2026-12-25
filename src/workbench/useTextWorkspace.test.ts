@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { hasDesktopWork } from '../lib/desktopWorkActivity'
 import { restoreWorkspace, textInput, useTextWorkspace } from './useTextWorkspace'
-import type { WorkbenchBridge } from './runtime/contracts'
+import type { TaskProgress, WorkbenchBridge, WorkspaceData } from './runtime/contracts'
 
 vi.mock('../store', () => ({ useStore: { getState: () => ({ settings: { profiles: [] } }) } }))
 
@@ -26,7 +26,7 @@ it('restores partial text once but never sends interrupted or stopped turns', ()
 let state: ReturnType<typeof useTextWorkspace>
 function Probe() { state = useTextWorkspace(0, '', () => {}); return null }
 const choice = { accountId: 'session', protocol: 'responses' as const, model: 'gpt-6-astra' as const, label: 'Astra', mask: '****' }
-async function mount() {
+async function mount(data: WorkspaceData | null = null, progress: TaskProgress | null = null) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const saveWorkspace = vi.fn().mockResolvedValue(undefined)
   const saveDraft = vi.fn().mockResolvedValue(undefined)
@@ -35,14 +35,89 @@ async function mount() {
   const releaseProject = vi.fn().mockResolvedValue(undefined)
   const leaveWorkspace = vi.fn().mockResolvedValue(undefined)
   const submitAgentText = vi.fn()
+  const taskProgress = vi.fn().mockResolvedValue(progress)
   window.workbench = { connectionStatus: async () => ({ persistent: true, mask: '****' }),
-    openWorkspace: async () => ({ session: 'local', data: null }), saveWorkspace, saveDraft, submitAgentText,
+    openWorkspace: async () => ({ session: 'local', data }), saveWorkspace, saveDraft, submitTask: submitAgentText, taskProgress,
     chooseProject, releaseProject, leaveWorkspace, saveReply } as unknown as WorkbenchBridge
   const root = createRoot(document.createElement('div'))
   await act(async () => root.render(createElement(Probe)))
-  return { root, saveWorkspace, saveDraft, submitAgentText, chooseProject, releaseProject, leaveWorkspace, saveReply }
+  return { root, saveWorkspace, saveDraft, submitAgentText, taskProgress, chooseProject, releaseProject, leaveWorkspace, saveReply }
 }
 afterEach(() => { delete window.workbench })
+
+const checkpoint: TaskProgress = { id: 'resume', turn: 1, model: 'old', mode: 'general', documents: true,
+  protocol: 'messages', status: 'paused', requests: 2, inputTokens: 10, outputTokens: 2, compressed: 0, plan: [], activity: [] }
+function interrupted() {
+  const saved = restoreWorkspace(null, '未发送的草稿')
+  saved.tasks[0].turns.push({ prompt: '原来的任务', answer: '片段', status: 'running', error: '' })
+  return saved
+}
+it('loads progress without paying and resumes the same turn on another model without inheriting document access', async () => {
+  const data = interrupted()
+  const { root, submitAgentText, saveWorkspace } = await mount(data, checkpoint)
+  expect(state.progress).toEqual(checkpoint)
+  expect(submitAgentText).not.toHaveBeenCalled()
+  submitAgentText.mockImplementation(async (_, _delta, publish) => {
+    publish({ ...checkpoint, model: choice.model, status: 'done' })
+    return { text: '完整结果' }
+  })
+  await act(async () => state.send({ ...choice, engine: 'codex' }, { agent: true, resume: checkpoint.id }))
+  expect(submitAgentText.mock.calls[0][0]).toEqual({ accountId: choice.accountId, session: 'local',
+    project: 'local', task: data.active, turn: 1, localId: expect.any(String), mode: 'codex',
+    model: choice.model, documents: false, resume: checkpoint.id })
+  expect(saveWorkspace.mock.calls.at(-2)![1].tasks[0].turns[0]).toMatchObject({ answer: '片段', status: 'running' })
+  expect(state.active).toMatchObject({ draft: '未发送的草稿',
+    turns: [{ prompt: '原来的任务', answer: '完整结果', status: 'done', error: '' }] })
+  expect(state.progress?.status).toBe('done')
+  act(() => root.unmount())
+})
+it('rejects a stale resume or unsupported tools and rolls back failed recovery saves', async () => {
+  const { root, saveWorkspace, submitAgentText } = await mount(interrupted(), checkpoint)
+  const task = state.active
+  await act(async () => state.send(choice, { resume: 'wrong' }))
+  await act(async () => state.send(choice, { agent: true }))
+  saveWorkspace.mockRejectedValueOnce(Error('disk'))
+  await act(async () => state.send(choice, { resume: checkpoint.id }))
+  expect(submitAgentText).not.toHaveBeenCalled()
+  expect(state.active).toEqual(task)
+  expect(state.progress).toEqual(checkpoint)
+  act(() => root.unmount())
+})
+it('uses main-process history after 51 rounds and never accepts late events from a previous task', async () => {
+  const data = restoreWorkspace(null, '下一轮')
+  data.tasks[0].turns = Array.from({ length: 51 }, () => ({ prompt: '问', answer: '答', status: 'done', error: '' }))
+  const { root, submitAgentText, taskProgress } = await mount(data)
+  let finish!: (value: { text: string }) => void
+  submitAgentText.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+  let pending!: Promise<void>
+  await act(async () => { pending = state.send({ ...choice, engine: 'general' }, { agent: true, documents: true }) })
+  const [job, , publish] = submitAgentText.mock.calls[0]
+  expect(job).toMatchObject({ turn: 52, mode: 'general', documents: true, resume: null })
+  expect(job).not.toHaveProperty('input')
+  await act(async () => publish({ ...checkpoint, turn: 52, compressed: 10, status: 'running' }))
+  expect(state.progress?.compressed).toBe(10)
+  await act(async () => state.create('local'))
+  await act(async () => { publish(checkpoint); finish({ text: '结束' }); await pending })
+  expect(state.progress).toBeFalsy()
+  let late!: (value: TaskProgress) => void
+  taskProgress.mockReturnValueOnce(new Promise(resolve => { late = resolve }))
+  await act(async () => state.select(data.active))
+  await act(async () => state.create('local'))
+  await act(async () => late(checkpoint))
+  expect(state.progress).toBeFalsy()
+  act(() => root.unmount())
+})
+it('shows a safe usage error and fetches a paused checkpoint when the final event is lost', async () => {
+  const { root, taskProgress, submitAgentText } = await mount()
+  await act(async () => state.draft('费用'))
+  taskProgress.mockResolvedValue(checkpoint)
+  submitAgentText.mockRejectedValueOnce(Error('secret: TOOL_USAGE_UNKNOWN'))
+  await act(async () => state.send(choice))
+  expect(state.active?.turns[0].error).toContain('用量')
+  expect(state.active?.turns[0].error).not.toContain('secret')
+  expect(state.progress).toEqual(checkpoint)
+  act(() => root.unmount())
+})
 
 it('retains an oversized UTF-8 excerpt without submitting or creating a failed turn', async () => {
   const { root, submitAgentText } = await mount()
