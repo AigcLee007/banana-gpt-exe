@@ -28,7 +28,7 @@
   color: var(--text);
 }
 #atstudio .ats-turn[data-match] { box-shadow: inset 2px 0 var(--ac); padding-left: 8px; }
-#atstudio .ats-turn[data-match], #atstudio .ats-turn[data-match] :is(.ats-prompt, .ats-text, pre) {
+#atstudio .ats-turn, #atstudio .ats-turn[data-match] :is(.ats-prompt, .ats-text, pre) {
   scroll-margin-top: 6em;
 }
 #atstudio .ats-chat-tools button,

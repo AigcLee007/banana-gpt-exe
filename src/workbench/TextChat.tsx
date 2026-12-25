@@ -117,6 +117,12 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
   function step(delta: number) {
     if (hits.length) setCursor((position + delta + hits.length) % hits.length)
   }
+  function jump(latest: boolean) {
+    search('')
+    follow.current = latest
+    if (latest) end.current?.scrollIntoView({ block: 'end' })
+    else end.current?.parentElement?.querySelector('.ats-turn')?.scrollIntoView({ block: 'start' })
+  }
   useEffect(() => {
     if (current === undefined) return
     const turn = end.current?.parentElement?.querySelector<HTMLElement>('.ats-turn[data-match]')
@@ -125,7 +131,8 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
       .find(element => element.textContent?.toLowerCase().includes(needle))
     const code = target?.closest('details')
     if (code) code.open = true
-    ;(target ?? turn).scrollIntoView({ block: 'start' })
+    const destination = target ?? turn
+    destination.scrollIntoView({ block: 'start' })
   }, [current, needle])
   useEffect(() => {
     const container = end.current!.parentElement!
@@ -151,6 +158,10 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
         <span role="status">{hits.length ? `${position + 1}/${hits.length} 轮` : '无匹配'}</span>
         <button type="button" aria-label="上一个匹配轮次" disabled={hits.length < 2} onClick={() => step(-1)}><Icon name="left" /></button>
         <button type="button" aria-label="下一个匹配轮次" disabled={hits.length < 2} onClick={() => step(1)}><Icon name="right" /></button>
+      </>}
+      {conversation.turns.length > 1 && <>
+        <button type="button" title="回到第一轮提问" onClick={() => jump(false)}>首轮</button>
+        <button type="button" title="跳到末尾，跟随最新回复" onClick={() => jump(true)}>最新</button>
       </>}
       <button type="button" onClick={() => exportConversation(conversation)}
         title="以 Markdown 明文保存当前提问和回复，不含草稿">导出 Markdown</button>
