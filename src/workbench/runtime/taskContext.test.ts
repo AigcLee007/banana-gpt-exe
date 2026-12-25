@@ -97,3 +97,30 @@ it('keeps bounded, encrypted earlier runs attached to their own prompts, without
   expect(entries.length).toBeLessThanOrEqual(65)
   for (const row of entries) expect(Buffer.from(row.sealed as Uint8Array).toString()).not.toContain('核对步骤')
 })
+
+it('recovers missing display text once after an interrupted stream without overwriting newer answers', () => {
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => db.close())
+  const crypto = { encryptString: (s: string) => Buffer.from(s).reverse(),
+    decryptString: (b: Buffer) => Buffer.from(b).reverse().toString() }
+  const open = () => workspaceStorage(db, crypto, { origin: 'site', profileId: 'id' }, 'offline-test')
+  const storage = open()
+  const tasks = ['', '新', '更长版本', '原先', '完成'].map((answer, i) => ({
+    id: `t${i}`, project: 'p', draft: '保留草稿', turns: [{ ...current, answer,
+      status: i === 4 ? 'done' : i === 1 ? 'error' : 'running' }],
+  }))
+  const data = { active: 't0', projects: [{ id: 'p', name: '项目' }], tasks }
+  storage.write(data)
+  for (const task of tasks) storage.checkpoint('p', task.id, {
+    turn: 1, status: task.id === 't0' ? 'running' : 'paused', partial: '新增内容',
+  })
+  for (let i = 0; i < 2; i++) {
+    const restored = open().read()
+    expect(restored.tasks.map((t: typeof tasks[number]) => t.turns[0].answer)).toEqual([
+      '新增内容', '新增内容', '更长版本', '原先', '完成',
+    ])
+    expect(restored.tasks[0].turns[0].status).toBe('running')
+    expect(restored.tasks[1].turns[0].status).toBe('error')
+    expect(restored.tasks[0].draft).toBe('保留草稿')
+  }
+})

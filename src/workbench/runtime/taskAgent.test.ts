@@ -288,6 +288,7 @@ it('persists an early streaming checkpoint and blocks updates until an interrupt
   })).rejects.toThrow('AGENT_INTERRUPTED')
   expect(observations).toEqual([true, '未提交给渲染进程的部分结果'])
   expect(conn.hasActiveTasks()).toBe(false)
-  const { session } = conn.openWorkspace()
+  const { session, data } = conn.openWorkspace()
+  expect(data.tasks[0].turns[0]).toMatchObject({ status: 'running', answer: '未提交给渲染进程的部分结果' })
   expect(conn.taskProgress(session, 't')).toMatchObject({ status: 'paused', requests: 1 })
 })

@@ -45,6 +45,15 @@ async function launch(profile) {
         const stream = (...frames) => new Response(frames.map(data => `data: ${JSON.stringify(data)}\n\n`).join(''),
           { headers: { 'content-type': 'text/event-stream', 'x-oneapi-request-id': `gateway-${id}` } })
         const usage = { input_tokens: 13, output_tokens: 7 }
+        if (frame.interrupted && route.pathname === '/v1/messages') {
+          const events = [
+            { type: 'message_start', message: { role: 'assistant', content: [], usage } },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text } },
+          ]
+          return new Response(new ReadableStream({ start(controller) {
+            controller.enqueue(new TextEncoder().encode(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('')))
+          } }), { headers: { 'content-type': 'text/event-stream' } })
+        }
         if (route.pathname === '/v1/messages') return stream(
           { type: 'message_start', message: { role: 'assistant', content: [], usage } },
           { type: 'content_block_start', index: 0, content_block: name ? { type: 'tool_use', id, name, input: {} } : { type: 'text', text } },
@@ -279,4 +288,78 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     await next.page.screenshot({ path: join(out, 'failure.png') }).catch(() => {})
     throw error
   } finally { await next.app.close() }
+})
+
+test('abrupt app exit before the renderer saves a delta preserves the plan without duplicate sends', { timeout: 150000 }, async () => {
+  const root = resolve('output/playwright')
+  await mkdir(root, { recursive: true })
+  const out = await mkdtemp(join(root, 'workbench-interruption-'))
+  console.log('Interruption evidence', out)
+  const profile = join(out, 'profile')
+  const first = await launch(profile)
+  let stopped = false
+  try {
+    await first.queue({ name: 'update_plan', args: { steps: [{ step: '核验交接结果', status: 'in_progress' }] } },
+      { text: '已核对前两项，仍需确认交期。', interrupted: true })
+    // Exercise the real preload bridge. The renderer deliberately never
+    // acknowledges the first delta or writes it to the conversation.
+    const firstDelta = await first.page.evaluate(async () => {
+      const api = window.workbench
+      await api.connect('offline-task-only-1234')
+      const { session } = await api.openWorkspace()
+      await api.saveWorkspace(session, {
+        active: 'handoff', projects: [{ id: 'local', name: '交接验证' }],
+        tasks: [{ id: 'handoff', project: 'local', draft: '另一个未发送的想法', turns: [
+          { prompt: '核对交接安排', status: 'running', error: '', answer: '' },
+        ] }],
+      })
+      const { accountId } = await api.textOptions(session)
+      return new Promise((resolve, reject) => {
+        api.submitTask({ session, task: 'handoff', project: 'local', localId: 'offline-handoff',
+          accountId, model: 'claude-sonnet-5-6', mode: 'general', turn: 1, documents: true, resume: null },
+        text => resolve(text), () => {}).catch(reject)
+      })
+    })
+    assert.equal(firstDelta, '已核对前两项，仍需确认交期。')
+    assert.equal((await first.inspect()).posts.length, 2)
+    // On Windows a source launch can have a separate Node CLI wrapper.
+    // Use only the isolated Electron main process belonging to this profile.
+    const main = await first.app.evaluate(({ app }) => ({
+      profile: app.getPath('userData'), pid: process.pid, type: process.type,
+    }))
+    assert.equal(main.profile, profile)
+    assert.equal(main.type, 'browser')
+    const exited = first.app.waitForEvent('close')
+    stopped = process.kill(main.pid, 'SIGKILL')
+    await exited
+  } finally { if (!stopped) await first.app.close() }
+
+  for (let restart = 0; restart < 2; restart++) {
+    const { app, page, editor, inspect, progress, button, select, agent, grant, answer, queue } = await launch(profile)
+    try {
+      await progress.getByRole('status').filter({ hasText: '已暂停' }).waitFor()
+      await page.locator('.ats-text').filter({ hasText: '仍需确认交期' }).waitFor()
+      assert.equal(await page.locator('.ats-turn').count(), 1)
+      assert.equal(await editor.inputValue(), '另一个未发送的想法')
+      assert.equal(await button('继续本轮').isDisabled(), true)
+      assert.equal((await inspect()).posts.length, 0)
+      assert.match(await progress.innerText(), /核验交接结果/)
+      if (!restart) {
+        await page.screenshot({ path: join(out, 'restart.png') })
+        continue
+      }
+      await select('Gemini 4 Neon')
+      await agent()
+      assert.equal(await grant.isChecked(), false)
+      await queue({ text: '还需提供具体的交期。' })
+      await button('继续本轮').click()
+      await answer('还需提供具体的交期')
+      const { posts } = await inspect()
+      assert.equal(posts.length, 1)
+      assert.match(JSON.stringify(posts[0].body), /仍需确认交期/)
+      assert.doesNotMatch(JSON.stringify(posts[0].body), /另一个未发送|read_document|search_documents/)
+      await progress.getByText('本轮累计 3 次请求', { exact: false }).waitFor()
+      await page.screenshot({ path: join(out, 'continued.png') })
+    } finally { await app.close() }
+  }
 })

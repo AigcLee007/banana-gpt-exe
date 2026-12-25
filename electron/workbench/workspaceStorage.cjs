@@ -115,19 +115,29 @@ function workspaceStorage(db, storage, scope, key) {
     histories = loaded
     index = record.version >= 2 ? metadata : null
     total = length
-    // The main process can receive a final response just before a renderer exits.
-    // Only repair the same still-running prompt. Never issue another network call.
-    let repaired = false
+    // IPC may be interrupted between the main-process checkpoint and the
+    // renderer's next save. A partial checkpoint can only extend the same
+    // visible prefix, never mark a reply complete or replace a newer draft.
+    let restoredSize = length, repaired = false
     for (const task of record.data.tasks) {
       const last = task.turns.at(-1)
-      if (last?.status !== 'running') continue
+      if (!last || last.status === 'done') continue
       const state = checkpoint(task.project, task.id)
-      if (state?.status === 'done' && state.turn === task.turns.length && state.completed) {
-        task.turns[task.turns.length - 1] = { ...last, answer: state.completed, status: 'done', error: '' }
-        repaired = true
-      }
+      if (!state || state.turn !== task.turns.length) continue
+      let next
+      if (last.status === 'running' && state.status === 'done' && state.completed && text(state.completed))
+        next = { ...last, answer: state.completed, status: 'done', error: '' }
+      else if (['running', 'paused'].includes(state.status) && text(state.partial) &&
+          state.partial.length > last.answer.length && state.partial.startsWith(last.answer))
+        next = { ...last, answer: state.partial }
+      if (!next) continue
+      const bytes = restoredSize - size(last) + size(next)
+      if (bytes > maxBytes) continue
+      restoredSize = bytes
+      task.turns[task.turns.length - 1] = next
+      repaired = true
     }
-    if (repaired && workspaceSize(record.data)) write(record.data)
+    if (repaired) write(record.data)
     return record.data
   }
   function write(data) {
