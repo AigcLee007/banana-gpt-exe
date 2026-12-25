@@ -351,6 +351,11 @@ function workspaceStorage(db, storage, scope, key) {
   }
   // Opaque renderer namespace for local media. Never accept it as a main-process grant.
   const mediaPartition = createHmac('sha256', seed).update('local-media:' + owner).digest('hex')
-  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint, taskTimeline }
+  function codeJournal(project, task, files) {
+    if (!id(project) || !id(task) || !files.rootId) throw Error('BAD_REQUEST')
+    const ref = createHmac('sha256', seed).update(JSON.stringify(['code', owner, project, task, files.rootId])).digest('hex')
+    return require('./checkpoints.cjs').createJournal({ db, ref, seal, unseal, key, files })
+  }
+  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint, taskTimeline, codeJournal }
 }
 module.exports = { workspaceStorage }
