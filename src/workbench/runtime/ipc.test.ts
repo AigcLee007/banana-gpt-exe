@@ -151,8 +151,10 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   const code = readFileSync(new URL('../../../electron/preload.cjs', import.meta.url), 'utf8')
   const ipcRenderer = Object.assign(new EventEmitter(), { invoke: vi.fn() })
   const globals = new Map<string, WorkbenchBridge>()
+  const userActivation = { isActive: false }
   runInNewContext(code, {
     process: { argv: ['--aittco-workbench=app://local'], isMainFrame: true },
+    navigator: { userActivation },
     location: new URL('app://local/index.html'),
     require: () => ({ ipcRenderer, contextBridge: { exposeInMainWorld: globals.set.bind(globals) } }),
   })
@@ -165,6 +167,8 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'cancelH3',
     'cancelImage',
     'chooseProject',
+    'codeDecision',
+    'codeView',
     'connect',
     'connectionStatus',
     'creationDraft',
@@ -208,6 +212,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'taskProgress',
     'taskTimeline',
     'textOptions',
+    'undoCode',
   ])
   const first = vi.fn(),
     second = vi.fn()
@@ -243,6 +248,47 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   await expect(api.submitTask(task, delta, progress)).rejects.toThrow()
   expect(ipcRenderer.listenerCount('workbench:taskState')).toBe(0)
   expect(ipcRenderer.listenerCount('workbench:taskDelta')).toBe(0)
+  const approval = { runId: request.runId, approvalId: crypto.randomUUID(), decision: 'accept' as const }
+  await expect(api.codeDecision(request.runId, 'task', approval)).rejects.toThrow()
+  expect(ipcRenderer.invoke).not.toHaveBeenCalledWith('workbench:codeDecision', request.runId, 'task', approval)
+  userActivation.isActive = true
+  await api.codeDecision(request.runId, 'task', approval)
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:codeDecision', request.runId, 'task', approval)
+})
+it('binds local reads, approval replies and undo to the originating frame without accepting renderer paths or authority', async () => {
+  const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')
+  const { event, main, frame } = setup()
+  Object.assign(main, { id: 33 })
+  const handlers = new Map()
+  const target = { codeDecision: vi.fn(), undoCode: vi.fn(), codeView: vi.fn(), submitTask: vi.fn() }
+  registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => target)
+  const selection = crypto.randomUUID(), runId = crypto.randomUUID(), approvalId = crypto.randomUUID()
+  const call = (name:string, item:object) => handlers.get('workbench:' + name)(event, request.runId, 'task', item)
+  for (const [name, valid, invalid] of [
+    ['codeView', { kind: 'read', path: 'src/part.js', offset: 0, selection },
+      [{ path: '../file' }, { path: 'C:/root.js' }, { path: '.env' }, { offset: -1 }, { kind: 'write' }]],
+    ['codeDecision', { runId, approvalId, decision: 'accept' }, [{ decision: true }, { approvalId: 'old' }, { args: [] }]],
+    ['undoCode', { selection, runId, ids: [approvalId] }, [{ ids: [approvalId, approvalId] }, { ids: [] }, { path: 'file.js' }]],
+  ] as const) {
+    const handler = handlers.get('workbench:' + name)
+    for (const extra of [...invalid, { windowId: 33 }, { root: 'D:/' }])
+      await expect(call(name, { ...valid, ...extra })).rejects.toThrow('WORKBENCH_DENIED')
+    await expect(handler(event, request.runId, 'task', valid, 'extra')).rejects.toThrow('WORKBENCH_DENIED')
+    await expect(handler({ ...event, senderFrame: { ...frame } }, request.runId, 'task', valid)).rejects.toThrow('WORKBENCH_DENIED')
+    expect(target[name]).not.toHaveBeenCalled()
+    await call(name, valid)
+    if (name !== 'codeView') expect(target[name]).toHaveBeenCalledWith(request.runId, 'task', valid,
+      expect.objectContaining({ windowId: 33, current: expect.any(Function) }))
+  }
+  const job = { localId: 'turn', session: request.runId, project: 'project', task: 'task', accountId: 'account',
+    turn: 1, mode: 'general', model: 'model', documents: false, resume: null, code: { selection, access: 'read' } }
+  await handlers.get('workbench:submitTask')(event, job)
+  const origin = target.submitTask.mock.calls[0][3]
+  expect(origin.windowId).toBe(33)
+  expect(origin.current()).toBe(true)
+  target.codeView.mockImplementation(async () => { main.mainFrame = { ...frame }; return { text: 'local' } })
+  await expect(call('codeView', { selection, kind: 'review' })).rejects.toThrow('STALE_PROFILE')
+  expect(origin.current()).toBe(false)
 })
 it('restricts native task jobs, progress and late events to the originating frame', async () => {
   const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')

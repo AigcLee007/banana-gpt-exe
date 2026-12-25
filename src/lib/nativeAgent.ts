@@ -53,6 +53,9 @@ export function sendTask(job: Omit<TaskSubmission, 'localId'>, signal: AbortSign
 }
 
 const taskErrors = new Map([
+  ['PROJECT_UNAVAILABLE', '项目目录已失效，请重新选择并核对本机变更。'],
+  ['CODE_FILE_UNAVAILABLE', '文件已变化或不可读，请在变更面板重新检查。'],
+  ['CODE_WRITE_CONFLICT', '项目内容已变化，请先核对变更再继续。'],
   ['CODEX_UNAVAILABLE', 'Codex 核心未就绪。请检查桌面安装或重新选择可用模型。'],
   ['TOOL_USAGE_UNKNOWN', '无法确认模型用量，已暂停。请先核对本站扣费记录。'],
   ['TOOL_BUDGET', '本次连续执行已达上限。请检查进度后决定是否继续。'],

@@ -74,6 +74,16 @@ function getConnection() {
     stopLocalCheck()
   }, folder: {
     userData: app.getPath('userData'),
+    async confirmUndo({ label, files }) {
+      if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '撤销工作台变更', buttons: ['取消', '确认撤销'], defaultId: 0, cancelId: 0,
+        message: `撤销「${label}」中 ${files.length} 个文件的改动？`,
+        detail: [...files.map(file => `${file.created ? '删除新建文件' : '恢复修改前的内容'}　${file.path}`),
+          '', '将逐个核对文件，跳过之后改动过的文件。Git 暂存区保持不变。确认有效期为 60 秒。'].join('\n'),
+      })
+      return response === 1
+    },
     dialog: { showOpenDialog(options) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
       return dialog.showOpenDialog(mainWindow, { ...options, title: '为当前任务选择项目目录', buttonLabel: '选择目录' })

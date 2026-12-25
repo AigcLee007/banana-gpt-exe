@@ -2,13 +2,14 @@ const { validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { validLookup, validLocalId } = require('./h3Submit.cjs')
 const { examples } = require('./simulations.cjs')
 const { valid: validTask } = require('./taskAgent.cjs')
+const { validView, validUndo, validDecision } = require('./codeSession.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
     event.senderFrame && event.senderFrame === main.mainFrame &&
     event.senderFrame.url === 'app://local/index.html')
 }
 
-// Only the virtual, no-input diagnostic exists until profiles and grants are wired.
+// The diagnostic bridge has no access to the project tools.
 const diagnostic = {
   profileId: 'local', projectId: 'virtual', threadId: 'diagnostics',
   modelId: 'local-check', mode: 'chat', permission: 'readOnly', input: '',
@@ -47,12 +48,14 @@ const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RES
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','AGENT_INTERRUPTED','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE','CONNECTION_CANCELLED',
   'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_SERVICE_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE',
   'CODEX_UNAVAILABLE','TOOL_USAGE_UNKNOWN','TOOL_BUDGET','BAD_TOOL_ARGUMENTS','BAD_TOOL_RESULT','TOOL_FAILED',
-  'CHECKPOINT_FAILED','TASK_CHANGED','CONTEXT_LIMIT','AGENT_TASK_SWITCHED','AGENT_INCOMPLETE','AGENT_GATEWAY_ERROR'])
+  'CODE_FILE_UNAVAILABLE','CODE_WRITE_CONFLICT','CHECKPOINT_FAILED','TASK_CHANGED','CONTEXT_LIMIT',
+  'AGENT_TASK_SWITCHED','AGENT_INCOMPLETE','AGENT_GATEWAY_ERROR'])
 
 function registerConnection(ipc, getMain, getConnection) {
   const streams = new Map()
   const empty = args => args.length === 0
   const task = args => args.length === 2 && validId(args[0]) && validLocalId(args[1])
+  const projectAction = validate => args => args.length === 3 && task(args.slice(0, 2)) && validate(args[2])
   const actions = {
     // Full payload validation happens in createSubmissions before any I/O.
     submitH3: ['submitH3', args => args.length === 1 && validLocalId(args[0]?.localId)],
@@ -90,6 +93,9 @@ function registerConnection(ipc, getMain, getConnection) {
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&
       Number.isSafeInteger(args[2]) && args[2] >= 0],
     chooseProject: ['chooseProject', task],
+    codeView: ['codeView', projectAction(validView)],
+    codeDecision: ['codeDecision', projectAction(validDecision)],
+    undoCode: ['undoCode', projectAction(validUndo)],
     previewProject: ['previewProject', task],
     releaseProject: ['releaseProject', task],
     leaveWorkspace: ['leaveWorkspace', args => args.length === 1 && validId(args[0])],
@@ -117,27 +123,33 @@ function registerConnection(ipc, getMain, getConnection) {
     ipc.handle('workbench:' + channel, async (event, ...args) => {
       if (!trusted(event, getMain()) || !validate(args)) throw Error('WORKBENCH_DENIED')
       try {
+        const frame = event.senderFrame
+        const origin = { windowId: event.sender.id, current: () => trusted(event, getMain()) && event.senderFrame === frame }
+        if (method === 'codeView' || method === 'codeDecision' || method === 'undoCode') {
+          const connection = getConnection()
+          const result = method === 'codeView' ? await connection.codeView(...args) : await connection[method](...args, origin)
+          if (!origin.current()) throw Error('STALE_PROFILE')
+          return result
+        }
         if (method === 'bindProjectAsset') {
           const [session, task, project, storage, id, digest] = args
           const granted = getConnection().consumeGenerated(session, task, project, storage, digest)
           if (channel === 'bindGeneratedAsset' && !granted) throw Error('BAD_REQUEST')
-          const frame = event.senderFrame
           const assetId = (storage === 'images' ? 'image:' : 'media:') + id
           return await getConnection().bindProjectAsset(session, task, project, assetId, async () => {
             const { verifyLocal } = require('./media/verify.cjs')
             const asset = await verifyLocal(frame, storage, id, digest, granted?.signal ? {owner:granted.owner, project} : undefined)
-            if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
+            if (!origin.current()) throw Error('STALE_PROFILE')
             return asset
           }, granted)
         }
         if (method === 'submitTask' || method === 'submitAgentText') {
-          const frame = event.senderFrame
           const [job] = args
           const emit = channel => value => {
-            if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
+            if (!origin.current()) throw Error('STALE_PROFILE')
             frame.send('workbench:' + channel, job.localId, value)
           }
-          if (method === 'submitTask') return await getConnection().submitTask(job, emit('taskDelta'), emit('taskState'))
+          if (method === 'submitTask') return await getConnection().submitTask(job, emit('taskDelta'), emit('taskState'), origin)
           return await getConnection().submitAgentText(job, emit('agentDelta'))
         }
         if (['submitImage','nextImage','downloadH3'].includes(method)) {

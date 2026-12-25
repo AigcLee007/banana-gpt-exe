@@ -3,6 +3,44 @@ import type { ModelDescriptor } from '../models/selection'
 export type StoredConnection = { mask: string; persistent: boolean }
 export type TextTurn = { prompt: string; answer: string; status: 'running' | 'done' | 'error'; error: string }
 export type TaskMode = 'chat' | 'general' | 'codex'
+export type SelectedProject = { label: string; selection: string; writable: boolean; terminal: boolean }
+export type CodeGrant = { selection: string; access: 'read' | 'edit' }
+export type CodeList = {
+  entries: { path: string; kind: 'file' | 'folder' }[]
+  next: number | null
+  truncated: boolean
+}
+export type CodeFile = { path: string; version: string; text: string; next: number | null }
+export type CodeSearch = {
+  matches: { path: string; line: number; excerpt: string }[]
+  skipped: number
+  truncated: boolean
+}
+export type CodeDiff = { added: number | null; removed: number | null; diff: string; truncated: boolean }
+export type GitChange = CodeDiff & { path: string; kind: 'staged' | 'unstaged' | 'untracked' }
+export type CodeChange = CodeDiff & {
+  id: string; runId: string; at: number; path: string; created: boolean
+  status: 'ready' | 'conflict' | 'unknown' | 'undone'
+}
+export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[] }
+export type CodeCommand = CommandInfo & {
+  status: 'unknown' | 'done'; stdout?: string; stderr?: string; exitCode?: number | null
+  cancelled?: boolean; timedOut?: boolean; truncated?: boolean; durationMs?: number
+}
+export type CodeReview = {
+  git: { status: 'ready' | 'none' | 'unavailable'; changes: GitChange[]; skipped: number; truncated: boolean }
+  changes: CodeChange[]; commands: CodeCommand[]; truncated: boolean
+}
+export type CodeView = { selection: string } & (
+  { kind: 'list'; folder: string; offset: number } | { kind: 'read'; path: string; offset: number }
+  | { kind: 'search'; query: string } | { kind: 'review' }
+)
+export type CodeApproval = { runId: string; approvalId: string; expires: number; label: string } & (
+  ({ kind: 'edit'; path: string; created: boolean } & CodeDiff)
+  | { kind: 'command'; program: string; args: string[]; files: number; skipped: number; timeoutMs: number }
+)
+export type UndoRequest = { selection: string; runId: string; ids: string[] }
+export type UndoResult = { id: string; path: string; status: 'undone' | 'conflict' | 'skipped' | 'unknown' }
 export interface TaskSubmission {
   localId: string
   session: string
@@ -13,6 +51,7 @@ export interface TaskSubmission {
   accountId: string
   mode: TaskMode
   documents: boolean
+  code?: CodeGrant
   resume: string | null
 }
 export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'mode' | 'documents'> {
@@ -29,6 +68,9 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   outputTokens: number
   plan: { step: string; status: 'pending' | 'in_progress' | 'completed' }[]
   activity: { name: string; detail: string; failed?: boolean }[]
+  code?: CodeGrant['access']
+  approval?: CodeApproval
+  liveCommand?: CommandInfo & { stdout: string; stderr: string }
 }
 export type TextTask = { id: string; project: string; draft: string; turns: TextTurn[]; title?: string; archived?: boolean; opened?: number }
 export type WorkspaceProject = { id: string; name: string; pinned?: boolean; archived?: boolean }
@@ -160,7 +202,11 @@ export interface WorkbenchBridge {
     items: import('../media/assets').AssetLink[]
     more: boolean
   }>
-  chooseProject(session: string, task: string): Promise<{ label: string } | null>
+  chooseProject(session: string, task: string): Promise<SelectedProject | null>
+  codeView<A extends CodeView>(session: string, task: string, action: A): Promise<
+    A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile : CodeReview>
+  codeDecision(session: string, task: string, reply: Decision): Promise<boolean>
+  undoCode(session: string, task: string, request: UndoRequest): Promise<UndoResult[]>
   previewProject(session: string, task: string): Promise<{
     entries: { name: string; kind: 'folder' | 'file' }[]
     truncated: boolean
