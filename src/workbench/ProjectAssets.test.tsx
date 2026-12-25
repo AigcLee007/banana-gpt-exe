@@ -2,10 +2,12 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
+import { readProjectOriginal } from './media/original'
 import { dbTransaction } from '../lib/db'
 import { ProjectAssets } from './ProjectAssets'
 import { restoreAssetMetadata } from './media/history'
 
+vi.mock('./media/original', () => ({ readProjectOriginal: vi.fn() }))
 vi.mock('../lib/db', () => ({ dbTransaction: vi.fn() }))
 vi.mock('./media/history', () => ({ restoreAssetMetadata: vi.fn() }))
 const link = { projectId: 'p', assetId: 'private-id', storage: 'media', storageId: 'source' } as const
@@ -131,5 +133,25 @@ it('filters only the loaded page and keeps paging accessible on an empty match',
   await click('只看视频 · 1')
   expect(host.textContent).toContain('预览视频')
   expect(list).toHaveBeenCalledTimes(2)
+  act(() => root.unmount())
+})
+
+it('downloads only on request and refuses a stale preview after losing the binding', async () => {
+  const { host, render, click, root } = setup()
+  const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  list.mockResolvedValue({ items: [link], more: false })
+  vi.mocked(restoreAssetMetadata).mockResolvedValue({ ...item, storage: 'images', mime: 'image/png' })
+  vi.mocked(readProjectOriginal).mockResolvedValue('data:image/png;base64,AA==')
+  await render('t')
+  await click('查看原图')
+  expect(save).not.toHaveBeenCalled()
+  await click('下载原件')
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(save.mock.instances[0]).toHaveProperty('download', '项目素材-320x180.png')
+  vi.mocked(readProjectOriginal).mockResolvedValueOnce(null)
+  await click('下载原件')
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(host.textContent).toContain('原件暂不可用')
+  save.mockRestore()
   act(() => root.unmount())
 })

@@ -12,6 +12,34 @@ type Scope = { session: string, task: string, projectId: string }
 function Original({ asset, projectId, session, task, index }: Scope & { asset: Asset, index: number }) {
   const [src, setSrc] = useState<string | null>()
   const player = useRef<HTMLVideoElement>(null)
+  const download = useRef<AbortController | null>(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => () => download.current?.abort(), [asset, projectId, session, task, index])
+  async function save() {
+    if (download.current) return
+    const controller = new AbortController()
+    download.current = controller
+    setSaving(true)
+    try {
+      const list = () => window.workbench!.listProjectAssets(session, task, index)
+      const original = await readProjectOriginal({ ...asset, projectId }, list, controller.signal)
+      if (controller.signal.aborted) return
+      if (!original) return setSrc(null)
+      const mime = typeof original === 'string' ? original.slice(5).split(';', 1)[0] : original.type.split(';', 1)[0]
+      const type = mime.toLowerCase().split('/')[1]
+      const link = document.createElement('a')
+      link.download = `项目素材-${asset.width}x${asset.height}.${type === 'quicktime' ? 'mov' : type}`
+      const url = typeof original === 'string' ? original : URL.createObjectURL(original)
+      link.href = url
+      if (original instanceof Blob) window.setTimeout(() => URL.revokeObjectURL(url), 30000)
+      link.click()
+    } catch {
+      if (!controller.signal.aborted) setSrc(null)
+    } finally {
+      download.current = null
+      if (!controller.signal.aborted) setSaving(false)
+    }
+  }
   useEffect(() => {
     const video = player.current
     if (!video) return
@@ -38,9 +66,11 @@ function Original({ asset, projectId, session, task, index }: Scope & { asset: A
     }
   }, [asset, projectId, session, task, index])
   if (!src) return <span role="status">{src === null ? '原件暂不可用，请刷新素材。' : '正在读取原件…'}</span>
-  return asset.storage === 'images'
+  return <>{asset.storage === 'images'
     ? <img className="ats-original" src={src} alt="项目原图" onError={() => setSrc(null)} />
-    : <video ref={player} className="ats-original" src={src} aria-label="项目视频" controls playsInline preload="metadata" onError={() => setSrc(null)} />
+    : <video ref={player} className="ats-original" src={src} aria-label="项目视频" controls playsInline preload="metadata" onError={() => setSrc(null)} />}
+    <button disabled={saving} onClick={save}>{saving ? '正在核对原件…' : '下载原件'}</button>
+  </>
 }
 
 function Cover({ preview }: Pick<Asset, 'preview'>) {
