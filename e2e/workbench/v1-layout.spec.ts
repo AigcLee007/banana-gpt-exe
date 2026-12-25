@@ -52,11 +52,14 @@ test('desktop relaunch restores the split, library and last editor without resto
         await expect(page.getByAltText('参考图 1')).toHaveJSProperty('naturalWidth',864)
         await expect(page.getByLabel('图片提示词')).toHaveValue('山间茶社')
         await button('← 返回工作台').click()
+        await page.evaluate(() => localStorage.setItem('gpt-image-playground', JSON.stringify({ version: 2, state: { settings: { theme: 'dark' } } })))
+        await page.reload()
         await page.setViewportSize({width:900,height:720})
         await button('打开侧栏').click({timeout:5000})
         await expect(page.getByRole('complementary')).toBeVisible()
         await page.getByRole('complementary').getByRole('button',{name:'视频创作',exact:true}).click()
         await expect(page.getByLabel('视频提示词')).toBeVisible()
+        await page.screenshot({path:info.outputPath('v1-dark.png')})
       }
     } finally { await app.close() }
   }
