@@ -23,6 +23,8 @@ export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
   const { activity, plan, requests, inputTokens, outputTokens, compressed, model, previousModel, status } = state
   const paused = status === 'paused'
   const tokens = inputTokens + outputTokens
+  const priorRequests = state.priorRequests ?? 0
+  const totalTokens = tokens + (state.priorTokens ?? 0)
   const last = activity.at(-1)
   const completed = plan.filter(item => item.status === 'completed').length
   return <section className="ats-agent-run" aria-label="本轮执行进度" data-state={status}>
@@ -35,11 +37,15 @@ export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
       <span>{previousModel && previousModel !== model ? `${previousModel} → ` : ''}{model}</span>
       <span>本次 {requests} 次请求</span>
       {tokens > 0 && <span title={`已报告输入 ${inputTokens}，输出 ${outputTokens}`}>{tokens.toLocaleString()} token</span>}
+      {priorRequests > 0 && <span title="含上次中断前的请求，用量只统计模型已返回的数字">
+        本轮累计 {priorRequests + requests} 次请求{totalTokens > 0 ? ` · 已报告 ${totalTokens.toLocaleString()} token` : ''}
+      </span>}
       {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
       {state.documents && <span>本次允许查阅项目资料</span>}
     </div>
-    {plan.length > 0 && <ol aria-label="模型计划">{plan.map(({ step, status }, index) =>
-      <li key={index} data-step={status}><span>{labels[status]}</span>{step}</li>)}</ol>}
+    {plan.length > 0 && <ol aria-label="模型计划">{plan.map(({ step, status: phase }, index) =>
+      <li key={index} data-step={phase}><span>{phase === 'in_progress' && status !== 'running'
+        ? paused ? '已暂停' : '未确认完成' : labels[phase]}</span>{step}</li>)}</ol>}
     {last && <details>
       <summary>{activity.length} 条工具记录 · {actions[last.name]}　{last.detail}</summary>
       <ol aria-label="工具记录">{activity.map(({ name, detail, failed }, index) =>

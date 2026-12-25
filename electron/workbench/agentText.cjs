@@ -74,7 +74,8 @@ async function readStream(response, key, signal, publish, provider) {
       }
     }
     throw Error()
-  } catch {
+  } catch (error) {
+    if (error?.message === 'CHECKPOINT_FAILED') throw error
     throw Error('BAD_AGENT_RESPONSE')
   } finally {
     signal.removeEventListener('abort', cancel)

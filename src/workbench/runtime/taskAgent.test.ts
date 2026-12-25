@@ -190,3 +190,40 @@ it('pauses before executing when provider usage is missing and never replays aut
   expect(conn.taskProgress(job.session, job.task)).toMatchObject({ status: 'paused', activity: [] })
   expect(posts()).toHaveLength(1)
 })
+
+it('preserves useful text and accumulated counts across a second interruption with no new output', async () => {
+  const { conn, job, replies, posts, store } = await setup()
+  replies.push(messages('calculate', calculate), stream(
+    { type: 'message_start', message: { role: 'assistant', content: [], usage } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '第一版已核对' } },
+  ))
+  await expect(conn.submitTask(job)).rejects.toThrow('BAD_AGENT_RESPONSE')
+  const first = conn.taskProgress(job.session, job.task)
+  expect(first).toMatchObject({ requests: 2, inputTokens: 11, outputTokens: 4 })
+  expect(store().checkpoint('p', 't').partial).toBe('第一版已核对')
+  await expect(conn.submitTask({ ...job, resume: first.id })).rejects.toThrow('AGENT_SERVICE_UNAVAILABLE')
+  const second = conn.taskProgress(job.session, job.task)
+  expect(second).toMatchObject({ requests: 1, priorRequests: 2, priorTokens: 15 })
+  expect(store().checkpoint('p', 't').partial).toBe('第一版已核对')
+  replies.push(gemini())
+  await conn.submitTask({ ...job, resume: second.id, model: models[2] })
+  expect(String(posts().at(-1)![1].body)).toContain('第一版已核对')
+  expect(conn.taskProgress(job.session, job.task)).toMatchObject({ requests: 1, priorRequests: 3, priorTokens: 15 })
+  expect(store().checkpoint('p', 't')).not.toHaveProperty('partial')
+})
+
+it('persists an early streaming checkpoint and blocks updates until an interrupted task has shut down', async () => {
+  const { conn, job, replies, store } = await setup()
+  expect(conn.hasActiveTasks()).toBe(false)
+  replies.push(stream({ type: 'message_start', message: { role: 'assistant', content: [], usage } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '未提交给渲染进程的部分结果' } }))
+  const observations: unknown[] = []
+  await expect(conn.submitTask(job, () => {
+    observations.push(conn.hasActiveTasks(), store().checkpoint('p', 't').partial)
+    conn.invalidate('navigation')
+  })).rejects.toThrow('AGENT_INTERRUPTED')
+  expect(observations).toEqual([true, '未提交给渲染进程的部分结果'])
+  expect(conn.hasActiveTasks()).toBe(false)
+  const { session } = conn.openWorkspace()
+  expect(conn.taskProgress(session, 't')).toMatchObject({ status: 'paused', requests: 1 })
+})

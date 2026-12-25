@@ -22,6 +22,8 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   status: 'running' | 'paused' | 'done'
   compressed: number
   requests: number
+  priorRequests?: number
+  priorTokens?: number
   inputTokens: number
   outputTokens: number
   plan: { step: string; status: 'pending' | 'in_progress' | 'completed' }[]

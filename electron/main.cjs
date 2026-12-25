@@ -49,6 +49,7 @@ async function waitForProfileStorage(signal) {
 }
 
 function getConnection() {
+  if (desktopUpdates?.getState().status === 'installing') throw new Error('Update in progress')
   if (connection) return connection
   const { openVault } = require('./workbench/credentials.cjs')
   const { createConnection } = require('./workbench/connection.cjs')
@@ -223,7 +224,7 @@ app.whenReady().then(() => {
     : new EventEmitter()
   desktopUpdates = createUpdateController({
     updater, currentVersion: app.getVersion(), enabled: updateEnabled,
-    hasLocalRun: () => Boolean(runtime?.active()),
+    hasLocalRun: () => Boolean(runtime?.active() || connection?.hasActiveTasks()),
   })
   desktopUpdates.subscribe(state => {
     if (mainWindow && !mainWindow.isDestroyed()) {

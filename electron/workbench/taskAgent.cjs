@@ -21,6 +21,7 @@ function engine(route) {
 
 function createTaskAgent({ scope, routes, selected, core, previewIds }) {
   const running = new WeakMap()
+  let activeTasks = 0
   function view(state, active) {
     if (!state) return null
     const { completed, partial, ...visible } = state
@@ -28,6 +29,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
     return structuredClone(visible)
   }
   return {
+    hasActiveTasks: () => activeTasks > 0,
     async agentsFor(ids) {
       const agents = []
       for (const route of routes) {
@@ -61,21 +63,26 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       if (turns.length !== turn || (job.resume ? !previous || previous.id !== job.resume ||
           previous.status === 'done' || !['error', 'running'].includes(last.status) :
           previous || last.status !== 'running' || last.answer)) throw Error('TASK_CHANGED')
-      const { input, compressed } = taskContext(turns, previous && { ...previous, partial: previous.partial || last.answer })
+      const priorText = previous?.partial || last.answer
+      const { input, compressed } = taskContext(turns, previous && { ...previous, partial: priorText })
       if (input.some(m => m.content.includes(key))) throw Error('BAD_REQUEST')
       const state = {
         id: randomUUID(), turn, model, mode, protocol: route.protocol, compressed, status: 'running',
         requests: 0, inputTokens: 0, outputTokens: 0, plan: previous?.plan ?? [], activity: previous?.activity ?? [],
-        documents: job.documents, ...(previous ? { previousModel: previous.model } : {}),
+        documents: job.documents, ...(previous ? {
+          previousModel: previous.model, partial: excerpt(priorText, 2000),
+          priorRequests: (previous.priorRequests ?? 0) + previous.requests,
+          priorTokens: (previous.priorTokens ?? 0) + previous.inputTokens + previous.outputTokens,
+        } : {}),
       }
       const check = () => {
         if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key) throw Error('STALE_PROFILE')
       }
-      function save() {
+      function save(notify = true) {
         check()
         try { storage.checkpoint(project, task, state, last.prompt) }
         catch { throw Error('CHECKPOINT_FAILED') }
-        progress(view(state, true))
+        if (notify) progress(view(state, true))
       }
       const config = {
         ...limits, mode, core, scope: toolScope, stream: true, instructions,
@@ -106,7 +113,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       }))
       running.set(lifetime, runs)
       runs.set(task, state.id)
-      let partial = ''
+      activeTasks++
+      let partial = '', savedAt = 0
       try {
         save()
         const result = await this.submitAgentText({ localId, accountId, model, input }, text => {
@@ -114,11 +122,19 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
           if (partial.length + text.length > 2097152 ||
               (partial.slice(Math.max(0, partial.length - key.length + 1)) + text).includes(key)) throw Error('BAD_AGENT_RESPONSE')
           partial += text
+          // A renderer may disappear before it can persist its first delta.
+          // Keep the main-process recovery note small and never emit it as a tool event.
+          if (Date.now() - savedAt >= 1000 && partial.trim()) {
+            state.partial = excerpt(partial, 2000)
+            save(false)
+            savedAt = Date.now()
+          }
           publish(text)
         }, config)
         check()
         if (!result.text?.trim() || result.text.includes(key) || result.text.length > 2097152) throw Error('BAD_AGENT_RESPONSE')
         state.status = 'done'
+        delete state.partial
         state.completed = result.text
         state.inputTokens = result.inputTokens ?? 0
         state.outputTokens = result.outputTokens ?? 0
@@ -127,12 +143,13 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       } catch (error) {
         if (!signal.aborted && state.status !== 'done') {
           state.status = 'paused'
-          state.partial = excerpt(partial || last.answer, 2000)
+          state.partial = excerpt(partial.trim() ? partial : priorText, 2000)
           save()
         }
         throw error
       } finally {
         runs.delete(task)
+        activeTasks--
       }
     },
   }
