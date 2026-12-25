@@ -1,5 +1,10 @@
 # 艾特智绘工作台 · 创作工具与复合任务 Implementation Plan
 
+### 2026-12-25 · 全面迁移，本机阶段
+
+- [x] C2/C3 已接入 Sunburst、Nano Banana 3 高级项、Midjourney 原单查询、Seedream 双线、Grok、Omni、SD Media。支持历史归档、项目文件摘录、图文复用与项目视频转参考。见[功能对照表](../../workbench-v1-parity.md)。
+- [ ] 特定格式与调色、线上多图产物、临时公开上传链路、真实价格和异常账单待验。详见[业务验收记录](../../workbench-native-acceptance.md)。
+
 ### 2026-12-25 · V1.0 核心创作体验进展
 
 - [x] 新版 GPT 图片遮罩与画质、图片压缩和批量转码、H3 多参考及估价联动、截帧、本机画布转参考图与项目文件统一整理。离线协议与本机解码见[对照表](../../workbench-v1-parity.md)。

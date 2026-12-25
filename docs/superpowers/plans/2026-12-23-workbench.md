@@ -1,5 +1,10 @@
 # 艾特智绘桌面工作台 Implementation Plan
 
+### 2026-12-25 · 全面迁移，本机阶段
+
+- [x] S1/S2 新版创作路径接入 27 个图片配置、6 个可选视频模型、逐步审批的计划、跨项目图片队列与统一素材管理。见[功能对照表](../../workbench-v1-parity.md)。
+- [ ] S0 六项保留。真实模型、上游授权与三平台安装升级仍须签收。详见[业务验收记录](../../workbench-native-acceptance.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在现有生图、生视频和简易 Agent 之上，交付只用本站 Key 就能对话、编程、创作和受控操作电脑的桌面工作台，以 2026-12-23 用户确认的三张成品图为最终界面标准。
