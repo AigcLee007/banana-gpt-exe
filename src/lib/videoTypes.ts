@@ -10,6 +10,7 @@ export interface VideoReferenceItem {
 }
 
 export interface VideoTaskRecord {
+  workbench?: { owner: string; project: string; task: string; bound?: boolean }
   id: string
   prompt: string
   mode: VideoMode
@@ -32,6 +33,7 @@ export interface VideoTaskRecord {
   progress?: number
   /** Remote generation finished; the result is being saved locally. */
   processing?: boolean
+  queryPaused?: boolean
   adapter: VideoAdapterId
   remoteTaskId?: string
   submissionUncertain?: boolean
@@ -60,6 +62,7 @@ export interface VideoTaskRecord {
 }
 
 export interface MediaRecord {
+  workbench?: { owner: string; project: string }
   id: string
   blob: Blob
   mime: string

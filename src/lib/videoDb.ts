@@ -264,11 +264,12 @@ export async function getVideoDimensions(
 export async function uploadMediaFile(
   file: File,
   source: 'upload' | 'generated' | 'extracted',
+  workbench?: MediaRecord['workbench'],
 ): Promise<string> {
-  return withDesktopWork(() => uploadMediaFileInternal(file, source))
+  return withDesktopWork(() => uploadMediaFileInternal(file, source, workbench))
 }
 
-async function uploadMediaFileInternal(file: File, source: 'upload' | 'generated' | 'extracted'): Promise<string> {
+async function uploadMediaFileInternal(file: File, source: 'upload' | 'generated' | 'extracted', workbench?: MediaRecord['workbench']): Promise<string> {
   const id = createLocalId()
   claimManagedLocalAsset(`media:${id}`)
   const blob = new Blob([file], { type: file.type })
@@ -303,6 +304,7 @@ async function uploadMediaFileInternal(file: File, source: 'upload' | 'generated
   }
 
   const media: MediaRecord = {
+    ...(workbench ? { workbench: { owner: workbench.owner, project: workbench.project } } : {}),
     id,
     blob,
     mime,

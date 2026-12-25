@@ -16,7 +16,8 @@ interface VideoTaskGridProps {
 }
 
 export default function VideoTaskGrid({ onOpenAssetLibrary }: VideoTaskGridProps) {
-  const { tasks, selectedTaskIds, setSelection, clearSelection, deleteTask, setTasksFavorite } = useVideoStore()
+  const { tasks: all, selectedTaskIds, setSelection, clearSelection, deleteTask, setTasksFavorite } = useVideoStore()
+  const tasks = useMemo(() => all.filter(task => !task.workbench), [all])
   const setConfirmDialog = useStore((s) => s.setConfirmDialog)
   const showToast = useStore((s) => s.showToast)
   const [searchQuery, setSearchQuery] = useState('')

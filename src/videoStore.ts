@@ -34,6 +34,15 @@ import { useStore } from './store'
 import { groupVideoReferences, serializeVideoPrompt, getFrameReferences, encodeVideoMention, parseVideoPrompt } from './lib/videoPromptMentions'
 import { compressReferenceImage } from './lib/referenceImageCompression'
 
+export type WorkbenchVideoDraft = {
+  scope: Omit<NonNullable<VideoTaskRecord['workbench']>, 'bound'>
+  prompt: string
+  params: VideoParams
+  firstFrameId: string | null
+  lastFrameId: string | null
+  onError: (message: string) => void
+}
+
 export interface VideoStoreState {
   preferences: VideoPreferences
   setPreferences: (patch: Partial<VideoPreferences>) => void
@@ -87,7 +96,7 @@ export interface VideoStoreState {
 
   uploadFile: (file: File) => Promise<string>
   compressReferenceImages: () => Promise<number>
-  generateVideo: (account?: H3Account) => Promise<void>
+  generateVideo: (account?: H3Account, draft?: WorkbenchVideoDraft) => Promise<void>
   cancelTask: (id: string) => void
   deleteTask: (id: string) => Promise<void>
   toggleFavorite: (id: string) => void
@@ -465,14 +474,26 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     }
   },
 
-  generateVideo: async (account) => {
-    const state = get()
+  generateVideo: async (account, draft) => {
+    const notify = (message: string, type: 'info' | 'error' | 'success') => {
+      if (!draft) useStore.getState().showToast(message, type)
+      else if (type !== 'success') draft.onError(message)
+    }
+    if (draft && (!account || !draft.scope.owner || !draft.scope.project || !draft.scope.task)) {
+      draft.onError('当前任务或连接不可用，未提交。')
+      return
+    }
+    const state = draft ? {
+      ...get(), model: 'MiniMax-H3', inputMode: 'create' as const, prompt: draft.prompt,
+      params: normalizeVideoParams(draft.params, 'MiniMax-H3', resolveVideoMode('create', draft.firstFrameId, draft.lastFrameId)),
+      firstFrameId: draft.firstFrameId, lastFrameId: draft.lastFrameId, refItems: [],
+    } : get()
     if (isVideoModelUnavailable(state.model)) {
-      useStore.getState().showToast('该视频模型已下线，请选择其他模型', 'info')
+      notify('该视频模型已下线，请选择其他模型', 'info')
       return
     }
     if (state.isGenerating || state.uploadingFiles.size > 0) {
-      useStore.getState().showToast('请等待素材上传完成后再创建', 'info')
+      notify('请等待素材上传完成后再创建', 'info')
       return
     }
     const { inputMode, model, params, prompt, firstFrameId, lastFrameId, refImageIds, refVideoIds, refAudioIds, refItems, sourceVideoId } = state
@@ -481,35 +502,35 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     const effectiveInputMode = modelDef?.modes.ref2v ? inputMode : 'create'
     const effectiveLastFrameId = modelDef?.modes.flf2v ? lastFrameId : null
     const resolvedMode: VideoMode = resolveVideoMode(effectiveInputMode, firstFrameId, effectiveLastFrameId)
-    set({ mode: resolvedMode })
-    if (!prompt.trim() && !(modelDef?.allowsImageOnly && firstFrameId)) { useStore.getState().showToast(modelDef?.allowsImageOnly ? '请输入提示词或上传图片' : '请输入提示词', 'error'); return }
+    if (!draft) set({ mode: resolvedMode })
+    if (!prompt.trim() && !(modelDef?.allowsImageOnly && firstFrameId)) { notify(modelDef?.allowsImageOnly ? '请输入提示词或上传图片' : '请输入提示词', 'error'); return }
     if (modelDef?.modes.flf2v && inputMode === 'create' && lastFrameId && !firstFrameId) {
-      useStore.getState().showToast('已选择结束帧，请同时上传起始帧', 'error')
+      notify('已选择结束帧，请同时上传起始帧', 'error')
       return
     }
-    if ((resolvedMode === 'i2v' && !firstFrameId) || (resolvedMode === 'flf2v' && (!firstFrameId || !lastFrameId))) { useStore.getState().showToast('当前模式缺少必要的首帧或尾帧', 'error'); return }
+    if ((resolvedMode === 'i2v' && !firstFrameId) || (resolvedMode === 'flf2v' && (!firstFrameId || !lastFrameId))) { notify('当前模式缺少必要的首帧或尾帧', 'error'); return }
     try {
       const serializedPrompt = serializeVideoPrompt(prompt, effectiveInputMode === 'reference' ? refItems : getFrameReferences(firstFrameId, effectiveLastFrameId))
       const maxPromptChars = getVideoModelDefinition(model)?.maxPromptChars
       if (maxPromptChars && serializedPrompt.length > maxPromptChars) {
-        useStore.getState().showToast(`提示词不能超过 ${maxPromptChars} 字`, 'error')
+        notify(`提示词不能超过 ${maxPromptChars} 字`, 'error')
         return
       }
     } catch (error) {
-      useStore.getState().showToast(error instanceof Error ? error.message : '引用素材不可用', 'error')
+      notify(error instanceof Error ? error.message : '引用素材不可用', 'error')
       return
     }
     const settings = useStore.getState().settings
     if (account && (!account.accountId || typeof window === 'undefined' || !window.workbench ||
         window.__AAP__?.baseUrl || modelDef?.adapter !== 'h3' || settings.activeProfileId === 'portal-managed')) {
-      useStore.getState().showToast('工作台账户不可用，未提交。请重新选择扣费账户。', 'error')
+      notify('工作台账户不可用，未提交。请重新选择扣费账户。', 'error')
       return
     }
     const profile = account
       ? { id: 'workbench', baseUrl: 'https://vip.aittco.com/v1', apiKey: '', apiProxy: false }
       : getActiveApiProfile(settings)
     if (!account && !profile.apiKey.trim()) {
-      useStore.getState().showToast('请先在设置 → API 配置中填写 API Key', 'error')
+      notify('请先在设置 → API 配置中填写 API Key', 'error')
       return
     }
     set({ isGenerating: true })
@@ -551,20 +572,21 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       ? window.workbench : undefined
     const persistedProfile = bridge ? { ...profileSnapshot, apiKey: '' } : profileSnapshot
     const tasks = Array.from({ length: requestCount }, (_, index): VideoTaskRecord => ({
+      ...(draft ? { workbench: { ...draft.scope } } : {}),
       id: createLocalId(), prompt, mode: resolvedMode, model, params: normalizedParams, inputs: sharedInputs, status: 'queued', adapter: modelDef?.adapter ?? 'h3', error: null, createdAt: Date.now() + index, finishedAt: null, elapsed: null, estimatedCredits, apiProfileId: profile.id, apiProfile: persistedProfile,
     }))
     try {
       if (account) {
         const current = await bridge?.h3Account().catch(() => null)
         if (current?.accountId !== account.accountId) {
-          useStore.getState().showToast('工作台连接已变更，未提交。请重新选择扣费账户。', 'error')
+          notify('工作台连接已变更，未提交。请重新选择扣费账户。', 'error')
           return
         }
       } else if (bridge) {
         try {
           await bridge.protectH3({ localId: tasks[0].id, profileId: profile.id, remoteId: null, apiKey: profileSnapshot.apiKey })
         } catch {
-          useStore.getState().showToast('无法加密视频任务密钥，未提交。请检查系统授权和本站配置。', 'error')
+          notify('无法加密视频任务密钥，未提交。请检查系统授权和本站配置。', 'error')
           return
         }
       }
@@ -576,7 +598,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
         if (!deletedTaskIds.has(task.id)) await putVideoTask(task)
       })))
       set((s) => ({ tasks: [...tasks.filter((task) => !deletedTaskIds.has(task.id)), ...s.tasks] }))
-      if (get().preferences.clearAfterSubmit) set({ prompt: '', firstFrameId: null, lastFrameId: null, refItems: [], refImageIds: [], refVideoIds: [], refAudioIds: [] })
+      if (!draft && get().preferences.clearAfterSubmit) set({ prompt: '', firstFrameId: null, lastFrameId: null, refItems: [], refImageIds: [], refVideoIds: [], refAudioIds: [] })
       await Promise.all(tasks.map(async (task) => {
         const generation = taskGenerations.get(task.id) ?? 0
         if (!getActiveTask(task.id, generation)) return
@@ -628,21 +650,21 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
         }
       }))
       if (unsaved) {
-        useStore.getState().showToast('视频已提交，本机保存失败。请打开详情记录任务 ID，释放空间后重试保存。', 'error')
+        notify('视频已提交，本机保存失败。请打开详情记录任务 ID，释放空间后重试保存。', 'error')
       }
       if (uncertain) {
-        useStore.getState().showToast(`${uncertain} 个视频提交结果待确认，请先核对本站记录，避免重复计费。`, 'info')
+        notify(`${uncertain} 个视频提交结果待确认，请先核对本站记录，避免重复计费。`, 'info')
       }
       if (paused) {
-        useStore.getState().showToast(`${paused} 个视频已提交，需在工作台连接中重新授权，请勿重复提交。`, 'info')
+        notify(`${paused} 个视频已提交，需在工作台连接中重新授权，请勿重复提交。`, 'info')
       }
       if (submissionFailures.length) {
-        useStore.getState().showToast(`视频任务提交失败：${submissionFailures[0]}`, 'error')
+        notify(`视频任务提交失败：${submissionFailures[0]}`, 'error')
       } else if (!paused && !uncertain && !unsaved) {
-        useStore.getState().showToast(`已提交 ${tasks.length} 个视频任务`, 'success')
+        notify(`已提交 ${tasks.length} 个视频任务`, 'success')
       }
     } catch (error) {
-      useStore.getState().showToast(`任务创建失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+      notify(`任务创建失败：${error instanceof Error ? error.message : String(error)}`, 'error')
     } finally {
       set({ isGenerating: false })
     }
@@ -745,7 +767,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
   },
 
   recoverTasks: () => {
-    const { tasks } = get()
+    const tasks = get().tasks.filter(task => !task.workbench)
     const canResumeEncrypted = typeof window !== 'undefined' && window.workbench && !window.__AAP__?.baseUrl
     if (!canResumeEncrypted && tasks.some(t => t.apiProfile?.sealedH3 && (t.status === 'queued' || t.status === 'running'))) {
       useStore.getState().showToast('加密视频任务已暂停，请在启用工作台的桌面客户端中恢复。', 'info')
@@ -768,11 +790,48 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
   partialize: getVideoPersistedDraft,
 }))
 
+// Native and classic views share one in-flight request and timer per job.
+const polling = new Set<string>()
+
+export function belongsToProjectVideo(row: VideoTaskRecord, owner: string, project: string) {
+  return !!owner && !!project && row.workbench?.owner === owner && row.workbench.project === project &&
+    row.adapter === 'h3' && row.apiProfile?.profileId === 'workbench' && row.apiProfile.apiKey === ''
+}
+
+export function resumeProjectVideo(id: string, owner: string, project: string, immediate = false) {
+  const row = useVideoStore.getState().tasks.find(t => t.id === id)
+  if (!row || !belongsToProjectVideo(row, owner, project) || row.receiptUnsaved || !eligibleH3(row)) return
+  if (row.queryPaused) {
+    if (!immediate) return
+    useVideoStore.setState(s => ({ tasks: s.tasks.map(t => t === row ? { ...t, queryPaused: false } : t) }))
+  }
+  if (immediate && videoPollingTimers.has(id)) stopPolling(id)
+  if (!polling.has(id)) startPolling(id)
+}
+
+export async function pauseProjectVideo(id: string, owner: string, project: string) {
+  const row = useVideoStore.getState().tasks.find(t => t.id === id)
+  if (!row || !belongsToProjectVideo(row, owner, project) || row.processing || !eligibleH3(row)) return
+  stopPolling(id)
+  invalidateTask(id)
+  useVideoStore.setState(s => ({ tasks: s.tasks.map(t => t === row ? { ...t, queryPaused: true } : t) }))
+  await persistLatestTask(id)
+}
+
+export async function markProjectVideoBound(id: string, output: string) {
+  const row = useVideoStore.getState().tasks.find(t => t.id === id)
+  if (!row?.workbench || row.status !== 'done' || row.outputVideoId !== output) throw Error('TASK_CHANGED')
+  useVideoStore.setState(s => ({ tasks: s.tasks.map(t => t === row ? { ...t, workbench: { ...row.workbench!, bound: true } } : t) }))
+  await persistLatestTask(id)
+}
+
 function startPolling(taskId: string) {
   stopPolling(taskId)
+  polling.add(taskId)
   const generation = invalidateTask(taskId)
 
   const poll = async () => {
+    videoPollingTimers.delete(taskId)
     const task = getActiveTask(taskId, generation)
     if (!task) return
     if (!task.remoteTaskId || task.status === 'done' || task.status === 'error') {
@@ -792,7 +851,10 @@ function startPolling(taskId: string) {
           : await downloadVideoContent(task.remoteTaskId, task)
         if (!getActiveTask(taskId, generation)) return
         const videoMime = blob.type.startsWith('video/') ? blob.type : 'video/mp4'
-        const videoId = await uploadMediaFile(new File([blob], videoMime === 'video/webm' ? 'video.webm' : 'video.mp4', { type: videoMime }), 'generated')
+        const file = new File([blob], videoMime === 'video/webm' ? 'video.webm' : 'video.mp4', { type: videoMime })
+        const videoId = task.workbench
+          ? await uploadMediaFile(file, 'generated', task.workbench)
+          : await uploadMediaFile(file, 'generated')
         if (!getActiveTask(taskId, generation)) {
           // Only this fresh output is unreferenced; never remove existing/shared media.
           await deleteMedia(videoId)
@@ -862,6 +924,7 @@ function startPolling(taskId: string) {
 }
 
 function stopPolling(taskId: string) {
+  polling.delete(taskId)
   const timer = videoPollingTimers.get(taskId)
   if (timer) {
     clearTimeout(timer)

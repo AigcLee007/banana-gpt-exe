@@ -1,0 +1,48 @@
+#atstudio .av-creator {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(300px, 38%) 1fr;
+  background: var(--side);
+  color: var(--body);
+  font-size: var(--sm);
+  line-height: 1.6;
+  container: av / inline-size;
+  overflow: auto;
+}
+#atstudio .av-panel, #atstudio .av-history { padding: var(--pad); overflow: auto; }
+#atstudio .av-panel { background: var(--bg); border-right: 1px solid var(--line); }
+#atstudio .av-creator h2 { font-size: 18px; font-weight: 650; color: var(--text); margin: 0 0 18px; }
+#atstudio .av-creator h2 span { display:inline-block; font-weight: 500; font-size: var(--xs); padding: 2px 9px; margin-left: 5px; border-radius: 12px; background: var(--lav); color: var(--ac); }
+#atstudio .av-creator fieldset { padding: 0; margin: 0 0 18px; border: 0; }
+#atstudio .av-creator label { display: block; font-weight: 500; }
+#atstudio .av-creator :is(textarea, select, input) { width: 100%; margin: 7px 0 0; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); color: var(--text); font: inherit; font-weight: 400; }
+#atstudio .av-creator textarea { height: clamp(96px, 17vh, 170px); resize: vertical; }
+#atstudio .av-creator :is(textarea, select, input):focus-visible, #atstudio .av-frame label:focus-within { outline: 2px solid var(--ac); }
+#atstudio .av-options, #atstudio .av-frames { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+#atstudio .av-frames { margin: 16px 0; align-items: center; color: var(--sub); font-size: var(--xs); }
+#atstudio .av-frame label { display: grid; place-items: center; position: relative; border-radius: 10px; border: 1px dashed var(--mute); height: 92px; overflow: hidden; color: var(--ac); }
+#atstudio .av-frame img { width: 100%; height: 90px; object-fit: contain; }
+#atstudio .av-frame input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#atstudio .av-creator button, #atstudio .av-creator a { padding: 6px 10px; color: var(--ac); text-decoration: none; background: var(--lav); border-radius: 8px; cursor: pointer; }
+#atstudio .av-frame button { margin-top: 5px; background: transparent; }
+#atstudio .av-creator .av-primary { background: #674edb; color: white; padding: 11px; font-weight: 600; flex: 1; }
+#atstudio .av-panel > .av-primary { width: 100%; }
+#atstudio .av-creator .av-primary:enabled:hover { background: #513bb8; }
+#atstudio .av-creator button:disabled { opacity: .52; cursor: default; }
+#atstudio .av-check, #atstudio .av-creator article { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); margin-bottom: 14px; overflow-wrap: anywhere; }
+#atstudio .av-check { background: var(--soft); }
+#atstudio .av-creator p { margin: 10px 0; white-space: pre-wrap; }
+#atstudio .av-creator [role="alert"] { color: var(--red); }
+#atstudio .av-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+#atstudio .av-row:last-child { margin-top: 12px; }
+#atstudio .av-creator :is(time, small) { color: var(--sub); font-size: var(--xs); user-select: text; }
+#atstudio .av-creator time { margin-left: auto; }
+#atstudio .av-creator video { display: block; margin: 12px auto; width: 100%; max-height: 45vh; border-radius: 9px; background: #15151c; }
+#atstudio .av-creator progress { accent-color: var(--ac); flex: 1; }
+#atstudio .av-empty { text-align: center; padding: 15vh 12px; color: var(--sub); }
+#atstudio .av-empty strong { color: var(--text); font-size: 16px; }
+@container av (width < 660px) {
+  #atstudio .av-panel, #atstudio .av-history { grid-column: 1 / -1; overflow: visible; }
+  #atstudio .av-empty { padding: 30px 0; }
+}

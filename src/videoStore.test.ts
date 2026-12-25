@@ -25,7 +25,7 @@ vi.mock('./store', () => ({ useStore: { getState: () => clientState } }))
 import { getAllVideoTasks, getVideoTask, replaceH3Key, getMedia, putVideoTask, uploadMediaFile } from './lib/videoDb'
 import { downloadVideoContent, pollVideoTask, submitVideoTask } from './lib/videoApi'
 import { sdAdapter } from './lib/videoAdapters/sd'
-import { retryH3Save, linkH3Task, encryptVideoTask, reauthorizeVideoTask, useVideoStore } from './videoStore'
+import { belongsToProjectVideo, pauseProjectVideo, resumeProjectVideo, retryH3Save, linkH3Task, encryptVideoTask, reauthorizeVideoTask, useVideoStore } from './videoStore'
 
 beforeEach(() => {
   vi.mocked(getMedia).mockReset().mockResolvedValue(undefined)
@@ -477,6 +477,52 @@ describe('new native H3 task credentials', () => {
     return protectH3
   }
   const account = { accountId: 'ephemeral-id', mask:'••••1234' }
+  it('submits scoped frames without changing the classic draft or duplicating a project poll', async () => {
+    desktop()
+    vi.stubGlobal('window', { workbench: { h3Account: async () => account } })
+    vi.mocked(submitVideoTask).mockResolvedValueOnce({remoteTaskId:'accepted', status:'queued', recoverable:true, sealedH3:'v1:BBBB'})
+    useVideoStore.setState({ prompt: 'classic', firstFrameId: 'old', mode: 'i2v' })
+    const scope = { owner: 'alice', project: 'spring', task: 'story' }
+    const draft = { scope, prompt: 'river', params: useVideoStore.getState().params,
+      firstFrameId: 'new', lastFrameId: 'finish', onError: vi.fn() }
+    await useVideoStore.getState().generateVideo(account, draft)
+    const [row] = useVideoStore.getState().tasks
+    expect(row).toMatchObject({ workbench: scope, mode: 'flf2v', prompt: 'river', inputs: { firstFrameId: 'new', lastFrameId: 'finish' } })
+    expect(useVideoStore.getState()).toMatchObject({ prompt: 'classic', mode: 'i2v', firstFrameId: 'old' })
+    expect(belongsToProjectVideo(row, 'alice', 'spring')).toBe(true)
+    expect(belongsToProjectVideo(row, 'bob', 'spring')).toBe(false)
+    expect(belongsToProjectVideo(row, 'alice', 'summer')).toBe(false)
+    expect(belongsToProjectVideo({ ...row, workbench: undefined }, 'alice', 'spring')).toBe(false)
+    useVideoStore.getState().recoverTasks()
+    resumeProjectVideo(row.id, 'alice', 'spring')
+    resumeProjectVideo(row.id, 'bob', 'spring', true)
+    expect(pollVideoTask).toHaveBeenCalledOnce()
+    expect(submitVideoTask).toHaveBeenCalledOnce()
+    expect(JSON.stringify(vi.mocked(putVideoTask).mock.calls)).not.toContain(account.accountId)
+  })
+  it('resumes only the active project after a cold load and never resubmits', async () => {
+    desktop()
+    vi.stubGlobal('window', { workbench: { h3Account: async () => account } })
+    vi.mocked(getAllVideoTasks).mockResolvedValueOnce([{
+      id: 'cold', model: 'MiniMax-H3', status: 'queued', adapter: 'h3', remoteTaskId: 'accepted',
+      workbench: { owner: 'alice', project: 'spring', task: 'story' },
+      apiProfile: { apiKey: '', profileId:'workbench', sealedH3:'v1:BBBB', apiProxy: false, baseUrl:'https://vip.aittco.com/v1' },
+      prompt: 'river', mode: 't2v', params: useVideoStore.getState().params,
+      inputs: { refImageIds: [], refAudioIds: [], refVideoIds: [] }, error: null, createdAt: 1, elapsed: null, finishedAt: null,
+    }])
+    await useVideoStore.getState().loadTasks()
+    resumeProjectVideo('cold', 'bob', 'spring')
+    resumeProjectVideo('cold', 'alice', 'summer')
+    expect(pollVideoTask).not.toHaveBeenCalled()
+    resumeProjectVideo('cold', 'alice', 'spring')
+    expect(pollVideoTask).toHaveBeenCalledOnce()
+    await pauseProjectVideo('cold', 'alice', 'spring')
+    resumeProjectVideo('cold', 'alice', 'spring')
+    expect(pollVideoTask).toHaveBeenCalledOnce()
+    resumeProjectVideo('cold', 'alice', 'spring', true)
+    expect(pollVideoTask).toHaveBeenCalledTimes(2)
+    expect(submitVideoTask).not.toHaveBeenCalled()
+  })
   it('uses only a selected account and saves only the task-bound ciphertext', async () => {
     const protect = desktop()
     clientState.settings = normalizeSettings(DEFAULT_SETTINGS)

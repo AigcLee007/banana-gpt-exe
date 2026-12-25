@@ -28,7 +28,7 @@ export default function VideoDetailModal() {
   useCloseOnEscape(Boolean(detailTaskId), () => setDetailTask(null))
   usePreventBackgroundScroll(Boolean(detailTaskId), modalRef)
 
-  const task = tasks.find((t) => t.id === detailTaskId)
+  const task = tasks.find((t) => !t.workbench && t.id === detailTaskId)
 
   const videoUrl = useMediaBlobUrl(task?.outputVideoId, getMediaBlobUrl)
 
