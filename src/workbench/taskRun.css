@@ -1,4 +1,4 @@
-#atstudio .ats-run {
+#atstudio .ats-agent-run {
   margin: 0 0 12px;
   padding: 12px 14px;
   background: var(--side);
@@ -9,27 +9,27 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-#atstudio .ats-run :is(header, footer, .ats-run-info) {
+#atstudio .ats-agent-run :is(header, footer, .ats-agent-run-info) {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
   align-items: center;
 }
-#atstudio .ats-run header { color: var(--text); }
-#atstudio .ats-run header span { font-size: var(--xs); color: var(--ac); }
-#atstudio .ats-run header strong { margin-right: auto; }
-#atstudio .ats-run .ats-run-info { color: var(--sub); font-size: var(--xs); margin-top: 3px; }
-#atstudio .ats-run ol { padding: 0; margin: 8px 0 0; }
-#atstudio .ats-run li { display: flex; gap: 12px; margin-top: 4px; }
-#atstudio .ats-run li span { flex: none; min-width: 3em; color: var(--sub); }
-#atstudio .ats-run li[data-step='completed'] span { color: var(--green); }
-#atstudio .ats-run li[data-step='in_progress'] span { color: var(--ac); }
-#atstudio .ats-run li[data-failed='true'] { color: var(--red); }
-#atstudio .ats-run details, #atstudio .ats-run footer { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 8px; }
-#atstudio .ats-run summary { cursor: pointer; color: var(--sub); }
-#atstudio .ats-run footer p { font-size: var(--xs); flex: 1 1 14em; color: var(--body); margin: 0; }
-#atstudio .ats-run footer button { padding: 6px 12px; background: var(--lav); color: var(--ac); }
-#atstudio .ats-run footer button:disabled { color: var(--sub); background: var(--soft); }
+#atstudio .ats-agent-run header { color: var(--text); }
+#atstudio .ats-agent-run header span { font-size: var(--xs); color: var(--ac); }
+#atstudio .ats-agent-run header strong { margin-right: auto; }
+#atstudio .ats-agent-run .ats-agent-run-info { color: var(--sub); font-size: var(--xs); margin-top: 3px; }
+#atstudio .ats-agent-run ol { padding: 0; margin: 8px 0 0; }
+#atstudio .ats-agent-run li { display: flex; gap: 12px; margin-top: 4px; }
+#atstudio .ats-agent-run li span { flex: none; min-width: 3em; color: var(--sub); }
+#atstudio .ats-agent-run li[data-step='completed'] span { color: var(--green); }
+#atstudio .ats-agent-run li[data-step='in_progress'] span { color: var(--ac); }
+#atstudio .ats-agent-run li[data-failed='true'] { color: var(--red); }
+#atstudio .ats-agent-run details, #atstudio .ats-agent-run footer { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 8px; }
+#atstudio .ats-agent-run summary { cursor: pointer; color: var(--sub); }
+#atstudio .ats-agent-run footer p { font-size: var(--xs); flex: 1 1 14em; color: var(--body); margin: 0; }
+#atstudio .ats-agent-run footer button { padding: 6px 12px; background: var(--lav); color: var(--ac); }
+#atstudio .ats-agent-run footer button:disabled { color: var(--sub); background: var(--soft); }
 #atstudio .ats-tool-consent {
   display: flex;
   align-items: center;

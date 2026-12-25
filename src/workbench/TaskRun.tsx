@@ -25,13 +25,13 @@ export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
   const tokens = inputTokens + outputTokens
   const last = activity.at(-1)
   const completed = plan.filter(item => item.status === 'completed').length
-  return <section className="ats-run" aria-label="本轮执行进度" data-state={status}>
+  return <section className="ats-agent-run" aria-label="本轮执行进度" data-state={status}>
     <header>
       <strong>{state.mode === 'chat' ? '对话' : toolLabel(state.protocol, state.mode)}</strong>
       <span role="status">{paused ? '已暂停' : status === 'done' ? '已回复' : requests ? '执行中' : '正在准备'}</span>
       {plan.length > 0 && <span>计划 {completed}/{plan.length}</span>}
     </header>
-    <div className="ats-run-info">
+    <div className="ats-agent-run-info">
       <span>{previousModel && previousModel !== model ? `${previousModel} → ` : ''}{model}</span>
       <span>本次 {requests} 次请求</span>
       {tokens > 0 && <span title={`已报告输入 ${inputTokens}，输出 ${outputTokens}`}>{tokens.toLocaleString()} token</span>}

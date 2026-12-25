@@ -86,7 +86,7 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
       <button disabled={pending || entries.length >= 40} onClick={()=>input.current?.click()}>添加文本文件</button>
       <button disabled={pending} onClick={()=>void refresh()}>刷新文件</button>
     </div>
-    <p>TXT、MD、CSV、JSON · UTF-8 · 每份最多 128 KB。副本保存在本机，仅加入草稿后才会随消息发送。</p>
+    <p>TXT、MD、CSV、JSON · UTF-8 · 每份最多 128 KB。副本保存在本机。加入草稿后可随消息发送，也可单独授权智能体在本轮查阅并向模型发送资料。</p>
     {error && <small role="alert">{error}</small>}
     {!!entries.length && !rows.length && <small role="status">没有匹配的项目文件</small>}
     {rows.map(item=>{
