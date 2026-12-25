@@ -2,7 +2,7 @@ import type { TaskMode, TaskProgress } from './runtime/contracts'
 import './taskRun.css'
 
 const actions: Record<string, string> = {
-  update_plan: '更新计划', calculate: '计算', inspect_text: '检查文字', search_history: '查询历史',
+  update_plan: '更新计划', calculate: '计算', inspect_text: '检查文字', search_history: '查询历史', read_history: '阅读历史',
   list_documents: '列出资料', search_documents: '检索资料', read_document: '阅读资料',
 }
 const labels = { in_progress: '进行中', pending: '待处理', completed: '已完成' }

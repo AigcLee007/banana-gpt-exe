@@ -49,3 +49,38 @@ it('exposes only whitelisted bounded text reads during a specific grant and reco
   await expect(run('list_documents', {})).rejects.toThrow()
   expect(documents.mock.calls).toHaveLength(count)
 })
+
+it('pages through a completed turn exactly without exposing drafts, failed text or clipped surrogate pairs', async () => {
+  const record = vi.fn()
+  const answer = '茶'.repeat(3999) + '🌱明细 42'
+  const turns = [{ prompt: '简报', status: 'done', answer },
+    { prompt: '失败', status: 'error', answer: '未完成' },
+    { prompt: '新问题', status: 'running', answer: '' }]
+  const { execute } = createTaskTools({ turns, record })
+  const read = (turn: number, offset = 0, role = 'answer') => execute({
+    name: 'read_history', args: { turn, offset, role },
+  }, new AbortController().signal)
+  const first = await read(1)
+  expect(first.next).toBe(3999)
+  const second = await read(1, first.next)
+  expect(first.text + second.text).toBe(answer)
+  expect(second.next).toBeNull()
+  expect(await read(1, 0, 'prompt')).toMatchObject({ text: '简报' })
+  expect(await read(1, 4000)).toHaveProperty('error')
+  for (const turn of [2, 3, 4]) expect(await read(turn)).toHaveProperty('error')
+  await expect(read(1, 0, 'draft')).rejects.toThrow('BAD_TOOL_ARGUMENTS')
+  expect(JSON.stringify(record.mock.calls)).not.toMatch(/简报|新问题|明细 42|未完成/)
+})
+
+it('keeps search offsets in the original text and always advances past malformed UTF-16', async () => {
+  const answer = 'İ'.repeat(200) + '🌱' + 'a'.repeat(99) + 'Tea.[' + 'x'.repeat(200)
+  const turns = [{ prompt: '\uDC00开头\uD800', status: 'done', answer }, { status: 'running' }]
+  const { execute } = createTaskTools({ turns, record: vi.fn() })
+  const run = (name: string, args: object) => execute({ name, args }, new AbortController().signal)
+  const result = await run('search_history', { query: 'tea.[' })
+  expect(result.matches[0]).toMatchObject({ offset: 200, excerpt: expect.stringContaining('🌱') })
+  const match = await run('search_history', { query: '开头' })
+  expect(match.matches[0].offset).toBe(0)
+  const last = await run('read_history', { turn: 1, role: 'prompt', offset: 3 })
+  expect(last).toMatchObject({ next: null, text: '�' })
+})

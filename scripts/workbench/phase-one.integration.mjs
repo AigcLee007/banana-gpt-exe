@@ -239,7 +239,8 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     await button('继续本轮').click()
     await answer('已完成撤权后的交接')
     assert.equal(await page.locator('.ats-turn').count(), 4)
-    await queue({ text: '一段长材料。'.repeat(2300) })
+    await queue({ text: '一段长材料。'.repeat(1000) + '交付条款' + '留意。'.repeat(140) +
+      '交付代码为春茶十七号' + '一段长材料。'.repeat(1300) })
     await send('保留首轮约束，开始整理一份长材料')
     await answer('一段长材料。')
     await queue(plan('in_progress'), calculate, { hold: true })
@@ -284,6 +285,24 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     assert.equal(await page.locator('.ats-turn').count(), 6)
     assert.equal(await editor.inputValue(), '稍后再发的草稿')
     await page.screenshot({ path: join(out, 'recovered.png') })
+    await select(gemini)
+    await queue({ name: 'search_history', args: { query: '交付条款' } },
+      { name: 'read_history', args: { turn: 5, role: 'answer', offset: 5900 } },
+      { text: '第五轮交付条款注明的代码是春茶十七号。' })
+    await next.send('从之前长材料的交付条款里找出代码。')
+    await answer('第五轮交付条款注明')
+    const lookup = (await inspect()).posts.slice(1)
+    assert.equal(lookup.length, 3)
+    assert.doesNotMatch(JSON.stringify(lookup.slice(0, 2)), /春茶十七号/)
+    const result = body => body.contents.at(-1).parts[0].functionResponse.response
+    assert.deepEqual(result(lookup[1].body).matches.map(({ turn, role, offset }) => ({ turn, role, offset })),
+      [{ turn: 5, role: 'answer', offset: 5900 }])
+    assert.match(result(lookup[2].body).text, /交付代码为春茶十七号/)
+    assert.equal(result(lookup[2].body).next, 9900)
+    assert.doesNotMatch(JSON.stringify(lookup), /稍后再发的草稿|样品采用松绿配色|read_document/)
+    await progress.locator('summary').filter({ hasText: '工具记录' }).click()
+    assert.match(await progress.innerText(), /阅读历史.*第 5 轮回复/)
+    await page.screenshot({ path: join(out, 'history.png') })
   } catch (error) {
     await next.page.screenshot({ path: join(out, 'failure.png') }).catch(() => {})
     throw error

@@ -34,6 +34,23 @@ it('compacts long history locally, keeping early constraints, recent pairs and a
   expect(turns[1].answer.length).toBe(4000)
 })
 
+it('preserves actual turn numbers across failed turns and hands off a readable plan and the latest tool result', () => {
+  const turns = [done('第一轮'), { ...done('不可发送'), status: 'error' },
+    done('第三轮要求', '一'.repeat(40000)), current]
+  const plan = Array.from({ length: 8 }, (_, i) => ({ step: `步骤${i}` + 'x'.repeat(88), status: 'pending' }))
+  const activity = Array.from({ length: 12 }, (_, i) => ({ name: 'calculate', detail: `${i} 项 ` + 'x'.repeat(180) }))
+  const context = taskContext(turns, { plan, activity, partial: '部分结果'.repeat(800) })
+  expect(context.compressed).toBe(2)
+  const note = context.input[0].content
+  expect(note).toContain('3. 第三轮要求')
+  expect(note).not.toContain('不可发送')
+  const progress = JSON.parse(note.split('\n').at(-1))
+  expect(progress.plan).toEqual(plan)
+  expect(progress.activity.at(-1)).toEqual(activity.at(-1))
+  expect(progress.partial).toContain('部分结果')
+  expect(Buffer.byteLength(JSON.stringify(progress))).toBeLessThanOrEqual(12000)
+})
+
 it('binds sealed checkpoints to the account, project and task and recovers a final reply across an interrupted renderer', () => {
   const db = new DatabaseSync(':memory:')
   onTestFinished(() => db.close())
