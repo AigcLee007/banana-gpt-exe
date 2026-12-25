@@ -64,3 +64,33 @@ it('releases local poster URLs when the panel unmounts', async () => {
   expect(revoke).toHaveBeenCalledWith(src)
   revoke.mockRestore()
 })
+
+it('checks all project pages, counts missing items once and skips duplicate or foreign bindings', async () => {
+  const { host, render, click, root } = setup()
+  const missing = { ...link, assetId: 'missing', storageId: 'missing' }
+  list.mockImplementation(async (_session, _task, index) => index === 0 ? { items: [link], more: true } :
+    { items: [link, missing, { ...link, projectId: 'other', assetId: 'other' }], more: false })
+  vi.mocked(restoreAssetMetadata).mockImplementation(async row => row.storageId === 'missing' ? null : item)
+  await render('t')
+  await click('检查全部素材')
+  expect(host.textContent).toContain('已检查 2 项，1 项暂不可用')
+  expect(list).toHaveBeenCalledWith('s', 't', 1)
+  expect(vi.mocked(restoreAssetMetadata).mock.calls.every(([row]) => row.projectId === 'p')).toBe(true)
+  expect(host.textContent).not.toContain('private-id')
+  act(() => root.unmount())
+})
+
+it('stops the current check without starting another group', async () => {
+  const { host, render, click, root } = setup()
+  list.mockResolvedValue({ items: [link], more: true })
+  let finish!: () => void
+  vi.mocked(restoreAssetMetadata).mockResolvedValueOnce(item).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(item) }))
+  await render('t')
+  await click('检查全部素材')
+  await click('停止检查')
+  await act(async () => finish())
+  expect(vi.mocked(restoreAssetMetadata).mock.calls[1][2].aborted).toBe(true)
+  expect(host.textContent).toContain('已停止')
+  expect(list).not.toHaveBeenCalledWith('s', 't', 1)
+  act(() => root.unmount())
+})

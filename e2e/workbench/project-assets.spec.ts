@@ -134,11 +134,25 @@ test('project panel restores only bound local previews and clears them on projec
     await expect(panel.getByAltText('项目原图')).toHaveCount(0)
     await panel.getByRole('button', { name: '预览视频' }).click()
     await expect(panel.locator('video')).toHaveJSProperty('videoWidth', 320)
+    const extra = new DatabaseSync(join(profile, 'workbench', 'runtime.sqlite'))
+    try {
+      const add = extra.prepare(`INSERT INTO project_assets
+        (project_id,profile_id,thread_id,asset_id,storage,storage_id,output_index,mime,width,height)
+        SELECT project_id,profile_id,thread_id,?,'images',?,0,'image/png',1,1 FROM runs WHERE model_id='tool-example' LIMIT 1`)
+      for (let i = 0; i < 11; i++) add.run(`image:missing-${i}`, `missing-${i}`)
+    } finally { extra.close() }
+    await panel.getByRole('button', { name: '检查全部素材' }).click()
+    await expect(panel).toContainText('全项目已检查 13 项，12 项暂不可用')
+    await expect(panel).toContainText('本组有 11 项素材暂不可用')
+    await expect(panel.getByRole('button', { name: '下一组素材' })).toBeEnabled()
+    await expect(panel.locator('video')).toHaveCount(0)
+    await panel.screenshot({ path: info.outputPath('checked.png') })
     await page.getByRole('button', { name: '新建项目', exact: true }).click()
     await page.getByLabel('项目名称').fill('独立项目')
     await page.getByRole('button', { name: '创建', exact: true }).click()
     if (await tab.getAttribute('aria-selected') !== 'true') await tab.click()
     await expect(panel).toContainText('当前项目暂无绑定素材')
+    await expect(panel).not.toContainText('已检查')
     await expect(panel.locator('figure')).toHaveCount(0)
     await expect(panel.locator('video')).toHaveCount(0)
   } finally { await app.close() }
