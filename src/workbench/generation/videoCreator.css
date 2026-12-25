@@ -36,6 +36,15 @@
 #atstudio .av-creator [role="alert"] { color: var(--red); }
 #atstudio .av-row { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 #atstudio .av-row:last-child { margin-top: 12px; }
+#atstudio .av-creator fieldset, #atstudio .av-history { min-width: 0; }
+#atstudio .av-modes, #atstudio .av-filters { margin-bottom: 14px; }
+#atstudio .av-modes button { flex: 1; }
+#atstudio .av-creator button[aria-pressed="true"] { color: white; background: #674edb; }
+#atstudio .av-filters input { margin: 0; flex: 1; min-width: 120px; }
+#atstudio .av-references { margin: 12px 0 16px; }
+#atstudio .av-references small { display: block; margin: 6px 0; }
+#atstudio .av-references .av-row { margin: 4px 0; font-size: var(--xs); }
+#atstudio .av-references span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #atstudio .av-creator :is(time, small) { color: var(--sub); font-size: var(--xs); user-select: text; }
 #atstudio .av-creator time { margin-left: auto; }
 #atstudio .av-creator video { display: block; margin: 12px auto; width: 100%; max-height: 45vh; border-radius: 9px; background: #15151c; }

@@ -477,6 +477,33 @@ describe('new native H3 task credentials', () => {
     return protectH3
   }
   const account = { accountId: 'ephemeral-id', mask:'••••1234' }
+  it('checks scoped H3 references and the quoted duration before sending only active inputs', async () => {
+    desktop()
+    vi.stubGlobal('window', { workbench: { h3Account: async () => account } })
+    const scope = { owner: 'alice', project: 'spring', task: 'story', stepId: 'chapter' }
+    const draft = {
+      scope, prompt: 'river', params: { ...useVideoStore.getState().params, resolution: '768p' as const }, firstFrameId: null, lastFrameId: null,
+      references: [{ id: 'clip', type: 'video' as const }], referenceSeconds: 2, onError: vi.fn(),
+    }
+    useVideoStore.setState({ firstFrameId: 'classic-frame', refItems: [{ type: 'image', id: 'classic' }] })
+    const media = { id: 'clip', blob: new Blob(['clip']), size: 4, mime: 'video/webm', source: 'upload' as const, duration: 2, uploadedAt: 1 }
+    vi.mocked(getMedia).mockResolvedValueOnce({ ...media, workbench: { ...scope, project: 'other' } })
+      .mockResolvedValueOnce({ ...media, workbench: scope, duration: 3 })
+      .mockResolvedValue({ ...media, workbench: scope })
+    for (const invalid of [draft, draft, { ...draft, references: [] }, { ...draft, firstFrameId: 'mixed' },
+      { ...draft, references: Array(4).fill(draft.references[0]) }]) {
+      await useVideoStore.getState().generateVideo(account, invalid)
+    }
+    expect(draft.onError).toHaveBeenCalledTimes(5)
+    expect(submitVideoTask).not.toHaveBeenCalled()
+    vi.mocked(submitVideoTask).mockResolvedValueOnce({remoteTaskId:'accepted', status:'queued', recoverable:true, sealedH3:'v1:BBBB'})
+    await useVideoStore.getState().generateVideo(account, draft)
+    expect(submitVideoTask).toHaveBeenCalledOnce()
+    const [row] = useVideoStore.getState().tasks
+    expect(row).toMatchObject({ workbench: scope, mode: 'ref2v', estimatedCredits: 17.5 })
+    expect(row.inputs).toEqual({ refVideoIds: ['clip'], refImageIds: [], refAudioIds: [], refItems: draft.references })
+    expect(useVideoStore.getState().firstFrameId).toBe('classic-frame')
+  })
   it('submits scoped frames without changing the classic draft or duplicating a project poll', async () => {
     desktop()
     vi.stubGlobal('window', { workbench: { h3Account: async () => account } })

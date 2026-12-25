@@ -10,7 +10,7 @@ export interface VideoReferenceItem {
 }
 
 export interface VideoTaskRecord {
-  workbench?: { owner: string; project: string; task: string; bound?: boolean }
+  workbench?: { owner: string; project: string; task: string; stepId?: string; bound?: boolean }
   id: string
   prompt: string
   mode: VideoMode

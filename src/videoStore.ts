@@ -40,6 +40,8 @@ export type WorkbenchVideoDraft = {
   params: VideoParams
   firstFrameId: string | null
   lastFrameId: string | null
+  references?: VideoReferenceItem[]
+  referenceSeconds?: number
   onError: (message: string) => void
 }
 
@@ -483,10 +485,16 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       draft.onError('当前任务或连接不可用，未提交。')
       return
     }
+    const draftMode = draft?.references ? 'reference' as const : 'create' as const
+    if (draft?.references && (!draft.references.length || draft.firstFrameId || draft.lastFrameId ||
+        supportedReferences('MiniMax-H3', draft.references).length !== draft.references.length)) {
+      notify('请检查参考素材数量和生成模式。', 'error')
+      return
+    }
     const state = draft ? {
-      ...get(), model: 'MiniMax-H3', inputMode: 'create' as const, prompt: draft.prompt,
-      params: normalizeVideoParams(draft.params, 'MiniMax-H3', resolveVideoMode('create', draft.firstFrameId, draft.lastFrameId)),
-      firstFrameId: draft.firstFrameId, lastFrameId: draft.lastFrameId, refItems: [],
+      ...get(), model: 'MiniMax-H3', inputMode: draftMode, prompt: draft.prompt,
+      params: normalizeVideoParams(draft.params, 'MiniMax-H3', resolveVideoMode(draftMode, draft.firstFrameId, draft.lastFrameId)),
+      firstFrameId: draft.firstFrameId, lastFrameId: draft.lastFrameId, ...groupVideoReferences(draft.references ?? []),
     } : get()
     if (isVideoModelUnavailable(state.model)) {
       notify('该视频模型已下线，请选择其他模型', 'info')
@@ -556,7 +564,24 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       : getFrameReferences(firstFrameId, effectiveLastFrameId).length
     let referenceVideoSeconds = 0
     let referenceDurationUnknown = false
-    if (modelDef?.referencePricing && sharedInputs.refVideoIds.length) {
+    if (draft?.references) {
+      try {
+        for (const item of draft.references) {
+          const media = await getMedia(item.id)
+          if (media?.workbench?.owner !== draft.scope.owner || media.workbench.project !== draft.scope.project ||
+              !media.mime.startsWith(`${item.type}/`) || !media.blob.size) throw Error()
+          if (item.type === 'video') {
+            if (!media.duration || !Number.isFinite(media.duration) || media.duration <= 0) throw Error()
+            referenceVideoSeconds += media.duration
+          }
+        }
+        if (referenceVideoSeconds !== (draft.referenceSeconds ?? 0)) throw Error()
+      } catch {
+        set({ isGenerating: false })
+        notify('无法验证项目参考素材或视频时长，未提交。', 'error')
+        return
+      }
+    } else if (modelDef?.referencePricing && sharedInputs.refVideoIds.length) {
       try {
         const videos = await Promise.all(sharedInputs.refVideoIds.map(id => getMedia(id)))
         referenceDurationUnknown = videos.some(video => !(Number.isFinite(video?.duration) && video!.duration! > 0))
