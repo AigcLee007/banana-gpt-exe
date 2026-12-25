@@ -17,3 +17,12 @@ it('stops capture tracks if the encoder fails to start',async () => {
     expect(stop).toHaveBeenCalledOnce()
   } finally { vi.unstubAllGlobals() }
 })
+import { withDuration } from './duration'
+it('writes finite WebM duration only in the supported streaming header',async () => {
+  const raw = new Blob([new Uint8Array([0x18,0x53,0x80,0x67,1,255,255,255,255,255,255,255,0x15,0x49,0xa9,0x66,135,0x2a,0xd7,0xb1,0x83,0x0f,0x42,0x40,0x16,0x54,0xae,0x6b])])
+  const fixed = await withDuration(raw,3)
+  expect(new DataView(await fixed.arrayBuffer()).getFloat64(27)).toBe(3000)
+  expect(await withDuration(fixed,3)).toBe(fixed)
+  expect(await withDuration(junk,3)).toBe(junk)
+})
+const junk = new Blob(['other'])
