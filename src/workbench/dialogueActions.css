@@ -1,0 +1,31 @@
+#atstudio .ats-dialogue-actions, #atstudio .ats-attachment footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: var(--xs);
+  color: var(--sub);
+}
+#atstudio .ats-dialogue-actions button { padding: 4px 8px; background: var(--soft); }
+#atstudio .ats-turn-actions { flex-wrap: wrap; }
+#atstudio .ats-attachment {
+  margin: auto;
+  padding: 20px;
+  width: min(580px, 90vw);
+  max-height: 85vh;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--sm);
+  overflow-wrap: anywhere;
+}
+#atstudio .ats-attachment::backdrop { background: #0e0a214d; }
+#atstudio .ats-attachment p { margin: 10px 0; color: var(--sub); }
+#atstudio .ats-attachment textarea { background: var(--soft); padding: 12px; border-radius: 8px; margin: 0; }
+#atstudio .ats-attachment img { margin: auto; max-height: 45vh; max-width: 100%; object-fit: contain; }
+#atstudio .ats-attachment footer { margin: 16px 0 0; justify-content: flex-end; font-size: inherit; }
+#atstudio .ats-attachment button { padding: 7px 12px; }
+#atstudio .ats-attachment button:disabled { opacity: .5; }
+#atstudio .ats-attachment button + button { background: var(--lav); color: var(--ac); }

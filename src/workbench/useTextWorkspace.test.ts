@@ -44,6 +44,17 @@ async function mount() {
 }
 afterEach(() => { delete window.workbench })
 
+it('retains an oversized UTF-8 excerpt without submitting or creating a failed turn', async () => {
+  const { root, submitAgentText } = await mount()
+  const excerpt = '茶'.repeat(175000)
+  await act(async () => state.draft(excerpt))
+  await act(async () => state.send(choice))
+  expect(state.warning).toContain('512 KB')
+  expect(state.active).toMatchObject({ draft: excerpt, turns: [] })
+  expect(submitAgentText).not.toHaveBeenCalled()
+  act(() => root.unmount())
+})
+
 it('drops late previews, keeps names out of saves and clears the list on failure', async () => {
   const { root, saveWorkspace, chooseProject } = await mount()
   const result = { entries: [{ name: 'private.txt', kind: 'file' as const }], truncated: false }

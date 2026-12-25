@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
 import { completedBlocks } from './taskAssets'
+import type { CreateFromText } from './DialogueActions'
 import './textTimeline.css'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string }
@@ -99,7 +100,11 @@ function exportConversation(conversation: TextTask) {
   }
 }
 
-export function TextTimeline({ conversation, onReuse }: { conversation: TextTask; onReuse?: (text: string) => void }) {
+export function TextTimeline({ conversation, onReuse, onCreate }: {
+  conversation: TextTask
+  onReuse?: (text: string) => void
+  onCreate?: CreateFromText
+}) {
   const end = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const [query, setQuery] = useState('')
@@ -189,6 +194,10 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
           {answer && round.status !== 'running' && <CopyText content={answer} label="复制回复" />}
           {onReuse && <button type="button" title="将这条提问追加到草稿，不会自动发送"
             onClick={() => onReuse(round.prompt)}>复用提问</button>}
+          {onCreate && round.status === 'done' && answer.trim() && <>
+            <button type="button" onClick={() => onCreate('image', answer)}>回复转图片</button>
+            <button type="button" onClick={() => onCreate('video', answer)}>回复转视频</button>
+          </>}
         </div>}
       </section>
     })}

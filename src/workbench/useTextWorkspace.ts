@@ -283,6 +283,15 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     if (!owner || !active || owner.runs.has(active.id)) return
     const prompt = active.draft.trim()
     if (!prompt) return
+    // Match agentText.cjs before consuming the draft, including imported excerpts.
+    const input = textInput(active, prompt)
+    if (input.length > 101) return setWarning('对话历史已满，请新建任务后再发送。草稿已保留。')
+    const encoder = new TextEncoder()
+    let bytes = 0
+    for (const { content } of input) {
+      bytes += encoder.encode(content).length
+      if (bytes > 512 * 1024) return setWarning('文字和历史合计超过 512 KB，请缩短选段或新建任务。草稿已保留。')
+    }
     const controller = new AbortController()
     const finish = beginDesktopWork()
     owner.runs.set(active.id, controller)
@@ -299,7 +308,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       }
       if (controller.signal.aborted) { update({ status: 'error', error: '已停止生成。' }); return }
       let answer = '', lastSave = 0
-      const result = await sendTextInput(choice.accountId, choice.model, textInput(active, prompt), controller.signal, delta => {
+      const result = await sendTextInput(choice.accountId, choice.model, input, controller.signal, delta => {
         answer += delta
         const save = Date.now() - lastSave >= 500
         if (save) lastSave = Date.now()
