@@ -41,6 +41,8 @@ type Props = {
   navigate?: (mode?: 'image' | 'video') => void
   onNew?: () => void
   decorations?: ReactNode
+  layoutKey?: string
+  resumeKey?: string
   ready?: boolean
   onSettings: () => void
   onConnection?: () => void
@@ -52,6 +54,34 @@ export function Workbench(props: Props) {
   const [panel, setPanel] = useState<Panel>('browser')
   const [view, setView] = useState<'both' | 'focus' | 'chat'>('both')
   const [collapsed, setCollapsed] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const [split, setSplit] = useState(49.2)
+  const [loadedKey, setLoadedKey] = useState<string>()
+  const [recent, setRecent] = useState<Props['mode']>()
+  const clamp = (n: number) => Math.max(35, Math.min(65, n))
+  useEffect(() => {
+    let saved: { panel?: string; view?: string; collapsed?: boolean; split: number } | undefined
+    try { if (props.layoutKey) saved = JSON.parse(localStorage.getItem(props.layoutKey) || 'null') }
+    catch { /* Invalid preferences are reset. */ }
+    setPanel(tabs.find(([id]) => id === saved?.panel)?.[0] ?? 'browser')
+    setView(saved?.view === 'chat' || saved?.view === 'focus' ? saved.view : 'both')
+    setCollapsed(saved?.collapsed === true)
+    setSplit(saved && Number.isFinite(saved.split) ? clamp(saved.split) : 49.2)
+    setLoadedKey(props.layoutKey)
+  }, [props.layoutKey])
+  useEffect(() => {
+    if (!props.layoutKey || loadedKey !== props.layoutKey) return
+    try { localStorage.setItem(props.layoutKey, JSON.stringify({ panel, view, collapsed, split })) }
+    catch { /* Preferences are optional. */ }
+  }, [props.layoutKey, loadedKey, panel, view, collapsed, split])
+  useEffect(() => {
+    const key = props.resumeKey
+    try {
+      if (key && props.mode) localStorage.setItem(key, props.mode)
+      const value = key && localStorage.getItem(key)
+      setRecent(value === 'image' || value === 'video' ? value : undefined)
+    } catch { setRecent(undefined) }
+  }, [props.resumeKey, props.mode])
   const [menu, setMenu] = useState<'models' | 'modes' | null>(null)
   const [model, setModel] = useState(props.models?.[0])
   const { prompt, setPrompt } = props
@@ -110,9 +140,10 @@ export function Workbench(props: Props) {
     if (prompt.trim()) props.onContinue(prompt)
   }
   return (
-    <div id="atstudio" style={{ colorScheme: props.theme }} data-view={view} data-no-nav={collapsed || undefined}>
+    <div id="atstudio" style={{ colorScheme: props.theme }} data-view={view} data-no-nav={collapsed || undefined} data-drawer={drawer || undefined}>
       <div className="ats-frame" data-wb="frame" data-ready={props.ready ?? true}>
-        <aside className="ats-nav" data-wb="nav">
+        {drawer && <button className="ats-scrim" aria-label="关闭导航" onClick={() => setDrawer(false)} />}
+        <aside onClick={() => setDrawer(false)} className="ats-nav" data-wb="nav">
           <div className="ats-brand" data-wb="brand">
             <img className="ats-mark" src={brand} alt="" />
             艾特智绘
@@ -149,6 +180,9 @@ export function Workbench(props: Props) {
               <Icon name="gallery" />
               素材库
             </button>
+            {recent && !props.mode && <button className="ats-n" onClick={() => props.navigate?.(recent)}>
+              <Icon name={recent} />继续上次{recent === 'image' ? '图片' : '视频'}创作
+            </button>}
             <button className="ats-n" disabled title="尚未开放">
               <Icon name="blocks" />
               技能中心
@@ -164,7 +198,10 @@ export function Workbench(props: Props) {
         </aside>
         <div className="ats-main">
           <header className="ats-top" data-wb="top">
-            <button className="ats-icon ats-show" onClick={() => setCollapsed(false)} aria-label="打开侧栏">
+            <button className="ats-icon ats-show" onClick={e => {
+              setCollapsed(false)
+              setDrawer((e.currentTarget.closest('#atstudio')?.clientWidth ?? 1000) <= 925)
+            }} aria-label="打开侧栏">
               <Icon name="panel" />
             </button>
             <Icon name="folder" />
@@ -199,7 +236,24 @@ export function Workbench(props: Props) {
             {props.decorations}
           </header>
           {typeof props.editor === 'function' ? props.editor(open) : props.editor}
-          <div className="ats-work" hidden={!!props.mode} data-wb="work">
+          <div className="ats-work" hidden={!!props.mode} data-wb="work"
+            style={{ '--chat-share': `${split}%` } as React.CSSProperties}>
+            {view === 'both' && props.layoutKey && <div role="separator" aria-label="调整对话宽度" aria-orientation="vertical"
+              className="ats-divider" tabIndex={0} aria-valuenow={split} aria-valuemin={35} aria-valuemax={65}
+              style={{ left: `${split}%` }} onDoubleClick={() => setSplit(49.2)}
+              onKeyDown={e => {
+                if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  setSplit(n => clamp(Math.round(n) + (e.key === 'ArrowLeft' ? -2 : 2)))
+                }
+                if (e.key === 'Home') setSplit(49.2)
+              }}
+              onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+              onPointerMove={e => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+                const box = e.currentTarget.parentElement!.getBoundingClientRect()
+                setSplit(clamp(Math.round(100 * (e.clientX - box.left) / box.width)))
+              }} />}
             <main className="ats-chat" data-wb="chat">
               <div className="ats-timeline" data-wb="timeline" ref={timeline}>
                 {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}

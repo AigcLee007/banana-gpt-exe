@@ -182,6 +182,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         </div>
       )}
       <Workbench
+        layoutKey={identity && 'atstudio.layout.v1:' + JSON.stringify([identity.owner, identity.project])}
+        resumeKey={identity && 'atstudio.recent.v1:' + JSON.stringify([identity.owner, identity.project, identity.task])}
         mode={mode}
         navigate={navigate}
         decorations={identity && active && snapshot && <>
