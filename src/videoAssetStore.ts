@@ -38,14 +38,15 @@ export const useVideoAssetStore = create<VideoAssetStore>((set, get) => ({
     set({ loading: true, error: null })
     try {
       const media = await getAllMedia()
+      const scopedImages = new Set<string>()
       const scoped = new Set(media.filter(item => item.workbench).map(item => item.id))
       const [assets, categories, galleryAssets] = await Promise.all([
         ensureMediaAssets(media.filter(item => !item.workbench)),
         getAllVideoAssetCategories(),
-        getGalleryImageAssets(),
+        getGalleryImageAssets(scopedImages),
       ])
       const merged = [...assets, ...galleryAssets.filter((gallery) => !assets.some((asset) => asset.id === gallery.id))]
-      set({ assets: merged.filter(asset => asset.storage !== 'media' || !scoped.has(asset.storageId)), categories, loading: false })
+      set({ assets: merged.filter(asset => asset.storage === 'images' ? !scopedImages.has(asset.storageId) : !scoped.has(asset.storageId)), categories, loading: false })
     } catch (error) {
       set({ loading: false, error: error instanceof Error ? error.message : '资产库加载失败' })
     }

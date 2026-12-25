@@ -58,7 +58,7 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
   const referenceIds = []
   for (const url of refs) {
     signal.throwIfAborted()
-    referenceIds.push(await storeImage(url, 'upload', { archive: false }))
+    referenceIds.push(await storeImage(url, 'upload', { archive: false, workbenchOnly: true }))
   }
   signal.throwIfAborted()
   let row: ImageRun = { ...plan, id: crypto.randomUUID(), refs: referenceIds, outputs: [], completed: 0, status: 'running', unbound: [] }
@@ -74,7 +74,7 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
       if (!result.images.length) throw Error('没有收到图片，请核对本站记录。')
       preview('')
       for (const url of result.images) {
-        const id = await storeImage(url, 'generated')
+        const id = await storeImage(url, 'generated', { archive: false, workbenchOnly: true })
         row = { ...row, outputs: [...row.outputs, id], unbound: [...new Set([...row.unbound, id])] }
         save(row)
         try {

@@ -5258,7 +5258,11 @@ export async function exportData(options: ExportOptions = { exportConfig: true, 
     const zipFiles: Record<string, Uint8Array | [Uint8Array, { mtime: Date }]> = {}
 
     if (options.exportTasks) {
+      // Keep shared originals when a classic task also references the same hash.
+      const classicIds = new Set<string>()
+      for (const task of tasks) addTaskReferencedImageIds(classicIds, task)
       for (const img of images) {
+        if (img.workbenchOnly && !classicIds.has(img.id)) continue
         const { ext, bytes } = dataUrlToBytes(img.dataUrl)
         const path = `images/${img.id}.${ext}`
         const createdAt = img.createdAt ?? imageCreatedAtFallback.get(img.id) ?? exportedAt

@@ -39,7 +39,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       if (image) {
         const prefix = 'atstudio.image.history.v1:'
         const own = scope && prefix + JSON.stringify([scope.owner, scope.project])
-        let restricted = false
+        let restricted = Boolean(row.workbenchOnly)
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i)
           if (!key?.startsWith(prefix)) continue

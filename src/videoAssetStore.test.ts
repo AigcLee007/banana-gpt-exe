@@ -65,3 +65,14 @@ describe('asset library removal', () => {
     expect(database.media.has('converted-media-1')).toBe(true)
   })
 })
+
+it('keeps indexed workbench images and videos out of the classic library while preserving existing assets', async () => {
+  for (const id of ['classic','private']) database.images.set(id, { id, source: 'generated', dataUrl: 'data:image/png;base64,ZmFrZQ==', createdAt: 1 })
+  database.media.set('movie', { id: 'movie', mime: 'video/webm', size: 4, source: 'generated', uploadedAt: 1 })
+  await useVideoAssetStore.getState().load()
+  expect(useVideoAssetStore.getState().assets).toHaveLength(3)
+  database.images.set('private', { id: 'private', source: 'generated', workbenchOnly: true })
+  database.media.set('movie', { id: 'movie', mime: 'video/webm', workbench: { owner:'a',project:'p' } })
+  await useVideoAssetStore.getState().load()
+  expect(useVideoAssetStore.getState().assets.map(a=>a.id)).toEqual(['image:classic'])
+})

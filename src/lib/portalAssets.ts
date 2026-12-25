@@ -62,11 +62,11 @@ export async function useStudioAssets(source: Source, items: SelectedAsset[]) {
 
 async function localStudioAssets(source: Source) {
   const owner = (window.__AAP__ as { userId?: number } | undefined)?.userId
-  if (source === 'video') return localAssetRows((await getAllMedia()).filter(row => managedLocalAssetAllowed(`media:${row.id}`, owner) && /^(image|video|audio)\//.test(row.mime)).map(row => ({
+  if (source === 'video') return localAssetRows((await getAllMedia()).filter(row => !row.workbench && managedLocalAssetAllowed(`media:${row.id}`, owner) && /^(image|video|audio)\//.test(row.mime)).map(row => ({
     id: `media:${row.id}`, title: row.filename || '仅本机视频素材', kind: row.mime.split('/')[0],
     load: async () => { assertManagedLocalAsset(`media:${row.id}`, owner); const stored = await getMedia(row.id); if (!stored) throw Error('原文件缺失'); return { blob: stored.blob } },
   })))
-  return localAssetRows((await getAllImages()).filter(row => managedLocalAssetAllowed(`image:${row.id}`, owner)).map(row => ({
+  return localAssetRows((await getAllImages()).filter(row => !row.workbenchOnly && managedLocalAssetAllowed(`image:${row.id}`, owner)).map(row => ({
     id: `image:${row.id}`, title: row.source === 'generated' ? '仅本机生成图片' : '仅本机参考图片', kind: 'image',
     load: async () => { assertManagedLocalAsset(`image:${row.id}`, owner); const stored = await getImage(row.id); if (!stored) throw Error('原文件缺失'); return { blob: await (await fetch(stored.dataUrl)).blob() } },
   })))

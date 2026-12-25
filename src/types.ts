@@ -328,6 +328,7 @@ export interface AgentConversation {
 // ===== IndexedDB 存储的图片 =====
 
 export interface StoredImage {
+  workbenchOnly?: boolean
   id: string
   dataUrl: string
   /** 图片首次存储时间（ms） */

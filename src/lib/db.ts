@@ -394,7 +394,7 @@ function hashDataUrlFallback(dataUrl: string): string {
 export async function storeImage(
   dataUrl: string,
   source: NonNullable<StoredImage['source']> = 'upload',
-  options: { archive?: boolean } = {},
+  options: { archive?: boolean; workbenchOnly?: boolean } = {},
 ): Promise<string> {
   const id = await hashDataUrl(dataUrl)
   claimManagedLocalAsset(`image:${id}`)
@@ -404,6 +404,7 @@ export async function storeImage(
     await putImage({
       id,
       dataUrl,
+      ...(options.workbenchOnly ? { workbenchOnly: true } : {}),
       createdAt: Date.now(),
       source,
       width: thumbnail.width,

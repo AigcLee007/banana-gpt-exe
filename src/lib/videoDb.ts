@@ -319,7 +319,7 @@ async function uploadMediaFileInternal(file: File, source: 'upload' | 'generated
   }
 
   await putMedia(media)
-  if (source !== 'extracted') notifyNewStudioMedia('media', id, file.name || '视频素材', 'video')
+  if (!workbench && source !== 'extracted') notifyNewStudioMedia('media', id, file.name || '视频素材', 'video')
   return id
 }
 

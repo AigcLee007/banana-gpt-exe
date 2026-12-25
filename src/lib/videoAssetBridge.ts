@@ -41,9 +41,10 @@ export async function ensureGalleryImageAssets(imageIds: readonly string[]) {
   return assets.filter((asset): asset is VideoAssetRecord => Boolean(asset))
 }
 
-export async function getGalleryImageAssets() {
+export async function getGalleryImageAssets(scoped = new Set<string>()) {
   const images = await getAllImages()
-  return (await Promise.all(images.map((image) => image.source === 'generated' ? ensureGalleryImageAsset(image.id, image) : undefined)))
+  for (const image of images) if (image.workbenchOnly) scoped.add(image.id)
+  return (await Promise.all(images.map((image) => !image.workbenchOnly && image.source === 'generated' ? ensureGalleryImageAsset(image.id, image) : undefined)))
     .filter((asset): asset is VideoAssetRecord => Boolean(asset))
 }
 
