@@ -27,6 +27,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   const keyword = search?.trim().toLowerCase() ?? ''
   const filtering = !!keyword || filter !== '全部'
   const folded = filtering ? resultClosed : closed
+  const setFolded = filtering ? setResultClosed : setClosed
   function changeSearch(value?: string) {
     if (value === undefined) setFilter('全部')
     setSearch(value)
@@ -64,6 +65,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
     return !filtering || (match && filter === '全部') || tasks.length ? [{ project, tasks, all }] : []
   })
   const archiveCount = hidden.length + archived.length
+  const expandAll = results.some(({ project }) => folded.includes(project.id))
   const recent = available.filter(t => !t.archived && t.opened && (t.title || t.draft || t.turns.length))
     .sort((a, b) => b.opened! - a.opened!).slice(0, 5)
   function edit(kind: Kind, id?: string, value = '') {
@@ -87,6 +89,10 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   }
   return <>
     <div className="ats-label">项目
+      {!!results.length && <button className="ats-tree-search" onClick={() => {
+        setActions('')
+        setFolded(expandAll ? [] : results.map(({ project }) => project.id))
+      }}>{expandAll ? '展开全部' : '收起全部'}</button>}
       <button className="ats-tree-search" aria-expanded={search !== undefined}
         onClick={() => changeSearch(search === undefined ? '' : undefined)}>{search === undefined ? '搜索' : '退出搜索'}</button>
       <button className="ats-icon" aria-label="新建项目" onClick={() => edit('project')}><Icon name="plus" /></button>
@@ -126,7 +132,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
           visible.length === 1 ? '至少保留一个项目' : ''
         return <div key={project.id}>
           <div className="ats-project">
-            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => (filtering ? setResultClosed : setClosed)(expanded
+            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => setFolded(expanded
               ? [...folded, project.id] : folded.filter(id => id !== project.id))}>
               <Icon name={project.pinned ? 'pin' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
               <Icon name={expanded ? 'down' : 'right'} />

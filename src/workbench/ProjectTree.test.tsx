@@ -36,6 +36,21 @@ function render() {
 }
 afterEach(() => act(() => root.unmount()))
 
+it('expands and collapses all groups with independent state for results', () => {
+  render()
+  const count = () => host.querySelectorAll('.ats-task-row').length
+  click('展开全部')
+  expect(count()).toBe(3)
+  click('搜索')
+  type('mv')
+  click('收起全部')
+  expect(count()).toBe(0)
+  click('退出搜索')
+  expect(count()).toBe(3)
+  click('收起全部')
+  expect(count()).toBe(0)
+})
+
 it('combines draft or answer filters with title search and clears them on exit', () => {
   render()
   click('搜索')
