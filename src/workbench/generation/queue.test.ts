@@ -27,3 +27,23 @@ it('limits memory and revokes all pending work on scope change',()=>{
   queue.pause(false)
   expect(execute).not.toHaveBeenCalled()
 })
+it('keeps the active entry in place and tracks the exact run when prompts match', async () => {
+  const queue = new ImageQueue()
+  let release!: () => void
+  queue.add({ ...job, execute: (_, report) => new Promise(resolve => { report('first', 1); release = resolve }) })
+  const next = vi.fn(async () => {})
+  queue.add({ ...job, execute: next })
+  queue.add({ ...job, execute: next })
+  const [a, b, c] = queue.read().rows
+  queue.advance(b.id)
+  queue.advance(c.id)
+  expect(queue.read().rows.map(row => row.id)).toEqual([a.id, c.id, b.id])
+  expect(queue.read().rows[0]).toMatchObject({ run: 'first', completed: 1 })
+  queue.pause(true)
+  release()
+  await vi.waitFor(() => expect(queue.read().rows).toHaveLength(2))
+  queue.cancel(c.id)
+  queue.cancel(b.id)
+  expect(queue.read().paused).toBe(false)
+  expect(next).not.toHaveBeenCalled()
+})

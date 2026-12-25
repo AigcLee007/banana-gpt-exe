@@ -271,9 +271,9 @@ function ImageEditor(props: ImageProps) {
     setStarred(false)
     if (results.current) results.current.scrollTop = 0
     const accepted = queue.add({prompt,model,count,bytes:refs.reduce((n,url)=>n+url.length,mask.length),
-      execute:async signal=>{
+      execute:async (signal, progress)=>{
         try {
-          await createImages(props, plan, refs, account.accountId, signal, save, setPartial, mask || undefined)
+          await createImages(props, plan, refs, account.accountId, signal, row => { save(row); progress(row.id, row.completed) }, setPartial, mask || undefined)
         } finally {setPartial('')}
       },
       error:(e,cancelled)=>{
