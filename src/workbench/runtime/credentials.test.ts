@@ -1200,7 +1200,9 @@ it('only reads project assets for the saved active task and live workspace sessi
   const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
   const { open } = fixture()
   const list = vi.fn(() => ({ items: [], more: false }))
-  const connection = createConnection({ vault: open(), revoke() {}, projectAssets: list,
+  const bindAsset = vi.fn()
+  const removeAsset = vi.fn()
+  const connection = createConnection({ vault: open(), revoke() {}, projectAssets: list, bindAsset, removeAsset,
     request: async () => Response.json({ data: [{ id: 'gpt-6-astra' }] }),
   })
   await connection.connect(key)
@@ -1211,7 +1213,16 @@ it('only reads project assets for the saved active task and live workspace sessi
   connection.saveWorkspace(session, data)
   expect(() => connection.listProjectAssets(session, 'wrong', 0)).toThrow('STALE_PROFILE')
   expect(connection.listProjectAssets(session, 't', 2)).toEqual({ items: [], more: false })
+  const verify = vi.fn()
+  expect(() => connection.bindProjectAsset(session, 't', 'other', 'image:a', verify)).toThrow('STALE_PROFILE')
+  expect(() => connection.removeProjectAsset(session, 'wrong', 'p', 'image:a')).toThrow('STALE_PROFILE')
+  connection.bindProjectAsset(session, 't', 'p', 'image:a', verify)
+  connection.removeProjectAsset(session, 't', 'p', 'image:a')
   connection.openWorkspace()
+  expect(() => connection.bindProjectAsset(session, 't', 'p', 'image:a', verify)).toThrow('STALE_PROFILE')
+  expect(() => connection.removeProjectAsset(session, 't', 'p', 'image:a')).toThrow('STALE_PROFILE')
+  expect(bindAsset.mock.calls).toEqual([['image:a', verify]])
+  expect(removeAsset.mock.calls).toEqual([['image:a']])
   expect(() => connection.listProjectAssets(session, 't', 0)).toThrow('STALE_PROFILE')
   expect(list.mock.calls).toEqual([[2]])
   connection.close()

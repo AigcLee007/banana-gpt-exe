@@ -35,6 +35,10 @@ function createAssetIndex(db, write, filename) {
   const existing = db.prepare(`SELECT 1 FROM project_assets WHERE project_id = ? AND profile_id = ?
     AND thread_id = ? AND asset_id = ? AND output_index = ? AND storage = ? AND storage_id = ?
     AND mime = ? AND width = ? AND height = ? AND duration_ms IS ? AND cover_id IS ? AND media_task_id IS ?`)
+  const localLink = db.prepare(`SELECT storage, storage_id AS storageId, removed_at AS removedAt FROM project_assets
+    WHERE project_id = ? AND profile_id = ? AND asset_id = ? AND media_task_id IS NULL`)
+  const restore = db.prepare(`UPDATE project_assets SET removed_at = NULL, thread_id = ?, mime = ?, width = ?, height = ?,
+    duration_ms = ?, cover_id = ? WHERE project_id = ? AND profile_id = ? AND asset_id = ? AND media_task_id IS NULL AND removed_at = ?`)
   const remove = db.prepare(`UPDATE project_assets SET removed_at = ?
     WHERE project_id = ? AND profile_id = ? AND asset_id = ? AND removed_at IS NULL`)
 
@@ -66,13 +70,15 @@ function createAssetIndex(db, write, filename) {
         check()
         return select.all(projectId, owner)
       },
-      async bindLocal(verify) {
-        let id
-        const added = await this.bind(async () => {
-          const asset = await verify()
-          id = asset.assetId
-          return asset
-        })
+      removeLocal(id) {
+        check()
+        return write(() => !!localLink.get(projectId, owner, id) && remove.run(Date.now(), projectId, owner, id).changes === 1)
+      },
+      async bindLocal(id, verify) {
+        check()
+        // Only an explicit selection made after removal may restore a local link.
+        const removedAt = localLink.get(projectId, owner, id)?.removedAt
+        const added = await this.bind(verify, { id, removedAt })
         check()
         const row = db.prepare(`SELECT (SELECT count(*) FROM project_assets b WHERE b.project_id = a.project_id
           AND b.profile_id = a.profile_id AND b.removed_at IS NULL AND b.rowid < a.rowid) AS position
@@ -81,7 +87,7 @@ function createAssetIndex(db, write, filename) {
         if (!row) throw Error('Unavailable asset')
         return { added, page: Math.floor(row.position / pageSize) }
       },
-      bind(verify) {
+      bind(verify, local) {
         check()
         if (typeof verify !== 'function') throw Error('Media verification required')
         const { beginVerification, commitBinding } = require('./retention.cjs')
@@ -97,11 +103,19 @@ function createAssetIndex(db, write, filename) {
             (!image && storage !== 'media') || !validId(mime) || !/^(image|video)\/[a-z0-9.+-]+$/.test(mime) ||
             image !== mime.startsWith('image/') || (durationMs !== null && (image || !positive(durationMs))) ||
             (coverId !== null && (image || !validId(coverId)))) throw Error('Invalid media reference')
+          if (local && (local.id !== assetId || mediaTaskId !== null)) throw Error('Invalid local selection')
           check()
           return commitBinding(filename, revision, storage, storageId, coverId, () => write(() => {
             if (mediaTaskId !== null && !source.get(mediaTaskId, owner, projectId, threadId)) throw Error('Unavailable media output')
             const values = [projectId, owner, threadId, assetId, outputIndex, storage, storageId, mime, width, height, durationMs, coverId, mediaTaskId]
             if (insert.run(...values).changes) return true
+            if (local) {
+              const prior = localLink.get(projectId, owner, assetId)
+              if (!prior || prior.storage !== storage || prior.storageId !== storageId) throw Error('Conflicting source')
+              if (prior.removedAt == null) return false
+              if (prior.removedAt !== local.removedAt) throw Error('Selection expired')
+              return restore.run(threadId, mime, width, height, durationMs, coverId, projectId, owner, assetId, prior.removedAt).changes === 1
+            }
             // Replaying a completed registration must never resurrect a removed link.
             if (!existing.get(...values)) throw Error('Conflicting media reference')
             return false

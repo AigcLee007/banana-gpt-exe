@@ -188,6 +188,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'reauthorizeH3',
     'refreshModels',
     'releaseProject',
+    'removeProjectAsset',
     'replay',
     'resumeExample',
     'resumeH3',

@@ -70,6 +70,8 @@ function registerConnection(ipc, getMain, getConnection) {
     pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],
     connectionStatus: ['status', empty],
     openWorkspace: ['openWorkspace', empty],
+    removeProjectAsset: ['removeProjectAsset', args => args.length === 4 && task(args.slice(0, 2)) &&
+      validLocalId(args[2]) && typeof args[3] === 'string' && /^(image|media):[a-zA-Z0-9_-]{1,256}$/.test(args[3])],
     bindProjectAsset: ['bindProjectAsset', args => args.length === 6 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['images', 'media'].includes(args[3]) && validLocalId(args[4]) &&
       typeof args[5] === 'string' && /^[a-f0-9]{64}$/.test(args[5])],
@@ -105,7 +107,8 @@ function registerConnection(ipc, getMain, getConnection) {
         if (method === 'bindProjectAsset') {
           const [session, task, project, storage, id, digest] = args
           const frame = event.senderFrame
-          return await getConnection().bindProjectAsset(session, task, project, async () => {
+          const assetId = (storage === 'images' ? 'image:' : 'media:') + id
+          return await getConnection().bindProjectAsset(session, task, project, assetId, async () => {
             const { verifyLocal } = require('./media/verify.cjs')
             const asset = await verifyLocal(frame, storage, id, digest)
             if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')

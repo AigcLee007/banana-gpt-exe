@@ -18,10 +18,11 @@ test('project panel restores only bound local previews and clears them on projec
   const bytes = await readFile(await video.path())
   const profile = info.outputPath('asset-profile')
   const executablePath = process.env.WORKBENCH_PACKED_EXE
-  const app = await launchOffline({ executablePath,
+  const launch = () => launchOffline({ executablePath,
     args: ['--user-data-dir=' + profile, ...(executablePath ? [] : ['.'])],
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
   })
+  const app = await launch()
   try {
     const page = await app.firstWindow()
     await page.waitForURL('app://local/index.html')
@@ -39,7 +40,12 @@ test('project panel restores only bound local previews and clears them on projec
     await expect(page.locator('[data-wb="model"]')).toHaveText('选择模型')
     await page.evaluate(() => window.workbench!.startExample(crypto.randomUUID(), 'completed'))
     const { DatabaseSync } = createRequire(join(process.cwd(), 'package.json'))('node:sqlite')
-    const db = new DatabaseSync(join(profile, 'workbench', 'runtime.sqlite'))
+    function openIndex(readOnly = false) {
+      const db = new DatabaseSync(join(profile, 'workbench', 'runtime.sqlite'), { readOnly })
+      db.exec('PRAGMA busy_timeout=3000')
+      return db
+    }
+    const db = openIndex()
     try {
       const bind = db.prepare(`INSERT INTO project_assets
         (project_id,profile_id,thread_id,asset_id,storage,storage_id,output_index,mime,width,height,removed_at)
@@ -125,7 +131,7 @@ test('project panel restores only bound local previews and clears them on projec
     await panel.getByRole('button', { name: '收起预览' }).click()
     await expect(panel.locator('video')).toHaveCount(0)
     await expect.poll(() => player!.evaluate(video => video.paused && !video.hasAttribute('src'))).toBe(true)
-    const revoke = new DatabaseSync(join(profile, 'workbench', 'runtime.sqlite'))
+    const revoke = openIndex()
     try {
       expect(revoke.prepare("UPDATE project_assets SET removed_at=2 WHERE storage_id='kept'").run().changes).toBe(1)
     } finally { revoke.close() }
@@ -134,7 +140,7 @@ test('project panel restores only bound local previews and clears them on projec
     await expect(panel.getByAltText('项目原图')).toHaveCount(0)
     await panel.getByRole('button', { name: '预览视频' }).click()
     await expect(panel.locator('video')).toHaveJSProperty('videoWidth', 320)
-    const extra = new DatabaseSync(join(profile, 'workbench', 'runtime.sqlite'))
+    const extra = openIndex()
     try {
       const add = extra.prepare(`INSERT INTO project_assets
         (project_id,profile_id,thread_id,asset_id,storage,storage_id,output_index,mime,width,height)
@@ -164,7 +170,22 @@ test('project panel restores only bound local previews and clears them on projec
     await page.evaluate(() => localStorage.setItem('aap:studio-local-owner:image:unbound', '[22]'))
     await add.last().click()
     await expect(picker.getByRole('alert')).toBeVisible()
-    await page.evaluate(() => localStorage.removeItem('aap:studio-local-owner:image:unbound'))
+    await page.evaluate(async () => {
+      localStorage.removeItem('aap:studio-local-owner:image:unbound')
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open('gpt-image-playground')
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      try {
+        const tx = db.transaction('images', 'readwrite')
+        tx.objectStore('images').put({ id: 'unbound', source: 'generated', dataUrl: document.createElement('canvas').toDataURL() })
+        await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error) })
+      } finally { db.close() }
+    })
+    await add.last().click()
+    await expect(add.last()).toBeEnabled()
+    await expect(picker.getByRole('alert')).toBeVisible()
     await add.first().click()
     await expect(panel).toContainText('已添加到当前项目')
     await panel.getByText('查看原图').click()
@@ -182,10 +203,50 @@ test('project panel restores only bound local previews and clears them on projec
     await page.reload()
     await tab.click()
     await expect(panel.locator('figure')).toHaveCount(2)
-    const verify = new DatabaseSync(join(profile, 'workbench', 'runtime.sqlite'), { readOnly: true })
+    const verify = openIndex(true)
     try {
       expect(verify.prepare("SELECT count(DISTINCT project_id) AS n FROM project_assets WHERE storage_id='clip' AND removed_at IS NULL").get().n).toBe(2)
       expect(verify.prepare("SELECT count(*) AS n FROM project_assets WHERE storage_id='unbound'").get().n).toBe(0)
     } finally { verify.close() }
+    await panel.getByText('预览视频').click()
+    await panel.getByText('移出项目').click()
+    await panel.getByText('取消').click()
+    await expect(panel.locator('video')).toHaveJSProperty('videoWidth', 320)
+    await panel.getByText('移出项目').click()
+    await panel.getByText('确认移出').click()
+    await expect(panel).toContainText('已移出项目，本机原件保留')
+    await expect(panel.locator('figure')).toHaveCount(1)
+    await page.reload()
+    await tab.click()
+    await expect(panel.locator('figure')).toHaveCount(1)
+    const after = openIndex(true)
+    try {
+      expect(after.prepare("SELECT count(*) AS n FROM project_assets WHERE storage_id='clip' AND removed_at IS NULL").get().n).toBe(1)
+    } finally { after.close() }
+    await choose.click()
+    await picker.getByText('本机视频').click()
+    await add.click()
+    await expect(panel).toContainText('已添加到当前项目')
+    await panel.getByText('预览视频').click()
+    await expect(panel.locator('video')).toHaveJSProperty('videoWidth', 320)
+    await panel.getByText('移出项目').click()
+    await panel.getByText('确认移出').click()
+    await expect(panel.locator('figure')).toHaveCount(1)
   } finally { await app.close() }
+  const restarted = await launch()
+  try {
+    const page = await restarted.firstWindow()
+    const tab = page.getByRole('tab', { name: '素材' })
+    await tab.click()
+    const panel = page.getByRole('region', { name: '项目素材' })
+    await expect(panel.locator('figure')).toHaveCount(1)
+    await panel.getByText('查看原图').click()
+    await expect(panel.getByAltText('项目原图')).toHaveJSProperty('naturalWidth', 300)
+    await page.locator('.ats-project button[title][aria-expanded="false"].ats-n').first().click()
+    await page.locator('.ats-task-row button[title]:not([aria-current])').first().click()
+    if (await tab.getAttribute('aria-selected') !== 'true') await tab.click()
+    await panel.getByText('预览视频').click()
+    await expect(panel.locator('video')).toHaveJSProperty('videoWidth', 320)
+    await panel.screenshot({ path: info.outputPath('shared-after-restart.png') })
+  } finally { await restarted.close() }
 })

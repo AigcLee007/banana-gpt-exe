@@ -105,6 +105,7 @@ export interface WorkbenchBridge {
   previewLocalAsset(storage: 'images' | 'media', id: string): Promise<{
     preview: string, width: number, height: number, digest: string, durationMs: number | null
   } | null>
+  removeProjectAsset(session: string, task: string, project: string, assetId: string): Promise<boolean>
   bindProjectAsset(session: string, task: string, project: string, storage: 'images' | 'media', id: string,
     digest: string): Promise<{ added: boolean, page: number }>
   listProjectAssets(session: string, task: string, page: number): Promise<{

@@ -125,6 +125,24 @@ export function ProjectAssets(scope: Scope) {
   return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId])} {...scope} />
 }
 
+function RemoveLink({ session, task, projectId, assetId, done }: Scope & { assetId: string, done: () => void }) {
+  const [state, setState] = useState<'closed' | 'confirm' | 'saving' | 'failed'>('closed')
+  async function remove() {
+    setState('saving')
+    try {
+      if (await window.workbench!.removeProjectAsset(session, task, projectId, assetId)) done()
+      else setState('failed')
+    } catch { setState('failed') }
+  }
+  return <div className="ats-folder-buttons">
+    {state === 'closed' ? <button onClick={() => setState('confirm')}>移出项目</button> : <>
+      <span>{state === 'failed' ? '移出失败，请刷新重试。' : '仅解除本项目引用，保留本机原件。'}</span>
+      <button disabled={state === 'saving'} onClick={() => setState('closed')}>取消</button>
+      <button disabled={state === 'saving'} onClick={remove}>确认移出</button>
+    </>}
+  </div>
+}
+
 function AssetPage({ session, task, projectId }: Scope) {
   const [picking, setPicking] = useState(false)
   const [selected, select] = useState<string>()
@@ -227,7 +245,14 @@ function AssetPage({ session, task, projectId }: Scope) {
       <button disabled={checking} aria-expanded={selected === asset.assetId} onClick={() => select(selected === asset.assetId ? undefined : asset.assetId)}>
         {selected === asset.assetId ? '收起预览' : asset.storage === 'images' ? '查看原图' : '预览视频'}
       </button>
-      {selected === asset.assetId && <Original asset={asset} session={session} task={task} projectId={projectId} index={index} />}
+      {selected === asset.assetId && <>
+        <Original asset={asset} session={session} task={task} projectId={projectId} index={index} />
+        {window.workbench?.removeProjectAsset && <RemoveLink session={session} task={task} projectId={projectId}
+          assetId={asset.assetId} done={() => {
+            setReport('已移出项目，本机原件保留')
+            show(index > 0 && result.items.length === 1 && !result.more ? index - 1 : index)
+          }} />}
+      </>}
     </figure>)}
     <div className="ats-folder-buttons">
       {index > 0 && <button disabled={checking} onClick={() => show(index - 1)}>上一组素材</button>}

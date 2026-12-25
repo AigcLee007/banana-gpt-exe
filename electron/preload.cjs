@@ -134,6 +134,10 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       replay: (id, after) => ipcRenderer.invoke('workbench:replay', id, after),
       decide: answer => ipcRenderer.invoke('workbench:decide', answer),
       previewLocalAsset: (storage, id) => readLocal(storage, id, true).catch(() => null),
+      removeProjectAsset: (session, task, project, id) => {
+        if (!navigator.userActivation.isActive) throw Error('Confirm removal first')
+        return ipcRenderer.invoke('workbench:removeProjectAsset', session, task, project, id)
+      },
       bindProjectAsset: (session, task, project, storage, id, digest) => {
         if (!navigator.userActivation.isActive) throw Error('Select an asset first')
         return ipcRenderer.invoke('workbench:bindProjectAsset', session, task, project, storage, id, digest)
