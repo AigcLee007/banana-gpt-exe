@@ -174,11 +174,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           {active?.turns.length ? <TextTimeline key={active.id} conversation={active} /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>
             <p>{login?.persistent ? '选择文本模型，在工作台开始对话。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
-            <button onClick={() => onLegacy('gallery')}>
+            <button title="打开经典图片编辑器，可从左上角返回工作台" onClick={() => onLegacy('gallery')}>
               <Icon name="image" />
               图片创作
             </button>
-            <button onClick={() => onLegacy('video')}>
+            <button title="打开经典视频编辑器，可从左上角返回工作台" onClick={() => onLegacy('video')}>
               <Icon name="video" />
               视频创作
             </button>
@@ -223,8 +223,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
                 <p>当前任务的离线示例，未写入图库。</p>
               </figure> : <p>暂无示例素材。在终端完成工具回放后，可在这里查看构图。</p>}
               <TaskSnippets key={codeKey} entries={entries} locate={locate} />
-              <button onClick={() => onLegacy('gallery')}>打开图库</button>
-              <button onClick={() => onLegacy('video')}>查看视频</button>
+              <button title="打开经典图片编辑器，可从左上角返回工作台" onClick={() => onLegacy('gallery')}>打开图库</button>
+              <button title="打开经典视频编辑器，可从左上角返回工作台" onClick={() => onLegacy('video')}>查看视频</button>
             </div>
           ),
         }}

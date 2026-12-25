@@ -71,9 +71,18 @@ for (const enabled of [false, true])
       await expect(studio).toHaveAttribute('data-view', 'both')
       await win.reload()
       await expect(draft).toHaveValue('只转交草稿')
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1024, 700))
       for (const name of ['图片创作', '视频创作', '打开经典 Agent']) {
         await win.locator('[data-wb="nav"],[data-wb="top"]').getByRole('button', { name }).click()
         await expect(back).toBeVisible()
+        await win.locator('header.safe-area-top').screenshot({ path: info.outputPath(`${name}.png`) })
+        await expect(back).toBeInViewport({ ratio: 1 })
+        expect(await back.evaluate(button => button.closest('header')?.querySelector('button') === button)).toBe(true)
+        if (name === '打开经典 Agent') {
+          const title = await win.locator('[data-agent-header-title]').boundingBox()
+          const tabs = await win.locator('[data-aap-mode-tabs]:visible').boundingBox()
+          expect(title!.x + title!.width).toBeLessThanOrEqual(tabs!.x)
+        }
         await back.click()
         await expect(shell).toBeVisible()
         await expect(draft).toHaveValue('只转交草稿')

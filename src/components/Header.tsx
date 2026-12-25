@@ -7,7 +7,7 @@ import HelpModal from './HelpModal'
 import HistoryModal from './HistoryModal'
 import HomeContactActions from './HomeContactActions'
 import { CustomerSupportDialog } from './HomeContactActions'
-import { EditIcon, HelpCircleIcon, HistoryIcon, SettingsIcon } from './icons'
+import { ChevronLeftIcon, EditIcon, HelpCircleIcon, HistoryIcon, SettingsIcon } from './icons'
 
 const APP_BRAND_NAME = '艾特智绘'
 type ThemeMode = 'dark' | 'light' | 'sepia'
@@ -99,20 +99,34 @@ export default function Header({ onWorkbench }: { onWorkbench?: () => void }) {
     <>
       <header
         data-no-drag-select
-        className={`safe-area-top fixed top-0 left-0 right-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur border-b border-gray-200 dark:border-white/[0.08] transition-transform duration-300 ease-in-out ${appMode === 'agent' && !agentMobileHeaderVisible ? '-translate-y-full sm:translate-y-0' : 'translate-y-0'}`}
+        className={`safe-area-top fixed top-0 left-0 right-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur border-b border-gray-200 dark:border-white/[0.08] transition-transform duration-300 ease-in-out ${!onWorkbench && appMode === 'agent' && !agentMobileHeaderVisible ? '-translate-y-full sm:translate-y-0' : 'translate-y-0'}`}
       >
         <div className="safe-area-x safe-header-inner max-w-7xl mx-auto flex items-center justify-between relative">
           <div className="flex-1 min-w-0 pr-2 flex items-center gap-2">
-            <h1 className="inline-flex items-start relative mr-2">
-              <div className="inline-flex items-center gap-3 text-[17px] sm:text-lg font-bold tracking-tight text-gray-800 dark:text-gray-100">
-                <img
-                  src="./aittco-icon.png"
-                  alt={APP_BRAND_NAME}
-                  className="h-9 w-9 rounded-full object-cover shadow-sm ring-1 ring-black/5 dark:ring-white/10"
-                />
-                <span>{APP_BRAND_NAME}</span>
-              </div>
-            </h1>
+            {onWorkbench ? (
+              <button
+                type="button"
+                onClick={() => {
+                  dismissAllTooltips()
+                  onWorkbench()
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
+              >
+                <ChevronLeftIcon aria-hidden="true" className="h-5 w-5" />
+                返回工作台
+              </button>
+            ) : (
+              <h1 className="inline-flex items-start relative mr-2">
+                <div className="inline-flex items-center gap-3 text-[17px] sm:text-lg font-bold tracking-tight text-gray-800 dark:text-gray-100">
+                  <img
+                    src="./aittco-icon.png"
+                    alt={APP_BRAND_NAME}
+                    className="h-9 w-9 rounded-full object-cover shadow-sm ring-1 ring-black/5 dark:ring-white/10"
+                  />
+                  <span>{APP_BRAND_NAME}</span>
+                </div>
+              </h1>
+            )}
             {appMode === 'agent' && (
               <div data-agent-header-actions className="hidden sm:flex items-center gap-1 relative">
                 <button
@@ -140,24 +154,25 @@ export default function Header({ onWorkbench }: { onWorkbench?: () => void }) {
                 )}
               </div>
             )}
+            {appMode === 'agent' && activeConversation && !activeConversation.rounds.some(round => round.workbenchText) && (
+              <div data-agent-header-title className={onWorkbench
+                ? 'hidden sm:flex min-w-0 flex-1 justify-center'
+                : 'absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden sm:flex max-w-[30%]'}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHistoryModal(true)
+                    setTimeout(() => {
+                      setAgentEditingConversationId(activeConversation.id)
+                    }, 0)
+                  }}
+                  className="text-sm font-semibold text-gray-700 dark:text-gray-300 truncate hover:bg-gray-100 dark:hover:bg-white/[0.04] px-2 py-1 rounded transition-colors"
+                >
+                  {activeConversation.title || 'Agent'}
+                </button>
+              </div>
+            )}
           </div>
-
-          {appMode === 'agent' && activeConversation && !activeConversation.rounds.some(round => round.workbenchText) && (
-            <div data-agent-header-title className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden sm:flex max-w-[30%]">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowHistoryModal(true)
-                  setTimeout(() => {
-                    setAgentEditingConversationId(activeConversation.id)
-                  }, 0)
-                }}
-                className="text-sm font-semibold text-gray-700 dark:text-gray-300 truncate hover:bg-gray-100 dark:hover:bg-white/[0.04] px-2 py-1 rounded transition-colors"
-              >
-                {activeConversation.title || 'Agent'}
-              </button>
-            </div>
-          )}
 
           <div data-aap-mode-tabs className="hidden sm:flex items-center gap-1 rounded-xl border border-gray-200 dark:border-white/[0.08] bg-gray-100/70 dark:bg-white/[0.04] p-1 mr-4">
             <div className="relative" {...galleryTooltip.handlers}>
@@ -226,15 +241,6 @@ export default function Header({ onWorkbench }: { onWorkbench?: () => void }) {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {onWorkbench && (
-              <button
-                type="button"
-                onClick={onWorkbench}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-gray-100 dark:hover:bg-gray-900"
-              >
-                返回工作台
-              </button>
-            )}
             <HomeContactActions placement="desktop" onOpenSupport={() => setSupportOpen(true)} />
             <div ref={themeMenuRef} className="relative" {...themeTooltip.handlers}>
               <button
@@ -394,7 +400,7 @@ export default function Header({ onWorkbench }: { onWorkbench?: () => void }) {
       </div>
 
       <div
-        className={`safe-area-top invisible pointer-events-none transition-all duration-300 ease-in-out ${appMode === 'agent' && !agentMobileHeaderVisible ? 'max-h-0 sm:max-h-[500px] opacity-0 sm:opacity-100 overflow-hidden sm:overflow-visible' : 'max-h-[500px] opacity-100'}`}
+        className={`safe-area-top invisible pointer-events-none transition-all duration-300 ease-in-out ${!onWorkbench && appMode === 'agent' && !agentMobileHeaderVisible ? 'max-h-0 sm:max-h-[500px] opacity-0 sm:opacity-100 overflow-hidden sm:overflow-visible' : 'max-h-[500px] opacity-100'}`}
         aria-hidden="true"
       >
         <div className="safe-header-inner" />

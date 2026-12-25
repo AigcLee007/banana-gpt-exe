@@ -130,11 +130,11 @@ export function Workbench(props: Props) {
               <Icon name="desk" />
               工作台
             </button>
-            <button className="ats-n" onClick={() => props.onLegacy('gallery')}>
+            <button className="ats-n" title="打开经典图片编辑器，可从左上角返回工作台" onClick={() => props.onLegacy('gallery')}>
               <Icon name="image" />
               图片创作
             </button>
-            <button className="ats-n" onClick={() => props.onLegacy('video')}>
+            <button className="ats-n" title="打开经典视频编辑器，可从左上角返回工作台" onClick={() => props.onLegacy('video')}>
               <Icon name="video" />
               视频创作
             </button>
