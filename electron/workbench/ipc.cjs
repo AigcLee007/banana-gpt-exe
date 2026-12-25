@@ -75,6 +75,8 @@ function registerConnection(ipc, getMain, getConnection) {
     bindProjectAsset: ['bindProjectAsset', args => args.length === 6 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['images', 'media'].includes(args[3]) && validLocalId(args[4]) &&
       typeof args[5] === 'string' && /^[a-f0-9]{64}$/.test(args[5])],
+    projectDocuments: ['projectDocuments', args => args.length === 4 && task(args.slice(0, 2)) &&
+      validLocalId(args[2]) && ['add','list','read','remove'].includes(args[3]?.kind)],
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&
       Number.isSafeInteger(args[2]) && args[2] >= 0],
     chooseProject: ['chooseProject', task],

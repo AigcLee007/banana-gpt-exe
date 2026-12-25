@@ -1231,3 +1231,38 @@ it('only reads project assets for the saved active task and live workspace sessi
   expect(list.mock.calls).toEqual([[2]])
   connection.close()
 })
+
+it('keeps text documents encrypted across restarts, isolated by account and active project', async () => {
+  const { createConnection } = createRequire(import.meta.url)('../../../electron/workbench/connection.cjs')
+  const { open, filename } = fixture()
+  const start = () => createConnection({ vault: open(), revoke() {}, request: async () => Response.json({data:[{id:'gpt-6-astra'}]}) })
+  const data = {active:'t', projects:[{id:'p',name:'project'},{id:'q',name:'other'}],
+    tasks:[{id:'t',project:'p',draft:'',turns:[]},{id:'u',project:'q',draft:'',turns:[]}]}
+  const a = start()
+  await a.connect(key)
+  const {session} = a.openWorkspace()
+  a.saveWorkspace(session,data)
+  const act = (action:unknown) => a.projectDocuments(session,'t','p',action)
+  const add = {kind:'add',name:'notes.md',text:'private document content'}
+  for (const patch of [{name:'../a.txt'},{name:'a.html'},{text:key},{text:'x'.repeat(131073)},{text:'\0'}]) {
+    expect(() => act({...add,...patch})).toThrow('BAD_REQUEST')
+  }
+  const ref = act(add)
+  expect(act({kind:'list'})).toEqual([expect.objectContaining({ref,name:add.name,length:add.text.length})])
+  expect(readFileSync(filename).includes(add.text)).toBe(false)
+  a.saveWorkspace(session,{...data,active:'u'})
+  expect(() => act({kind:'read',ref})).toThrow('STALE_PROFILE')
+  expect(a.projectDocuments(session,'u','q',{kind:'remove',ref})).toBe(false)
+  await a.connect('other-for-tests-1234')
+  const next = a.openWorkspace().session
+  a.saveWorkspace(next,data)
+  expect(a.projectDocuments(next,'t','p',{kind:'list'})).toEqual([])
+  a.close()
+  const b = start()
+  await b.connect(key)
+  const reopened = b.openWorkspace().session
+  b.saveWorkspace(reopened,data)
+  expect(b.projectDocuments(reopened,'t','p',{kind:'read',ref}).text).toBe(add.text)
+  expect(b.projectDocuments(reopened,'t','p',{kind:'remove',ref})).toBe(true)
+  expect(b.projectDocuments(reopened,'t','p',{kind:'list'})).toEqual([])
+})

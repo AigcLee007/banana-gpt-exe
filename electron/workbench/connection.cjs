@@ -162,6 +162,11 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       owner.selection = createProjectSelection({ dialog, userData, runSignal, accountSignal: account.signal })
       return owner.selection
     },
+    projectDocuments(session, task, project, action) {
+      const storage = activeStorage(session)
+      if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
+      return storage.documents(workspace.project, workspace.task, action)
+    },
     listProjectAssets(session, task, page) {
       activeStorage(session)
       if (!task || task !== workspace.task || !workspace.project) throw Error('STALE_PROFILE')

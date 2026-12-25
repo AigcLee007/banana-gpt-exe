@@ -118,6 +118,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       connect: key => ipcRenderer.invoke('workbench:connect', key),
       importProfile: key => ipcRenderer.invoke('workbench:importProfile', key),
       cancelConnect: () => ipcRenderer.invoke('workbench:cancelConnect'),
+      projectDocuments: (session, task, project, action) => ipcRenderer.invoke('workbench:projectDocuments', session, task, project, action),
       openWorkspace: () => ipcRenderer.invoke('workbench:openWorkspace'),
       saveWorkspace: (session, data) => ipcRenderer.invoke('workbench:saveWorkspace', session, data),
       saveDraft: (session, id, draft) => ipcRenderer.invoke('workbench:saveDraft', session, id, draft),

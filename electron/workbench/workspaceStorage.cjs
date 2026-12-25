@@ -215,8 +215,45 @@ function workspaceStorage(db, storage, scope, key) {
     const bytes = seal(JSON.stringify({ owner, id: taskId, ref, turns }))
     persist({ ...index, tasks }, next, [[ref, bytes]], length)
   }
+  // Text attachments stay in the encrypted workspace database. No filesystem paths cross IPC.
+  function documents(project, task, action) {
+    if (!id(project) || !id(task)) throw Error('BAD_REQUEST')
+    db.exec(`CREATE TABLE IF NOT EXISTS workspace_documents(
+      owner TEXT NOT NULL, project TEXT NOT NULL, ref TEXT PRIMARY KEY, sealed BLOB NOT NULL);
+      CREATE INDEX IF NOT EXISTS workspace_documents_scope ON workspace_documents(owner,project)`)
+    const scopeId = createHmac('sha256', seed).update(JSON.stringify([owner,project])).digest('hex')
+    const rowData = row => {
+      if (!row) throw Error('BAD_REQUEST')
+      const data = JSON.parse(unseal(row.sealed))
+      if (data.scopeId !== scopeId || data.ref !== row.ref) throw Error('CREDENTIAL_UNAVAILABLE')
+      const { ref, name, text, created, source } = data
+      return { ref, name, text, created, source }
+    }
+    if (exact(action,['kind']) && action.kind === 'list') {
+      return db.prepare('SELECT ref,sealed FROM workspace_documents WHERE owner=? AND project=? ORDER BY rowid DESC')
+        .all(owner,scopeId).map(row => {
+          const {text,...metadata} = rowData(row)
+          return {...metadata, length:text.length}
+        })
+    }
+    if (exact(action,['kind','ref']) && id(action.ref)) {
+      const args = [owner,scopeId,action.ref]
+      if (action.kind === 'read') return rowData(db.prepare('SELECT ref,sealed FROM workspace_documents WHERE owner=? AND project=? AND ref=?').get(...args))
+      if (action.kind === 'remove') return db.prepare('DELETE FROM workspace_documents WHERE owner=? AND project=? AND ref=?').run(...args).changes === 1
+    }
+    if (!exact(action,['kind','name','text']) || action.kind !== 'add' || typeof action.name !== 'string' ||
+      !/^[^\\/:*?"<>|\u0000-\u001f]{1,96}\.(txt|md|csv|json)$/i.test(action.name) || typeof action.text !== 'string' ||
+      !action.text.trim() || action.text.includes('\0') || Buffer.byteLength(action.text) > 131072 ||
+      [action.name,action.text].some(value => value.includes(key) || /\b(?:sk-[\w-]{8,}|bearer\s+\S+|api[_-]?key\s*[:=])/i.test(value))) throw Error('BAD_REQUEST')
+    const ref = randomUUID()
+    const bytes = seal(JSON.stringify({scopeId,ref,name:action.name,text:action.text,created:Date.now(),source:task}))
+    const inserted = db.prepare(`INSERT INTO workspace_documents SELECT ?,?,?,? WHERE
+      (SELECT COUNT(*) FROM workspace_documents WHERE owner=? AND project=?) < 40`).run(owner,scopeId,ref,bytes,owner,scopeId)
+    if (!inserted.changes) throw Error('BAD_REQUEST')
+    return ref
+  }
   // Opaque renderer namespace for local media. Never accept it as a main-process grant.
   const mediaPartition = createHmac('sha256', seed).update('local-media:' + owner).digest('hex')
-  return { read, write, writeDraft, writeReply, mediaPartition }
+  return { read, write, writeDraft, writeReply, mediaPartition, documents }
 }
 module.exports = { workspaceStorage }

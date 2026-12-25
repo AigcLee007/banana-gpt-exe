@@ -45,7 +45,12 @@ export type ImagePost = {
   files?: {field:string; bytes:Uint8Array; mime:string}[]
 }
 export type ImageFrame = {b64:string; partial:boolean; index?:number}
+export type ProjectDocument = { ref:string; name:string; text:string; created:number; source:string }
+export type DocumentEntry = Omit<ProjectDocument,'text'> & { length:number }
+export type DocumentAction = {kind:'list'} | {kind:'read'|'remove'; ref:string} | {kind:'add'; name:string; text:string}
 export interface WorkbenchBridge {
+  projectDocuments<A extends DocumentAction>(session:string, task:string, project:string, action:A):
+    Promise<A extends {kind:'list'} ? DocumentEntry[] : A extends {kind:'read'} ? ProjectDocument : A extends {kind:'remove'} ? boolean : string>
   imageAccount(): Promise<{accountId:string; mask:string}>
   agentAccount(): Promise<{accountId:string; mask:string}>
   openWorkspace(): Promise<{session: string; mediaPartition?: string; data: WorkspaceData | null}>
