@@ -1,3 +1,5 @@
+import { PromptAssistant } from './PromptAssistant'
+import { compressReferenceImage } from '../../lib/referenceImageCompression'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
 import { getBananaModelById, getBananaModelCreditsPerImage } from '../../lib/bananaModels'
@@ -203,6 +205,7 @@ function ImageEditor(props: ImageProps) {
       setMask('')
       setError('主图已更换，请重新绘制遮罩。')
     }
+    setCompression('')
     setRefs(next)
   }
   function move(from: number, to: number) {
@@ -237,8 +240,21 @@ function ImageEditor(props: ImageProps) {
     void action(async () => {
       const added = []
       for (const file of files) added.push(await readFile(file))
-      setRefs([...refs, ...added])
+      updateRefs([...refs, ...added])
     }, '请使用可读取的 PNG、JPEG 或 WebP，每张不超过 20 MB、3200 万像素。')
+  }
+  const [compression, setCompression] = useState('')
+  async function compress() {
+    const next: string[] = []
+    let saved = 0
+    for (const url of refs) {
+      const original = imageFile(url)
+      const smaller = await compressReferenceImage(original, refs.length)
+      next.push(smaller ? await readFile(smaller) : url)
+      if (smaller) saved += original.size - smaller.size
+    }
+    updateRefs(next)
+    setCompression(saved ? `本次节省 ${(saved / 1024 ** 2).toFixed(2)} MB，原文件未改动。` : '当前参考图无需压缩。')
   }
   function confirm() {
     if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
@@ -306,6 +322,7 @@ function ImageEditor(props: ImageProps) {
           patch({ model, quality: gptImage(model) ? plan.quality : 'auto', tier: tiers(model).includes(tier) ? tier : tiers(model)[0] })
         }}>{imageModels.map(item => <option value={item} key={item}>{label(item)}</option>)}</select></label>
         <label>图片提示词<textarea aria-label="图片提示词" rows={5} value={prompt} maxLength={65536} placeholder="描述主体、环境、光线和画面风格…" onChange={e => patch({ prompt: e.target.value })} /></label>
+        <PromptAssistant choice={props.choice} prompt={prompt} apply={prompt => patch({ prompt })} kind="图片" limit={65536} active={props.activePage}/>
         <div className="ic-bar">参考图 <small>拖入、粘贴或拖动排序 · {refs.length} / {limit}</small></div>
         <div className="ic-refs">
           {refs.map((src, i) => <div key={i} draggable={!locked} className="ic-ref"
@@ -323,6 +340,8 @@ function ImageEditor(props: ImageProps) {
             upload(Array.from(e.target.files || [])); e.target.value = ''
           }} />
         </div>
+        {!!refs.length && <div className="ic-actions"><button disabled={!!mask} onClick={() => action(compress, '压缩失败，已保留原图。')}>压缩参考图</button>
+          <small role="status">{mask ? '清除遮罩后可压缩' : compression || '仅处理草稿，可能降低清晰度'}</small></div>}
         {gptImage(model) && <div className="ic-actions">
           <label>生成画质 <select value={plan.quality ?? 'auto'} onChange={e => patch({ quality: e.target.value as ImagePlan['quality'] })}>
             {Object.entries(qualities).map(([v,text]) => <option key={v} value={v}>{text}</option>)}</select></label>

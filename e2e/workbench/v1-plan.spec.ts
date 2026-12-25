@@ -25,10 +25,13 @@ test('plan and queue require separate approvals, hand off an original and never 
     await app.evaluate((_, png) => {
       const calls: string[] = []
       Reflect.set(globalThis,'calls',calls)
-      globalThis.fetch = async url => {
+      globalThis.fetch = async (url, init) => {
         const path = new URL(String(url)).pathname
         if (path === '/v1/models') return Response.json({data:['gpt-6-astra','gpt-image-2','MiniMax-H3'].map(id=>({id}))})
         calls.push(path)
+        if (path === '/v1/responses' && !String(init?.body).includes('只输出 JSON')) {
+          return Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'Tea garden in spring'}]}]})
+        }
         if (path === '/v1/responses') return Response.json({output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify([{tool:'image',prompt:'茶山海报'},{tool:'video',prompt:'晨光',source:1}])}]}]})
         if (path !== '/v1/images/generations') throw Error('unexpected')
         if (calls.length === 2) await new Promise(resolve=>Reflect.set(globalThis,'release',resolve))
@@ -81,13 +84,23 @@ test('plan and queue require separate approvals, hand off an original and never 
     await expect(page.getByLabel('视频提示词')).toHaveValue('晨光')
     await page.getByRole('button',{name:/生成视频 · 预计/}).click()
     await expect(button('确认扣费并生成')).toBeVisible()
+    await button('返回修改').click()
+    await button('译为英文').click()
+    expect(await calls()).toHaveLength(3)
+    await button('确认调用文字模型').click()
+    await expect(page.getByLabel('候选提示词')).toHaveValue('Tea garden in spring')
+    await expect(page.getByLabel('视频提示词')).toHaveValue('晨光')
+    await button('采用并返回').click()
+    await expect(page.getByLabel('视频提示词')).toHaveValue('Tea garden in spring')
+    await page.getByRole('button',{name:/生成视频 · 预计/}).click()
+    await expect(button('确认扣费并生成')).toBeVisible()
     await page.reload()
     await plan.click()
     await expect(button('选择第 1 张')).toHaveAttribute('aria-pressed','true')
     await button('关闭计划').click()
-    await page.getByRole('complementary').getByRole('button',{name:'视频创作'}).click()
-    await expect(page.getByLabel('视频提示词')).toHaveValue('晨光')
+    await page.getByRole('complementary').getByRole('button',{name:'视频创作',exact:true}).click()
+    await expect(page.getByLabel('视频提示词')).toHaveValue('Tea garden in spring')
     await expect(button('确认扣费并生成')).toHaveCount(0)
-    expect(await calls()).toEqual(['/v1/responses','/v1/images/generations','/v1/images/generations'])
+    expect(await calls()).toEqual(['/v1/responses','/v1/images/generations','/v1/images/generations','/v1/responses'])
   } finally { await app.close() }
 })

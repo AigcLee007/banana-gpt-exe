@@ -105,6 +105,21 @@ test('V1 image: reorder, mask, confirm, search, collect, export and restore offl
     await page.screenshot({path:info.outputPath('v1-image.png')})
     await button('前移参考图 2').click()
     await expect(button('修改遮罩')).toHaveCount(0)
+    await button('移除参考图 2').click()
+    await button('移除参考图 1').click()
+    const original = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 800
+      const context = canvas.getContext('2d')!
+      const pixels = context.createImageData(800,800)
+      for (let i = 0; i < pixels.data.length; i++) pixels.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random()*256)
+      context.putImageData(pixels,0,0)
+      return canvas.toDataURL().split(',')[1]
+    })
+    await editor.locator('input[type=file]').setInputFiles({name:'noise.png',mimeType:'image/png',buffer:Buffer.from(original,'base64')})
+    await button('压缩参考图').click()
+    await expect(editor.getByText(/本次节省/)).toBeVisible()
+    await expect(editor.getByAltText('参考图 1')).toHaveAttribute('src',/^data:image\/jpeg/)
     expect(await calls()).toHaveLength(2)
   } finally { await app.close() }
 })

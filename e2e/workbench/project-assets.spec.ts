@@ -93,7 +93,7 @@ test('project panel restores only bound local previews and clears them on projec
     }, Array.from(bytes))
     const tab = page.getByRole('tab', { name: '素材' })
     await tab.click()
-    const panel = page.getByRole('region', { name: '项目素材' })
+    const panel = page.getByRole('region', { name: '项目素材', exact: true })
     await expect(panel).toContainText('图片 · 300 × 150')
     await expect(panel).toContainText(/视频 · 320 × 180 · [\d.]+ 秒/)
     const repaired = await page.evaluate(async () => {
@@ -259,7 +259,7 @@ test('project panel restores only bound local previews and clears them on projec
     const page = await restarted.firstWindow()
     const tab = page.getByRole('tab', { name: '素材' })
     await tab.click()
-    const panel = page.getByRole('region', { name: '项目素材' })
+    const panel = page.getByRole('region', { name: '项目素材', exact: true })
     await expect(panel.locator('figure')).toHaveCount(1)
     await panel.getByText('查看原图').click()
     await expect(panel.getByAltText('项目原图')).toHaveJSProperty('naturalWidth', 300)

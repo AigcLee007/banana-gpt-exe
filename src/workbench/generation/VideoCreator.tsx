@@ -1,3 +1,4 @@
+import { PromptAssistant } from './PromptAssistant'
 import { useStore } from '../../store'
 import { canPersistDraft } from '../workspaceStore'
 import { useEffect, useRef, useState } from 'react'
@@ -280,6 +281,7 @@ function Editor(scope: VideoCreatorProps) {
           <button aria-pressed={multi} onClick={() => { setMulti(true); setError('') }}>多参考</button>
         </div>
         <label>视频提示词<textarea aria-label="视频提示词" placeholder="描述场景、主体动作和镜头变化…" value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={model.maxPromptChars}/></label>
+        <PromptAssistant choice={scope.choice} prompt={prompt} apply={setPrompt} kind="视频" limit={model.maxPromptChars!} active={scope.activePage}/>
         {missing && <p role="status">草稿未保存附件，请重新添加。<button onClick={() => { setMulti(false); setMissing(false) }}>改用文生视频</button></p>}
         {multi ? <div className="av-references">
           <label>添加参考素材<input type="file" multiple accept={referenceAccept} onChange={event => {
@@ -290,6 +292,11 @@ function Editor(scope: VideoCreatorProps) {
           <small>最多 9 张图片、3 段视频、3 段音频，合计 128 MiB。前 5 张图片免参考费，视频按时长计费。</small>
           {refs.map(({ file, type, seconds }, i) => <div className="av-row" key={i}>
             <span>{file.name}{type !== 'image' && ` · ${seconds.toFixed(2)} 秒`}</span>
+            {i > 0 && <button aria-label={`前移参考素材 ${i+1}`} onClick={() => {
+              const next = [...refs]
+              next.splice(i - 1, 0, ...next.splice(i, 1))
+              setRefs(next)
+            }}>前移</button>}
             <button aria-label={`移除${file.name}`} onClick={() => setRefs(refs.filter((_, index) => index !== i))}>移除</button>
           </div>)}
         </div> : <div className="av-frames">

@@ -4,6 +4,7 @@ export type CreationProps = {
   project: string
   task: string
   owner: string
+  choice?: import('../TextChat').TextChoice
   locate?: { id: string }
   launch?: Launch
   onEdit: (file: File) => void
