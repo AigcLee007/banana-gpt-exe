@@ -3,6 +3,7 @@ import type { CodeChange, CodeCommand, CodeDiff, CodeGrant, CodeReview, GitChang
 import { Icon } from './Icon'
 import { commandText, Counts, DiffLines, displayedText } from './CodeApproval'
 import { CodeBrowser } from './CodeBrowser'
+import { LocalTerminal, type ManualCode } from './LocalCode'
 
 export type CodeScope = SelectedProject & { session: string; task: string }
 const repairIntro = '请查看项目目录、测试和已有 Git 改动。先解释计划，再运行 node --test'
@@ -50,6 +51,7 @@ type Shared = {
   review: ReturnType<typeof useCodeReview>
   progress: TaskProgress | null
   running: boolean
+  manual?: ManualCode
 }
 
 const states = { ready: '可撤销', undone: '已撤销', conflict: '冲突 · 保留现有文件', unknown: '结果未确认' }
@@ -104,7 +106,7 @@ function GitReview({ git }: Pick<CodeReview, 'git'>) {
   </section>
 }
 
-export function CodeWorkspace({ scope, review, progress, running, timeline, reviewNonce = 0 }: Shared & {
+export function CodeWorkspace({ scope, review, progress, running, timeline, reviewNonce = 0, manual }: Shared & {
   timeline?: TaskProgress[]; reviewNonce?: number
 }) {
   const [browsing, setBrowsing] = useState<number>()
@@ -118,7 +120,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline, revi
     group.push(item)
     groups.set(item.runId, group)
   }
-  const blocked = running || restoring || review.busy || !scope.writable
+  const blocked = running || manual?.busy || restoring || review.busy || !scope.writable
   async function undo(runId: string, changes: CodeChange[]) {
     if (blocked || !changes.length) return
     setRestoring(true)
@@ -144,14 +146,15 @@ export function CodeWorkspace({ scope, review, progress, running, timeline, revi
       {!files && <button aria-label="刷新变更" title="刷新变更" disabled={review.busy || restoring}
         onClick={() => { setNotice(''); setWarning(''); void review.refresh() }}><Icon name="refresh" /></button>}
     </div>
-    {files ? <CodeBrowser {...scope} revision={review.data?.changes.map(c => c.id + c.status).join()} /> : <>
+    {files ? <CodeBrowser {...scope} revision={review.data?.changes.map(c => c.id + c.status).join()}
+      manual={scope.writable ? manual : undefined} blocked={blocked} /> : <>
       {review.error && <p role="alert">{review.error}</p>}
       {review.busy && !review.data && <p role="status">正在核对本机变更…</p>}
       <section aria-label="工作台修改" aria-busy={!!review.busy}>
         <h3><Icon name="code" />工作台修改 <small>当前任务 · 仅本机</small></h3>
         {notice && <p role="status">{notice}</p>}
         {warning && <p role="alert">{warning}</p>}
-        {review.data && !groups.size && <p>暂无工作台修改。发送前选择「编程执行」，每次写入都要单独确认。</p>}
+        {review.data && !groups.size && <p>暂无工作台修改。{scope.writable && '可在「浏览文件」中编辑，也可以让智能体在本轮编程执行。每次写入都要单独确认。'}</p>}
         {Array.from(groups).map(([id, items], index) => {
           const current = (progress?.codeGroup ?? progress?.id) === id
           const row = current ? progress : timeline?.find(t => (t.codeGroup ?? t.id) === id)
@@ -159,7 +162,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline, revi
           const ready = available.slice(0, 32)
           return <div key={id} className="ats-change-group">
             <div className="ats-code-row">
-              <strong>{current ? '本轮' : row ? `第 ${row.turn} 轮` : '历史执行'} · {items.length} 项</strong>
+              <strong>{items[0].local ? '本机手动编辑' : current ? '本轮' : row ? `第 ${row.turn} 轮` : '历史执行'} · {items.length} 项</strong>
               <small>{timestamp(items[0].at)}</small>
               {items.length > 1 && ready.length > 0 && <button disabled={blocked}
                 onClick={() => void undo(id, ready)}>{available.length > 32 ? '撤销此轮最近 32 项' : `撤销此轮可撤销项（${ready.length}）`}</button>}
@@ -206,7 +209,7 @@ function Command({ item, first, stop }: {
   }
   return <details className="ats-code-command" open={first || live} data-result={live ? 'running' : ok ? 'ok' : 'warn'}>
     <summary><Icon name="right" /><code dir="ltr">{line}</code><span>{status}{duration}{caution}</span></summary>
-    <div className="ats-code-row"><small>{timestamp(item.at)}</small>
+    <div className="ats-code-row"><small>{item.local ? '本机手动运行' : '智能体'} · {timestamp(item.at)}</small>
       {live && <button onClick={stop}>停止执行</button>}
       <button onClick={() => void copy()}><Icon name="copy" />{copied || '复制日志'}</button>
     </div>
@@ -220,22 +223,23 @@ function Command({ item, first, stop }: {
   </details>
 }
 
-export function CodeTerminal({ scope, review, progress, running, stop, draft }: Shared & {
+export function CodeTerminal({ scope, review, progress, running, stop, draft, manual }: Shared & {
   stop: () => void; draft?: () => void
 }) {
-  const live = running ? progress?.liveCommand : undefined
+  const live = running ? progress?.liveCommand : manual?.progress?.liveCommand
   const logs = review.data?.commands.filter(c => c.id !== live?.id) ?? []
   return <section className="ats-code-workspace ats-code-terminal" aria-label="项目终端">
     <h3><Icon name="term" />项目终端 <small><bdi>{displayedText(scope.label)}</bdi> · 隔离副本</small>
       <button aria-label="刷新终端" disabled={review.busy} onClick={() => void review.refresh()}><Icon name="refresh" /></button></h3>
     <p>{scope.terminal ? '可运行 Node 脚本、语法检查和测试。每次需确认，副本不含依赖目录，不回写项目。'
       : '当前环境不能启动 Windows 隔离终端。'}</p>
-    {draft && !running && scope.writable && scope.terminal && <>
+    {manual && scope.terminal && <LocalTerminal manual={manual} disabled={running} />}
+    {draft && !running && !manual?.busy && scope.writable && scope.terminal && <>
       <button className="ats-code-template" onClick={draft}><Icon name="plus" />填入测试修复任务</button>
       <p>仅填入草稿。发送前请选择支持工具的模型，并为本轮开启「编程执行 · 逐次确认」。</p>
     </>}
     {review.error && <p role="alert">{review.error}</p>}
-    {live && <Command key={live.id} item={live} first stop={stop} />}
+    {live && <Command key={live.id} item={live} first stop={live.local && manual ? manual.stop : stop} />}
     {logs.map((item, index) => <Command key={item.id} item={item} first={!live && index === 0} stop={stop} />)}
     {!live && !logs.length && !review.error && <p>{review.busy ? '正在读取记录…' : '当前任务在此目录还没有命令记录。'}</p>}
     {review.data?.truncated && <p>仅保留最近部分记录供查看。</p>}

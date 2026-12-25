@@ -115,9 +115,10 @@
 #atstudio .ats-patch span[data-sign='-'] { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
 #atstudio .ats-patch span[data-sign='@'] { color: var(--ac); background: var(--lav); }
 #atstudio .ats-diff-card > p { padding: 0 12px; }
-#atstudio .ats-code-browser form { display: flex; gap: 10px; }
+#atstudio .ats-code-browser > form { display: flex; gap: 7px; flex-wrap: wrap; }
 #atstudio .ats-code-browser mark { background: #ffe083; color: #382604; border-radius: 2px; }
-#atstudio .ats-code-browser input {
+#atstudio .ats-code-browser input, #atstudio .ats-local-terminal :is(input, select) {
+  min-width: 0;
   flex: 1;
   padding: 7px 10px;
   border-radius: 8px;
@@ -125,7 +126,7 @@
   background: var(--side);
   color: var(--text);
 }
-#atstudio .ats-code-browser form button { background: var(--lav); }
+#atstudio .ats-code-browser > form button { background: var(--lav); }
 #atstudio .ats-code-browser .ats-source-list { max-height: 39vh; overflow-y: auto; }
 #atstudio .ats-code-browser .ats-source-list button,
 #atstudio .ats-code-browser .ats-source-match {
@@ -189,3 +190,27 @@
 #atstudio .ats-approval footer button:first-child { margin-right: auto; background: none; color: var(--red); }
 #atstudio .ats-approval footer .ats-code-primary { color: white; background: #6148d9; }
 #atstudio .ats-approval footer .ats-code-primary:enabled:hover { background: #5137c3; }
+#atstudio .ats-local-terminal { margin: 11px 0; }
+#atstudio .ats-local-terminal form { display: flex; align-items: stretch; gap: 6px; flex-wrap: wrap; }
+#atstudio .ats-local-terminal select { font: 13px Consolas, monospace; flex: 0 0 auto; padding: 6px 4px; }
+#atstudio .ats-local-terminal input { flex: 1 1 9em; font-size: var(--xs); }
+#atstudio .ats-local-terminal .ats-local-primary { background: var(--ac); color: var(--bg); padding-inline: 12px; }
+#atstudio .ats-local-editor { width: min(810px, 94vw); }
+#atstudio .ats-local-editor form { display: flex; flex-direction: column; min-height: 0; }
+#atstudio .ats-local-editor input { width: 100%; margin-bottom: 12px; }
+#atstudio .ats-local-editor textarea {
+  display: block;
+  width: 100%;
+  height: min(49dvh, 500px);
+  min-height: 120px;
+  padding: 16px;
+  resize: vertical;
+  font: 14px/1.6 Consolas, 'Cascadia Mono', monospace;
+  white-space: pre;
+  tab-size: 2;
+  background: var(--side);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#atstudio .ats-local-editor textarea:focus { outline: 1px solid var(--ac); }

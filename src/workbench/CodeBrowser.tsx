@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { CodeFile, CodeList, CodeSearch } from './runtime/contracts'
 import { Icon } from './Icon'
 import { displayedText } from './CodeApproval'
+import { LocalEditor, type ManualCode } from './LocalCode'
 
-type Props = { session: string; task: string; selection: string; revision?: string }
+type Props = { session: string; task: string; selection: string; revision?: string; manual?: ManualCode; blocked?: boolean }
 type Match = CodeSearch['matches'][number]
-type Page = CodeFile & { offsets: number[]; match?: Match; revision?: string }
+type Page = CodeFile & { offsets: number[]; match?: Match }
 
 function PageText({ page }: { page: Page }) {
   const { match, offsets, text } = page
@@ -15,13 +16,16 @@ function PageText({ page }: { page: Page }) {
     {displayedText(text.slice(start + match.length))}</>
 }
 
-export function CodeBrowser({ session, task, selection, revision }: Props) {
+export function CodeBrowser({ session, task, selection, revision, manual, blocked }: Props) {
   const [directory, setDirectory] = useState<CodeList & { folder: string; offset: number }>()
   const [page, setPage] = useState<Page>()
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<CodeSearch & { query: string }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [editor, setEditor] = useState<{ file?: CodeFile }>()
+  const [savedPath, setSavedPath] = useState('')
+  const [outdated, setOutdated] = useState<string>()
   const ticket = useRef(0)
   const preview = useRef<HTMLElement>(null)
   const bridge = window.workbench!
@@ -29,6 +33,7 @@ export function CodeBrowser({ session, task, selection, revision }: Props) {
     const turn = ++ticket.current
     setBusy(true)
     setError('')
+    setSavedPath('')
     try {
       const publish = await read()
       if (ticket.current === turn) publish()
@@ -50,7 +55,7 @@ export function CodeBrowser({ session, task, selection, revision }: Props) {
     if (version && version !== data.version) throw Error('CODE_WRITE_CONFLICT')
     const next = match?.offsets[offsets.length] ?? data.next
     const text = next === null ? data.text : data.text.slice(0, next - offset)
-    return () => setPage({ ...data, offsets, match, next, text, revision })
+    return () => setPage({ ...data, offsets, match, next, text })
   })
   const find = () => request(async () => {
     const data = await bridge.codeView(session, task, { selection, kind: 'search', query: query.trim() })
@@ -69,20 +74,46 @@ export function CodeBrowser({ session, task, selection, revision }: Props) {
       box.querySelector('mark')?.scrollIntoView({ block: 'center', inline: 'nearest' })
     }
   }, [page])
+  // An operation on another file must not invalidate an unchanged preview.
+  useEffect(() => {
+    if (!page || revision === undefined) return
+    let active = true
+    const changed = () => {
+      if (active) { setOutdated(page.version); setSavedPath('') }
+    }
+    void bridge.codeView(session, task, { selection, kind: 'read', path: page.path, offset: 0 })
+      .then(data => { if (data.version !== page.version) changed() }, changed)
+    return () => { active = false }
+  }, [revision, page?.version, session, task, selection])
+  const singlePage = page && page.next === null && page.offsets.length === 1
+  const editable = singlePage && new Set(page.text.match(/\r\n|\r|\n/g)).size <= 1
+  const stale = !!page && outdated === page.version
+  async function saved(path: string) {
+    setEditor(undefined)
+    if (!editor?.file) await list()
+    await readFile(path)
+    setSavedPath(path)
+  }
   return <section className="ats-code-browser" aria-label="项目文件">
+    {manual && editor && <LocalEditor file={editor.file} run={manual.run} saved={saved} close={() => setEditor(undefined)} />}
     <form onSubmit={event => { event.preventDefault(); if (!busy && query.trim()) void find() }}>
       <input type="search" aria-label="搜索项目内容" maxLength={80} placeholder="搜索项目内容" value={query}
         onChange={event => setQuery(event.target.value)} />
       <button disabled={busy || !query.trim()}>查找</button>
+      {manual && <button type="button" disabled={busy || blocked} onClick={() => setEditor({})}>
+        <Icon name="plus" />新建文件</button>}
     </form>
     {error && <p role="alert">{error}</p>}
+    {savedPath && <p role="status">已写入 <bdi>{savedPath}</bdi>，可在「审阅变更」中撤销。</p>}
     {busy && <p role="status">正在读取本机项目…</p>}
     {page && <section ref={preview} aria-label="文件内容">
       <div className="ats-code-row"><Icon name="file" /><bdi>{page.path}</bdi>
+        {manual && editable && <button disabled={busy || blocked || stale} onClick={() => setEditor({ file: page })}>编辑文件</button>}
         <button aria-label="重新打开文件" disabled={busy} onClick={() => void readFile(page.path)}><Icon name="refresh" /></button>
         <button aria-label="关闭文件" onClick={() => { ticket.current++; setBusy(false); setPage(undefined) }}><Icon name="close" /></button>
       </div>
-      {page.revision !== undefined && revision !== undefined && page.revision !== revision &&
+      {manual && !editable && <p>手动编辑仅支持单页、换行一致的文件。当前可只读查看。</p>}
+      {stale &&
         <p role="status" className="ats-code-warn">项目有变更。当前显示上次读取的内容，请重新打开文件核对。</p>}
       <pre dir="ltr" tabIndex={0}><PageText page={page} /></pre>
       <div className="ats-code-row">

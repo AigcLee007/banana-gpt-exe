@@ -62,6 +62,15 @@ it('declines on Escape and gives a concrete explanation when no step was supplie
   expect(codeDecision.mock.calls[0][2].decision).toBe('decline')
 })
 
+it('distinguishes local confirmations from model-initiated operations', () => {
+  document.body.append(host)
+  root = createRoot(host)
+  act(() => root!.render(<ApprovalDialog session="s" task="t" action={{ ...action, local: true }} stop={vi.fn()} />))
+  expect(host.textContent).toContain('本机手动操作')
+  expect(host.textContent).toContain('不向模型发送')
+  expect(host.textContent).not.toContain('价格未知')
+})
+
 it('opens review from the task even when the file browser was left open, and discloses inferred Git counts', async () => {
   window.workbench = { codeView: vi.fn().mockResolvedValue({ entries: [], next: null, truncated: false }) } as unknown as WorkbenchBridge
   const review = { refresh: vi.fn(), data: { changes: [], commands: [], truncated: false,

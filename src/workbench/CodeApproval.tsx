@@ -83,12 +83,13 @@ export function ApprovalDialog({ session, task, action, stop, step }: {
           {action.args[0] === '--test' && '测试文件在同一个进程内运行。'}仅运行你信任的项目。</p>
         <small>固定 Node 参数 <code dir="ltr">--preserve-symlinks --preserve-symlinks-main</code>，输出上限 64 KiB。</small>
       </>}
-      <p>模型将收到操作结果{action.kind === 'command' ? '和命令输出' : ''}。拒绝后模型可继续分析。
-        后续请求价格未知，请以本站账单为准。</p>
+      {action.local ? <p>本机手动操作，不向模型发送文件或输出，不产生模型费用。</p>
+        : <p>模型将收到操作结果{action.kind === 'command' ? '和命令输出' : ''}。拒绝后模型可继续分析。
+          后续请求价格未知，请以本站账单为准。</p>}
       {message && <p role="alert">{message}</p>}
     </div>
     <footer>
-      <button onClick={stop}>停止任务</button>
+      <button onClick={stop}>{action.local ? '停止本机操作' : '停止任务'}</button>
       <button disabled={busy} onClick={() => void decide('decline')}>拒绝</button>
       <button className="ats-code-primary" disabled={busy || !seconds} onClick={() => void decide('accept')}>允许本次</button>
     </footer>

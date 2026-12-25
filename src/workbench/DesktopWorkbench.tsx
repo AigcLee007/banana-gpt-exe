@@ -26,6 +26,7 @@ import { ProjectTree } from './ProjectTree'
 import { directoryChanges } from './directoryChanges'
 import { CodeChanges } from './CodeChanges'
 import { ApprovalDialog } from './CodeApproval'
+import { useLocalCode } from './LocalCode'
 import { allowRepair, CodeTerminal, CodeWorkspace, repairTemplate, useCodeReview, type CodeScope } from './CodeWorkspace'
 import type { CodeGrant } from './runtime/contracts'
 import { Connection } from './Connection'
@@ -117,10 +118,12 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     writable: !!folder.writable, terminal: !!folder.terminal,
   } : undefined
   const review = useCodeReview(codeScope, workspace.progress, running)
+  const manual = useLocalCode(codeScope, review.refresh)
+  const pending = manual.progress?.approval ?? (running ? workspace.progress?.approval : undefined)
   const [reviewNonce, setReviewNonce] = useState(0)
   const code = agent && permission?.grant === grant && permission.code.selection === folder.selection ? permission.code : undefined
   const ready = !!choice && (agent ? !!choice.engine : !choice.agentOnly)
-  const permitted = ready && !(code && (folder.busy || !!warning))
+  const permitted = ready && !manual.busy && !(code && (folder.busy || !!warning))
   const repairBlocked = !allowRepair(active?.draft ?? '', codeScope, code)
   const canSend = permitted && !repairBlocked
   const canResume = permitted && allowRepair(active?.turns.at(-1)?.prompt ?? '', codeScope, code)
@@ -234,10 +237,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         </div>
       )}
       <Workbench
-        modal={session && active && running && workspace.progress?.approval && <ApprovalDialog
-          key={workspace.progress.approval.approvalId} session={session} task={active.id}
-          step={workspace.progress.plan.find(item => item.status === 'in_progress')?.step}
-          action={workspace.progress.approval} stop={workspace.stop} />}
+        modal={session && active && pending && <ApprovalDialog
+          key={pending.approvalId} session={session} task={active.id}
+          step={pending.local ? undefined : workspace.progress?.plan.find(item => item.status === 'in_progress')?.step}
+          action={pending} stop={pending.local ? manual.stop : workspace.stop} />}
         layoutKey={identity && 'atstudio.layout.v1:' + JSON.stringify([identity.owner, identity.project])}
         resumeKey={identity && 'atstudio.recent.v1:' + JSON.stringify([identity.owner, identity.project, identity.task])}
         mode={mode}
@@ -311,7 +314,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               {folder.error && <p role="alert">{folder.error}</p>}
             </div>}
           </div>,
-          status: choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '请选择账户和模型',
+          status: manual.busy ? '正在处理本机操作，暂不能发送' : choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '请选择账户和模型',
           picker: session
             ? <TextPicker running={running} key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
             : <button className="ats-model" onClick={connect}>检查连接</button>,
@@ -408,7 +411,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               {folder.label && <button disabled={folder.busy || !!warning} onClick={() => void workspace.previewFolder()}>
                 <Icon name={folder.preview ? 'refresh' : 'folder'} />{folder.preview ? '刷新预览' : '预览目录'}
               </button>}
-              <button disabled={folder.busy || !!warning || running} onClick={() => void workspace.changeFolder()}>
+              <button disabled={folder.busy || !!warning || running || manual.busy} onClick={() => void workspace.changeFolder()}>
                 {folder.busy ? '处理中…' : folder.label ? '更换目录' : '选择文件夹'}
               </button>
               {folder.label && <button disabled={folder.busy} onClick={() => void workspace.changeFolder(true)}>解除绑定</button>}
@@ -416,13 +419,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             {folder.error && <p role="alert">{folder.error}</p>}
             {folder.preview && <FolderEntries {...folder} />}
           </section>
-          {codeScope && <CodeWorkspace key={codeScope.selection} scope={codeScope} review={review}
+          {codeScope && <CodeWorkspace key={codeScope.selection} scope={codeScope} review={review} manual={manual}
             progress={workspace.progress} running={running} timeline={workspace.timeline} reviewNonce={reviewNonce} />}
           {!!previous.length && !!latest.length &&
             <CodeChanges key={codeKey} previous={previous} latest={latest} />}
           </> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <div className="ats-diagnostics">
-            {codeScope && <CodeTerminal key={codeScope.selection} scope={codeScope} review={review}
+            {codeScope && <CodeTerminal key={codeScope.selection} scope={codeScope} review={review} manual={manual}
               progress={workspace.progress} running={running} stop={workspace.stop}
               draft={!active?.draft ? prepareRepair : undefined} />}
             {!codeScope && active && <div className="ats-code-workspace ats-code-terminal"><h3><Icon name="term" />项目终端</h3>
