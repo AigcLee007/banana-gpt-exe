@@ -10,3 +10,6 @@
 #atstudio .ats-tree-filters [role="group"] { display: flex; gap: 2px; margin-top: 5px; }
 #atstudio .ats-tree-filters button { flex: auto; padding: 4px; font-size: inherit; border-radius: 6px; }
 #atstudio .ats-tree-filters button[aria-pressed="true"] { background: var(--lav); color: var(--ac); }
+#atstudio .ats-tree-count { flex: none; font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
+#atstudio .ats-tree-count[data-running="true"] { color: var(--ac); font-weight: 600; }
+#atstudio .ats-tree-count[data-running="true"]::before { content: "• "; }

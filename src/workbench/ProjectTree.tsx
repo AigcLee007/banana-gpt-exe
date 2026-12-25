@@ -128,13 +128,20 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
       {results.map(({ project, tasks, all }) => {
         const expanded = !folded.includes(project.id)
         const menu = `project:${project.id}`
-        const reason = all.some(t => t.turns.at(-1)?.status === 'running') ? '请先停止项目中的生成' :
+        const runningCount = all.filter(t => t.turns.at(-1)?.status === 'running').length
+        const drafts = all.filter(t => t.draft.trim()).length
+        const summary = `${all.length} 个任务，${drafts} 个草稿，${runningCount} 个回复中` +
+          (filtering ? `，匹配 ${tasks.length} 个` : '')
+        const reason = runningCount ? '请先停止项目中的生成' :
           visible.length === 1 ? '至少保留一个项目' : ''
         return <div key={project.id}>
           <div className="ats-project">
-            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => setFolded(expanded
+            <button className="ats-n" title={project.name} aria-description={summary} aria-expanded={expanded} onClick={() => setFolded(expanded
               ? [...folded, project.id] : folded.filter(id => id !== project.id))}>
               <Icon name={project.pinned ? 'pin' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
+              <small className="ats-tree-count" aria-hidden="true" title={summary} data-running={!!runningCount}>
+                {filtering ? `${tasks.length}/${all.length}` : all.length}
+              </small>
               <Icon name={expanded ? 'down' : 'right'} />
             </button>
             <button className="ats-icon" aria-label={`在${project.name}新建任务`} onClick={() => {

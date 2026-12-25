@@ -36,6 +36,17 @@ function render() {
 }
 afterEach(() => act(() => root.unmount()))
 
+it('summarizes non-archived tasks and shows matches alongside totals', () => {
+  render()
+  const counts = () => host.querySelectorAll<HTMLElement>('.ats-tree-count')
+  expect(counts()[0].title).toBe('1 个任务，1 个草稿，0 个回复中')
+  expect(counts()[1].title).toBe('2 个任务，0 个草稿，1 个回复中')
+  click('搜索')
+  type('mv')
+  expect(counts()[0].textContent).toBe('1/2')
+  expect(counts()[0].title).toContain('1 个回复中，匹配 1 个')
+})
+
 it('expands and collapses all groups with independent state for results', () => {
   render()
   const count = () => host.querySelectorAll('.ats-task-row').length
