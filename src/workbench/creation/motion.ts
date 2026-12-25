@@ -22,3 +22,17 @@ export function frame(canvas: HTMLCanvasElement, scene: Scene, motion: Motion, p
     }
   } finally { ctx.restore() }
 }
+
+export function play(seconds: number, start: number, draw: (value:number) => void, done: () => void) {
+  const since = performance.now()
+  const offset = start >= 1 ? 0 : start
+  let id = 0
+  function tick(now: number) {
+    const progress = Math.min(1, offset + Math.max(0,now-since)/(seconds*1000))
+    draw(progress)
+    if (progress < 1) id = requestAnimationFrame(tick)
+    else done()
+  }
+  tick(since)
+  return () => cancelAnimationFrame(id)
+}
