@@ -306,3 +306,40 @@ it('persists an early streaming checkpoint and blocks updates until an interrupt
   expect(data.tasks[0].turns[0]).toMatchObject({ status: 'running', answer: '未提交给渲染进程的部分结果' })
   expect(conn.taskProgress(session, 't')).toMatchObject({ status: 'paused', requests: 1 })
 })
+
+it('restores a long interrupted answer to the reader without sending its entire contents on resumption', async () => {
+  const { conn, job, replies, posts } = await setup()
+  const part = '初步核对' + '茶'.repeat(3800) + '中间段原文' + '茶'.repeat(3200) + '还差最后一项'
+  replies.push(stream({ type: 'message_start', message: { role: 'assistant', content: [], usage } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: part } }))
+  await expect(conn.submitTask(job)).rejects.toThrow('AGENT_INCOMPLETE')
+  const { session, data } = conn.openWorkspace()
+  expect(data.tasks[0].turns[0].answer).toBe(part)
+  const { accountId } = await conn.textOptions(session)
+  const state = conn.taskProgress(session, 't')
+  expect(state).not.toHaveProperty('partial')
+  replies.push(gemini())
+  await conn.submitTask({ ...job, session, accountId, resume: state.id, model: models[2] })
+  expect(String(posts().at(-1)![1].body)).toContain('还差最后一项')
+  expect(String(posts().at(-1)![1].body)).not.toContain('中间段原文')
+})
+
+it('resumes from the newer visible reply if the renderer saved more of the same stream', async () => {
+  const { conn, job, data, replies, posts } = await setup()
+  const text = '已核对'
+  replies.push(stream({ type: 'message_start', message: { role: 'assistant', content: [], usage } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '第二项共八份' } }))
+  await expect(conn.submitTask(job, (chunk: string) => {
+    data.tasks[0].turns[0].answer += chunk
+    conn.saveWorkspace(job.session, data)
+    if (chunk !== text) conn.invalidate('navigation')
+  })).rejects.toThrow('AGENT_INTERRUPTED')
+  const { session, data: restored } = conn.openWorkspace()
+  expect(restored.tasks[0].turns[0].answer).toBe('已核对第二项共八份')
+  const { accountId } = await conn.textOptions(session)
+  const state = conn.taskProgress(session, 't')
+  replies.push(gemini())
+  await conn.submitTask({ ...job, session, accountId, resume: state.id, model: models[2] })
+  expect(String(posts().at(-1)![1].body)).toContain('已核对第二项共八份')
+})

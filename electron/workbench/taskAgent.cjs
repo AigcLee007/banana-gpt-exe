@@ -5,6 +5,9 @@ const { taskContext, excerpt } = require('./taskContext.cjs')
 const { instructions, createTaskTools } = require('./taskTools.cjs')
 
 const limits = { maxCalls: 16, maxRounds: 8, maxTokens: 65536 }
+// The local recovery copy can be much longer than the handoff excerpt sent
+// to a model. It is encrypted and omitted from progress events and traces.
+const localReply = text => excerpt(text, 128 * 1024)
 const fields = ['localId', 'session', 'task', 'project', 'accountId', 'turn', 'model', 'mode', 'documents', 'resume']
 function valid(job) {
   return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length &&
@@ -72,7 +75,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       if (turns.length !== turn || (job.resume ? !previous || previous.id !== job.resume ||
           previous.status === 'done' || !['error', 'running'].includes(last.status) :
           previous || last.status !== 'running' || last.answer)) throw Error('TASK_CHANGED')
-      const priorText = previous?.partial || last.answer
+      const saved = previous?.partial || ''
+      const priorText = last.answer.startsWith(saved) ? last.answer : saved
       const { input, compressed } = taskContext(turns, previous && { ...previous, partial: priorText })
       if (input.some(m => m.content.includes(key))) throw Error('BAD_REQUEST')
       const state = {
@@ -80,7 +84,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         requests: 0, inputTokens: 0, outputTokens: 0, plan: previous?.plan ?? [], activity: previous?.activity ?? [],
         receipts: previous?.receipts ?? [],
         documents: job.documents, ...(previous ? {
-          previousModel: previous.model, partial: excerpt(priorText, 2000),
+          previousModel: previous.model, partial: localReply(priorText),
           priorRequests: (previous.priorRequests ?? 0) + previous.requests,
           priorTokens: (previous.priorTokens ?? 0) + previous.inputTokens + previous.outputTokens,
         } : {}),
@@ -144,7 +148,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
           // A renderer may disappear before it can persist its first delta.
           // Keep the main-process recovery note small and never emit it as a tool event.
           if (Date.now() - savedAt >= 1000 && partial.trim()) {
-            state.partial = excerpt(partial, 2000)
+            state.partial = localReply(partial)
             save(false)
             savedAt = Date.now()
           }
@@ -164,7 +168,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
           throw Error('AGENT_TASK_SWITCHED')
         if (!signal.aborted && state.status !== 'done') {
           state.status = 'paused'
-          state.partial = excerpt(partial.trim() ? partial : priorText, 2000)
+          state.partial = localReply(partial.trim() ? partial : priorText)
           save()
         }
         throw error
