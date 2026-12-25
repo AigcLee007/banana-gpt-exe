@@ -61,7 +61,7 @@ type Candidate = NonNullable<Awaited<ReturnType<NonNullable<Window['workbench']>
 function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?: number, added?: boolean) => void }) {
   const [storage, setStorage] = useState<'images' | 'media'>('images')
   const [history, setHistory] = useState<string[]>([])
-  const [group, setGroup] = useState<{ items: Candidate[], next?: string } | 'error'>()
+  const [group, setGroup] = useState<{ items: Candidate[], skipped: number, next?: string } | 'error'>()
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -74,10 +74,10 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
       for (const id of keys.slice(0, 6)) {
         if (!active) return
         if (typeof id !== 'string') continue
-        const result = await window.workbench!.previewLocalAsset(storage, id)
+        const result = await window.workbench!.previewLocalAsset(storage, id).catch(() => null)
         if (result) items.push({ ...result, id })
       }
-      if (active) setGroup({ items, next: keys.length > 6 ? String(keys[5]) : undefined })
+      if (active) setGroup({ items, skipped: Math.min(6, keys.length) - items.length, next: keys.length > 6 ? String(keys[5]) : undefined })
     }
     load().catch(() => { if (active) setGroup('error') })
     return () => { active = false }
@@ -110,6 +110,7 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
     {saving && <div role="status">正在核对原件…</div>}
     {!group ? '正在读取本机素材…' : group === 'error' ? '本机库读取失败，请重新选择。' : <>
       {!group.items.length && <p>本组没有可添加的{storage === 'images' ? '图片' : '视频'}。</p>}
+      {group.skipped > 0 && <p role="status">本组跳过 {group.skipped} 项。受限、已移除、超出大小上限或无法解码的素材不可添加。</p>}
       {group.items.map(item => <figure key={item.id}>
         <img src={item.preview} alt="本机素材缩略图" />
         <figcaption>{item.width} × {item.height}{item.durationMs && ` · ${item.durationMs / 1000} 秒`}</figcaption>
@@ -240,6 +241,7 @@ function AssetPage({ session, task, projectId }: Scope) {
       {!page ? '正在读取项目素材…' : page === 'error' ? '读取失败，请刷新重试。' :
         page.missing ? `本组有 ${page.missing} 项素材暂不可用` : !page.items.length ? (index ? '本组已清空' : '当前项目暂无绑定素材') : null}
     </div>
+    {!!result?.missing && <p>原件可能已移除、访问受限或无法读取。请核对本机库后刷新，项目引用仍保留。</p>}
     {result?.items.map(asset => <figure key={asset.assetId}>
       <Cover preview={asset.preview} />
       <figcaption>{asset.storage === 'images' ? '图片' : '视频'} · {asset.width} × {asset.height}

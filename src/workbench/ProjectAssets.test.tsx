@@ -29,6 +29,7 @@ it('retries a failed page and keeps available assets when a local record is miss
   expect(host.textContent).toContain('读取失败')
   await click('刷新素材')
   expect(host.textContent).toContain('1 项素材暂不可用')
+  expect(host.textContent).toContain('请核对本机库后刷新，项目引用仍保留')
   expect(host.textContent).toContain('视频 · 320 × 180 · 1.25 秒')
   expect(host.textContent).not.toContain('private-id')
   await click('下一组素材')
