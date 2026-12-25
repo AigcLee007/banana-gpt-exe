@@ -7,6 +7,7 @@
 | 项目 | 最近一次核对结果 |
 | --- | --- |
 | 核对日期 | 2026-12-25 |
+| 阶段决定 | S0 技术预研有条件通过。S1、S2 并行开发，正式模型目录和真实本机工具继续关闭。安装环境验收转 S4 |
 | [S0 后台对账与 Windows 包核验](workbench-s0.md#后台对账与-windows-包核验) | 基线 `e7ebd95`。48 笔共 0.266038 元，预算余 9.733962 元，本轮无新增费用。Codex 本机能力通过，七项剩六项。三份报告各缺四项。Windows 本地未签名 NSIS 和 134 文件通过核验，脚本 18 通过，Windows 专项 84 通过、2 跳过。端到端首轮 48 通过、1 遮罩超时，定向 6 次及全套重跑 49 项均通过。未系统安装、部署或发布 |
 | [S0 验收问题修复轮](workbench-s0.md#s0-验收问题修复轮) | `6dca11c`、`4c5c52c`。2426 通过、3 跳过，构建成功，脚本测试 4 通过。三协议工具链通过，Codex 已完成读取、写入及命令断言，另验本机中断恢复。累计 48 笔 0.266038 元，预算剩 9.733962 元。三份报告仍缺五类外部证据，三平台安装隔离待测。未重打体验包、部署或发布 |
 | [S0 首轮真实联测](workbench-s0.md#首轮真实联测) | 基线 `e542f43`。25 笔累计 0.054674 元，三协议短文本通过，Gemini 完成两轮工具及最终回答。GPT 超时及 503，Claude 思考块解析失败，Codex 拒绝写入成功但批准任务失败。三份本地报告均未全过。未部署或发布 |
@@ -133,10 +134,10 @@
 
 ## 下一次开始
 
-S0 验收优先按照[七项签收条件](workbench-s0.md#签收条件)补证。仅在取得可还原的 Windows x64 测试环境后执行安装和权限验证。两种 Mac 架构各自验收。下列第 117 批为另行安排的功能工作，不影响本次验收范围。
+[S0 技术预研有条件通过](workbench-s0.md#技术预研有条件通过)。推进 S1、S2，六项未签收证据保留至对应阶段，未获授权不得正式发布。
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. S0 验收期间冻结新功能，以下第 117 批安排暂缓。恢复功能开发时先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先沿[创作 C2/C3](superpowers/plans/2026-12-23-workbench-media.md)补齐跨进程删除保护、绑定前复查及旧媒体批量回填。离线验证审批快照生成、提交前登记与中断后查单。先运行 `npm test -- src/lib/mediaRetention.test.ts src/workbench/ProjectAssets.test.tsx src/workbench/media src/workbench/runtime/journal.test.ts`，再用独立测试目录复测 `project-assets.spec.ts`、`retention.spec.ts`、`history.spec.ts`、`projects.spec.ts`、`runtime.spec.ts` 和 `text-chat.spec.ts`。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。首轮真实联测已执行，后续从累计用量继续核算，禁止重置 10 元预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
+2. 第 117 批恢复功能开发，先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先沿[创作 C2/C3](superpowers/plans/2026-12-23-workbench-media.md)补齐跨进程删除保护、绑定前复查及旧媒体批量回填。离线验证审批快照生成、提交前登记与中断后查单。先运行 `npm test -- src/lib/mediaRetention.test.ts src/workbench/ProjectAssets.test.tsx src/workbench/media src/workbench/runtime/journal.test.ts`，再用独立测试目录复测 `project-assets.spec.ts`、`retention.spec.ts`、`history.spec.ts`、`projects.spec.ts`、`runtime.spec.ts` 和 `text-chat.spec.ts`。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。首轮真实联测已执行，后续从累计用量继续核算，禁止重置 10 元预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)已修复 Messages 思考块，GPT 复测通过。本站 48 笔已对账，勿重复付费测试。下一步需隔离组的受限和撤销凭据、三条渠道最终上游路由及商业授权材料。Codex 仅验证转发前中断，上游中断另验。主进程 `providers/verified.cjs` 新增线路清单为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
 
