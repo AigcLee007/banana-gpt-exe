@@ -75,6 +75,7 @@ function registerConnection(ipc, getMain, getConnection) {
     bindProjectAsset: ['bindProjectAsset', args => args.length === 6 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['images', 'media'].includes(args[3]) && validLocalId(args[4]) &&
       typeof args[5] === 'string' && /^[a-f0-9]{64}$/.test(args[5])],
+    activeMediaScope: ['activeMediaScope', empty],
     projectDocuments: ['projectDocuments', args => args.length === 4 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['add','list','read','remove'].includes(args[3]?.kind)],
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&
@@ -102,12 +103,15 @@ function registerConnection(ipc, getMain, getConnection) {
         (!Object.hasOwn(req, 'refresh') || typeof req.refresh === 'boolean')
     }],
   }
+  actions.bindGeneratedAsset = actions.bindProjectAsset
   for (const [channel, [method, validate]] of Object.entries(actions)) {
     ipc.handle('workbench:' + channel, async (event, ...args) => {
       if (!trusted(event, getMain()) || !validate(args)) throw Error('WORKBENCH_DENIED')
       try {
         if (method === 'bindProjectAsset') {
           const [session, task, project, storage, id, digest] = args
+          const granted = getConnection().consumeGenerated(session, task, project, storage, digest)
+          if (channel === 'bindGeneratedAsset' && !granted) throw Error('BAD_REQUEST')
           const frame = event.senderFrame
           const assetId = (storage === 'images' ? 'image:' : 'media:') + id
           return await getConnection().bindProjectAsset(session, task, project, assetId, async () => {
@@ -124,6 +128,16 @@ function registerConnection(ipc, getMain, getConnection) {
             if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
             frame.send('workbench:agentDelta', job.localId, text)
           })
+        }
+        if (['submitImage','nextImage','downloadH3'].includes(method)) {
+          const connection = getConnection()
+          const scope = connection.generationScope?.()
+          const result = await connection[method](...args)
+          if (scope && !result?.partial) {
+            if (result?.b64) connection.rememberGenerated(scope, 'images', Buffer.from(result.b64, 'base64'))
+            if (result?.bytes) connection.rememberGenerated(scope, 'media', result.bytes)
+          }
+          return result
         }
         return await getConnection()[method](...args)
       } catch (error) {

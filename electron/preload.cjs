@@ -33,6 +33,22 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       if (!allowed() || row?.id !== id || row.removedAt != null || asset?.removedAt != null ||
           (asset && (asset.type !== (image ? 'image' : 'video') || (asset.storage ?? 'media') !== storage ||
             (asset.storageId ?? asset.id) !== id))) return null
+      // A shared content hash may be present in several projects.
+      const scope = await ipcRenderer.invoke('workbench:activeMediaScope')
+      if (row.workbench && (!scope || scope.owner !== row.workbench.owner || scope.project !== row.workbench.project)) return null
+      if (image) {
+        const prefix = 'atstudio.image.history.v1:'
+        const own = scope && prefix + JSON.stringify([scope.owner, scope.project])
+        let restricted = false
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i)
+          if (!key?.startsWith(prefix)) continue
+          if (!JSON.parse(localStorage.getItem(key)).some(run => run.refs.includes(id) || run.outputs.includes(id))) continue
+          restricted = key !== own
+          if (!restricted) break
+        }
+        if (restricted) return null
+      }
       let blob
       if (image) {
         const match = /^data:(image\/(?:png|jpeg|webp|gif|avif));base64,/i.exec(row.dataUrl)
@@ -140,8 +156,8 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         return ipcRenderer.invoke('workbench:removeProjectAsset', session, task, project, id)
       },
       bindProjectAsset: (session, task, project, storage, id, digest) => {
-        if (!navigator.userActivation.isActive) throw Error('Select an asset first')
-        return ipcRenderer.invoke('workbench:bindProjectAsset', session, task, project, storage, id, digest)
+        const channel = navigator.userActivation.isActive ? 'workbench:bindProjectAsset' : 'workbench:bindGeneratedAsset'
+        return ipcRenderer.invoke(channel, session, task, project, storage, id, digest)
       },
       listProjectAssets: (session, task, page) => ipcRenderer.invoke('workbench:listProjectAssets', session, task, page),
       chooseProject: (session, task) => ipcRenderer.invoke('workbench:chooseProject', session, task),

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -1220,6 +1221,13 @@ it('only reads project assets for the saved active task and live workspace sessi
   const verify = vi.fn()
   expect(() => connection.bindProjectAsset(session, 't', 'other', 'image:a', verify)).toThrow('STALE_PROFILE')
   expect(() => connection.removeProjectAsset(session, 'wrong', 'p', 'image:a')).toThrow('STALE_PROFILE')
+  const digest = createHash('sha256').update('image').digest('hex')
+  const scope = connection.generationScope()
+  connection.rememberGenerated(scope, 'images', Buffer.from('image'))
+  expect(connection.consumeGenerated(session,'t','other','images',digest)).toBe(false)
+  expect(connection.consumeGenerated(session,'t','p','media',digest)).toBe(false)
+  expect(connection.consumeGenerated(session,'t','p','images',digest)).toBe(true)
+  expect(connection.consumeGenerated(session,'t','p','images',digest)).toBe(false)
   connection.bindProjectAsset(session, 't', 'p', 'image:a', verify)
   connection.removeProjectAsset(session, 't', 'p', 'image:a')
   connection.openWorkspace()

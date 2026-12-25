@@ -183,6 +183,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'pollH3',
     'previewLocalAsset',
     'previewProject',
+    'projectDocuments',
     'protectH3',
     'queryBalance',
     'reauthorizeH3',

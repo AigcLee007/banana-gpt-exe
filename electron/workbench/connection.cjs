@@ -95,6 +95,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
     const previous = owner.toolScope
+    owner.generated = new Map()
     owner.toolScope = task ? new AbortController() : null
     owner.task = task?.id
     owner.project = task?.project
@@ -161,6 +162,26 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       if (workspace !== owner || task !== owner.task) throw Error('STALE_PROFILE')
       owner.selection = createProjectSelection({ dialog, userData, runSignal, accountSignal: account.signal })
       return owner.selection
+    },
+    activeMediaScope() {
+      if (!workspace?.toolScope || workspace.ref !== current()?.credentialRef) return null
+      return { owner: workspace.storage.mediaPartition, project: workspace.project }
+    },
+    generationScope() { return workspace?.toolScope?.signal },
+    rememberGenerated(signal, storage, bytes) {
+      if (!signal || signal.aborted || signal !== workspace?.toolScope?.signal) return
+      const grants = workspace.generated
+      const digest = require('node:crypto').createHash('sha256').update(bytes).digest('hex')
+      grants.set(storage + digest, Date.now() + 120000)
+      if (grants.size > 32) grants.delete(grants.keys().next().value)
+    },
+    consumeGenerated(session, task, project, storage, digest) {
+      activeStorage(session)
+      if (task !== workspace.task || project !== workspace.project) return false
+      const key = storage + digest
+      const expiry = workspace.generated.get(key)
+      workspace.generated.delete(key)
+      return expiry > Date.now()
     },
     projectDocuments(session, task, project, action) {
       const storage = activeStorage(session)
