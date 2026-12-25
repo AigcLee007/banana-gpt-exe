@@ -195,7 +195,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         mode={mode}
         navigate={navigate}
         decorations={identity && active && snapshot && <>
-          <CreativePlan key={'plan'+scope} identity={identity} choice={choice} queue={queue} draft={active.draft}
+          <CreativePlan selectModel={setChoice} connect={connect} key={'plan'+scope} identity={identity} choice={choice} queue={queue} draft={active.draft}
             launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id,false,{count:step.count,seconds:step.seconds})} />
           <TaskCenter key={'tasks'+scope} identity={identity} data={snapshot} queue={queue} navigate={locate} stop={workspace.stop}
             select={id=>{ setChoice(undefined); workspace.select(id) }} />

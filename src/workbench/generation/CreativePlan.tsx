@@ -1,10 +1,13 @@
+import { getBananaModelCreditsPerImage } from '../../lib/bananaModels'
+import { estimateVideoCredits, normalizeVideoParams } from '../../lib/videoModels'
+import { PromptAssistant } from './PromptAssistant'
 import { PlanSources, projectFile } from './PlanSources'
 import { useEffect, useRef, useState } from 'react'
 import { sendTextInput } from '../../lib/nativeAgent'
 import { withDesktopWork } from '../../lib/desktopWorkActivity'
 import { useStore } from '../../store'
 import { belongsToProjectVideo, useVideoStore } from '../../videoStore'
-import type { TextChoice } from '../TextChat'
+import { TextPicker, type TextChoice } from '../TextChat'
 import { canPersistDraft } from '../workspaceStore'
 import { imageFile, originalImage } from './imageCreation'
 import { imageHistory, imageKey } from './imageHistory'
@@ -18,12 +21,39 @@ export type Identity = Pick<CreationProps, 'owner' | 'project' | 'session' | 'ta
 type Props = {
   identity: Identity
   draft: string
+  selectModel: (choice?: TextChoice) => void
+  connect: () => void
   choice?: TextChoice
   queue: ImageQueue
   launch: (step: Step, file?: File) => void
 }
+function estimatePlan(steps: Step[]) {
+  let total = 0
+  for (const step of steps) {
+    if (step.tool === 'image') {
+      const price = getBananaModelCreditsPerImage('gpt-image-2', '1K')
+      if (price == null) return '图片价格待核对'
+      total += price * (step.count ?? 1)
+    } else {
+      if (step.reference?.assetId.startsWith('media:')) return '需在视频页读取参考时长后核价'
+      const first = !!(step.source || step.reference)
+      const params = normalizeVideoParams({ duration: step.seconds ?? 5 }, 'MiniMax-H3', first ? 'i2v' : 't2v')
+      const price = estimateVideoCredits(
+        'MiniMax-H3',
+        params.duration,
+        params.resolution,
+        Number(first),
+        0,
+        params.n,
+      )
+      if (!price) return '视频价格待核对'
+      total += price
+    }
+  }
+  return `按默认 GPT Image 2 特价 1K 和 H3 支持时长估算 ${Number(total.toFixed(3))} 积分`
+}
 const empty: Plan = { goal: '', steps: [] }
-export function CreativePlan({ identity, draft, choice, queue, launch }: Props) {
+export function CreativePlan({ identity, draft, choice, queue, launch, selectModel, connect }: Props) {
   const [plan, setPlan] = useState(empty)
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
@@ -149,13 +179,16 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
         ref={dialog}
         className="wb-sheet"
         aria-label="创作计划"
-        onClose={() => {
+        onClose={(event) => {
+          if (event.target !== event.currentTarget) return
           setShow(false)
           controller.current?.abort()
         }}
       >
         <header>
           <strong>创作计划</strong>
+          {show && <TextPicker running={busy || review} session={identity.session} choice={choice} select={selectModel}
+            connect={() => { dialog.current?.close(); connect() }} /> }
           <button onClick={() => dialog.current?.close()}>关闭计划</button>
         </header>
         <p>本机按关键词拆分，或让已选模型规划。每一步都由你核对参数并单独确认费用。</p>
@@ -193,7 +226,7 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
               disabled={!choice || !goal.trim() || !valid(goal) || goal.length > 4000}
               onClick={() => setReview(true)}
             >
-              {choice ? '让模型规划' : '请先在对话选择模型'}
+              {choice ? '让模型规划' : '请先在上方选择模型'}
             </button>
           )}
           {draft && (
@@ -228,7 +261,7 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
             <small>
               {plan.paused
                 ? '已暂停新步骤，已提交任务可在任务中心管理。'
-                : `预计 ${plan.steps.reduce((n, s) => n + (s.count ?? 1), 0)} 次生成，实际费用以各步骤所选模型为准。`}
+                : `预计 ${plan.steps.reduce((n, s) => n + (s.count ?? 1), 0)} 次生成。${estimatePlan(plan.steps)}。不含文字请求，逐步确认，以本站实际扣费为准。`}
             </small>
           </div>
         )}
@@ -244,7 +277,16 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
             return (
               <article key={step.id}>
                 <strong>
-                  {i + 1}　{isImage ? '生成图片' : step.source ? '图生视频' : '文生视频'}
+                  {i + 1}　
+                  {isImage
+                    ? step.reference
+                      ? '参考图生成'
+                      : '生成图片'
+                    : step.reference?.assetId.startsWith('media:')
+                      ? '参考视频生成'
+                      : step.source || step.reference
+                        ? '图生视频'
+                        : '文生视频'}
                 </strong>
                 <small>
                   {done
@@ -304,7 +346,13 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                         edit(step.id, { source: e.target.value || undefined, reference: undefined })
                       }
                     >
-                      <option value="">{step.reference ? (step.reference.assetId.startsWith('media:') ? '项目视频 · 多参考' : '项目图片 · 首帧') : '不引用，文生视频'}</option>
+                      <option value="">
+                        {step.reference
+                          ? step.reference.assetId.startsWith('media:')
+                            ? '项目视频 · 多参考'
+                            : '项目图片 · 首帧'
+                          : '不引用，文生视频'}
+                      </option>
                       {plan.steps.slice(0, i).map(
                         (earlier, index) =>
                           earlier.tool === 'image' && (
@@ -326,11 +374,20 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                 <textarea
                   aria-label={`步骤 ${i + 1} 提示词`}
                   rows={2}
-                  disabled={busy}
+                  disabled={busy || review}
                   value={step.prompt}
                   maxLength={4000}
                   onChange={(e) => edit(step.id, { prompt: e.target.value })}
                 />
+                {!busy && !review && (
+                  <PromptAssistant
+                    choice={choice}
+                    prompt={step.prompt}
+                    kind={isImage ? '图片' : '视频'}
+                    limit={4000}
+                    apply={(prompt) => edit(step.id, { prompt })}
+                  />
+                )}
                 <div className="wb-tools">
                   {ids.map((id, n) => (
                     <button
