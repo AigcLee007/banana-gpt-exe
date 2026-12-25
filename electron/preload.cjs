@@ -4,6 +4,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
     process.argv.includes(`--aittco-workbench=${location.protocol}//${location.host}`)) {
   contextBridge.exposeInMainWorld('desktopWorkbenchEnabled', true)
   if (location.href === 'app://local/index.html') {
+    if (process.argv.includes('--aittco-agent-preview')) contextBridge.exposeInMainWorld('desktopWorkbenchPreview', true)
     // Read local bytes only in the isolated world. Verification repeats this read
     // after the main process has acquired the deletion revision for the task.
     async function readLocal(storage, id, preview, origin) {

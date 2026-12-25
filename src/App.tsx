@@ -119,6 +119,10 @@ export default function App() {
   }, [theme])
 
   const runVersionCheck = useCallback(async (manual = false) => {
+    if (window.desktopWorkbenchPreview) {
+      if (manual) showToast('工作台体验版使用独立更新渠道，请使用新的体验包。', 'info')
+      return
+    }
     if (desktopUpdate.native) return
     if (isCheckingUpdate) return
     const now = Date.now()

@@ -15,6 +15,7 @@ interface Window {
   }
   readonly desktopMayDeleteMedia?: (storage: 'images' | 'media', id: string | null) => Promise<boolean>
   readonly desktopWorkbenchEnabled?: boolean
+  readonly desktopWorkbenchPreview?: boolean
 }
 
 interface ImportMetaEnv {

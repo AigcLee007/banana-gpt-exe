@@ -7,10 +7,17 @@ const { createVisionaryElectronFetch, handleVisionaryResult } = require('./visio
 const { handleDesktopApiProxy, handleMidjourneyProxy, handleImageDownload } = require('./midjourney-proxy.cjs')
 const { createUpdateController, getUpdateFeed, isTrustedUpdateSender } = require('./desktop-updater.cjs')
 
-const isDev = Boolean(process.env.VITE_DEV_SERVER_URL)
+const { desktopMode, previewMetadata } = require('./workbench/desktopMode.cjs')
+const { isDev, workbench, preview, allowUpdates } = desktopMode(app.isPackaged, require('../package.json'), process.env)
 let mainWindow = null
 let desktopUpdates = null
-const localWorkbench = !isDev && process.env.AITTCO_WORKBENCH === '1'
+const localWorkbench = !isDev && workbench
+if (preview && !app.commandLine.hasSwitch('user-data-dir')) {
+  const directory = path.join(app.getPath('appData'), previewMetadata.name)
+  require('node:fs').mkdirSync(directory, { recursive: true })
+  app.setPath('userData', directory)
+  app.setPath('sessionData', directory)
+}
 // Only one application may reconcile unfinished runs for a given userData path.
 if (localWorkbench && !app.requestSingleInstanceLock()) app.quit()
 if (localWorkbench) {
@@ -51,7 +58,7 @@ function getConnection() {
     safeStorage: require('electron').safeStorage,
   })
   connection = createConnection({ vault, waitForProfileStorage,
-    preview: localWorkbench && !app.isPackaged && process.env.AITTCO_WORKBENCH_AGENT_PREVIEW === '1',
+    preview,
     core: {
       resolve: async () => binary.resolveCore(binary.coreDirectory(app.isPackaged ? process.resourcesPath : undefined)),
       run: require('./workbench/codex.cjs').runCodex,
@@ -125,17 +132,17 @@ protocol.registerSchemesAsPrivileged([
 function createWindow() {
   const entry = isDev ? process.env.VITE_DEV_SERVER_URL : 'app://local/index.html'
   const { protocol, host } = new URL(entry)
-  const workbenchOrigin = process.env.AITTCO_WORKBENCH === '1' ? `${protocol}//${host}` : ''
+  const workbenchOrigin = workbench ? `${protocol}//${host}` : ''
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 1024,
     minHeight: 700,
-    title: '艾特智绘',
+    title: preview ? previewMetadata.productName : '艾特智绘',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: [`--aittco-workbench=${workbenchOrigin}`],
+      additionalArguments: [`--aittco-workbench=${workbenchOrigin}`, ...(preview ? ['--aittco-agent-preview'] : [])],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -208,7 +215,7 @@ app.whenReady().then(() => {
     return require('./workbench/media/retention.cjs').finishDelete(token, event.sender.id)
   })
   const feed = getUpdateFeed(process.platform, process.arch)
-  const updateEnabled = app.isPackaged && !isDev && Boolean(feed)
+  const updateEnabled = allowUpdates && Boolean(feed)
   // Only packaged Windows x64 clients get a network-capable updater.
   // Mac clients use the renderer's existing version.json manual-download flow.
   const updater = updateEnabled

@@ -6,6 +6,33 @@ import { join } from 'node:path'
 import binaries from '../../electron/workbench/coreBinary.cjs'
 import resources from '../../build/workbench-binaries.cjs'
 
+test('agent preview is explicit in source and cannot be turned on through the release environment', async () => {
+  const { desktopMode, previewMetadata } = (await import('../../electron/workbench/desktopMode.cjs')).default
+  const flags = { AITTCO_WORKBENCH: '1', AITTCO_WORKBENCH_AGENT_PREVIEW: '1' }
+  assert.equal(desktopMode(false, {}, flags).preview, true)
+  assert.equal(desktopMode(false, {}, { AITTCO_WORKBENCH_AGENT_PREVIEW: '1' }).preview, false)
+  assert.equal(desktopMode(false, {}, { ...flags, VITE_DEV_SERVER_URL: 'http://localhost' }).preview, false)
+  assert.equal(desktopMode(true, {}, flags).preview, false)
+  assert.equal(desktopMode(true, { workbenchAgentPreview: true }, flags).preview, false)
+  assert.equal(desktopMode(true, {}, {}).workbench, false)
+  assert.deepEqual(desktopMode(true, previewMetadata, { VITE_DEV_SERVER_URL: 'http://localhost' }),
+    { preview: true, workbench: true, isDev: false, allowUpdates: false })
+  assert.equal(desktopMode(true, {}, {}).allowUpdates, true)
+})
+
+test('preview packaging refuses installers, publication and absent cores', async () => {
+  const { checkPreview } = (await import('../../build/workbench-preview-guard.cjs')).default
+  const args = ['--win', '--x64', '--dir', '--publish', 'never']
+  const env = { AITTCO_CORE_TARGET: 'win32-x64' }
+  assert.doesNotThrow(() => checkPreview(args, env))
+  for (const invalid of [args.slice(0, -1), args.filter(x => x !== '--dir'), [...args, 'nsis'],
+    [...args, '--publish', 'always'], [...args, '--mac']]) {
+    assert.throws(() => checkPreview(invalid, env))
+  }
+  assert.throws(() => checkPreview(args, {}))
+  assert.throws(() => checkPreview(args, { ...env, DESKTOP_RELEASE: 'true' }))
+})
+
 test('pins a different binary and npm archive for each desktop target', () => {
   const manifests = ['win32-x64', 'darwin-arm64', 'darwin-x64'].map(target => {
     const pin = binaries.pin(target)

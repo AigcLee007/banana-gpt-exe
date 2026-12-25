@@ -11,7 +11,8 @@ async function launch(profile) {
   const app = await launchOffline({
     executablePath,
     args: [`--user-data-dir=${profile}`, ...(executablePath ? [] : ['.'])],
-    env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1', AITTCO_WORKBENCH_AGENT_PREVIEW: '1' },
+    env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: executablePath ? '' : '1',
+      AITTCO_WORKBENCH_AGENT_PREVIEW: executablePath ? '' : '1' },
   })
   try {
     await app.evaluate(({ BrowserWindow }) => {
@@ -86,6 +87,9 @@ async function launch(profile) {
       await button('发送消息').waitFor()
     }
     await page.locator('[data-wb="frame"]').waitFor()
+    assert.equal(await page.evaluate(() => window.desktopWorkbenchPreview), true)
+    assert.equal(await page.evaluate(async () => (await window.desktopUpdater.getState()).status), 'unsupported')
+    assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), profile)
     return { app, page, picker, button, grant, editor, agent, inspect, queue, select, send, answer, progress }
   } catch (error) {
     await app.close()
