@@ -22,7 +22,7 @@ function render() {
   root = createRoot(host)
   const data: WorkspaceData = {
     active: '1',
-    projects: [{ id: 'a', name: '图片' }, { id: 'b', name: 'Video' }],
+    projects: [{ id: 'a', name: '图片' }, { id: 'b', name: 'Video' }, { id: 'c', name: 'Studio', archived: true }],
     tasks: [
       { id: '1', project: 'a', draft: 'abc', turns: [], title: '海报' },
       { id: '2', project: 'b', draft: '', turns: [{ prompt: 'MV 开头', status: 'done', answer: '好', error: '' }] },
@@ -34,7 +34,25 @@ function render() {
   act(() => root.render(<ProjectTree data={data} {...handlers} />))
   return handlers
 }
-afterEach(() => act(() => root.unmount()))
+afterEach(() => { act(() => root.unmount()) })
+
+it('searches archives separately and only restores the selected entity', () => {
+  const { archive, projectAction } = render()
+  click('已归档（2）')
+  type('studio')
+  expect(host.textContent).not.toContain('旧海报')
+  click('恢复项目Studio')
+  expect(projectAction).toHaveBeenCalledWith('c', 'restore')
+  type('不存在')
+  expect(host.textContent).toContain('没有匹配的归档')
+  type('图片')
+  expect(host.textContent).not.toContain('Studio')
+  click('恢复图片 · 旧海报')
+  expect(archive).toHaveBeenCalledWith('4', false)
+  click('已归档（2）')
+  click('已归档（2）')
+  expect(host.textContent).toContain('Studio')
+})
 
 it('summarizes non-archived tasks and shows matches alongside totals', () => {
   render()

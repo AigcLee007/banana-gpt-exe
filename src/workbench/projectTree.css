@@ -13,3 +13,4 @@
 #atstudio .ats-tree-count { flex: none; font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
 #atstudio .ats-tree-count[data-running="true"] { color: var(--ac); font-weight: 600; }
 #atstudio .ats-tree-count[data-running="true"]::before { content: "• "; }
+#atstudio .ats-tree .ats-recents .ats-tree-filters small { max-width: none; }

@@ -21,6 +21,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   const [closed, setClosed] = useState(() => data.projects.filter(p =>
     !data.tasks.some(t => t.id === data.active && t.project === p.id)).map(p => p.id))
   const [showArchive, setShowArchive] = useState(false)
+  const [archiveQuery, setArchiveQuery] = useState('')
   const [search, setSearch] = useState<string>()
   const [filter, setFilter] = useState('全部')
   const [resultClosed, setResultClosed] = useState<string[]>([])
@@ -65,6 +66,10 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
     return !filtering || (match && filter === '全部') || tasks.length ? [{ project, tasks, all }] : []
   })
   const archiveCount = hidden.length + archived.length
+  const archiveKey = archiveQuery.trim().toLowerCase()
+  const matchingProjects = hidden.filter(p => p.name.toLowerCase().includes(archiveKey))
+  const matchingTasks = archived.filter(t => projects.get(t.project)?.toLowerCase().includes(archiveKey)
+    || taskTitle(t).toLowerCase().includes(archiveKey))
   const expandAll = results.some(({ project }) => folded.includes(project.id))
   const recent = available.filter(t => !t.archived && t.opened && (t.title || t.draft || t.turns.length))
     .sort((a, b) => b.opened! - a.opened!).slice(0, 5)
@@ -182,14 +187,22 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
       {!filtering && <div className="ats-recents">
         {!!recent.length && <><div className="ats-label">最近任务</div>{recent.map(shortcut)}</>}
         {!!archiveCount && <>
-          <button className="ats-n" aria-expanded={showArchive} onClick={() => setShowArchive(!showArchive)}>
+          <button className="ats-n" aria-expanded={showArchive} onClick={() => { setArchiveQuery(''); setShowArchive(!showArchive) }}>
             <Icon name={showArchive ? 'down' : 'right'} />已归档（{archiveCount}）
           </button>
-          {showArchive && hidden.map(p => <button key={p.id} className="ats-n" aria-label={`恢复项目${p.name}`}
+          {showArchive && <div className="ats-tree-filters">
+            <input type="search" aria-label="搜索归档" placeholder="搜索归档" value={archiveQuery}
+              onChange={e => setArchiveQuery(e.target.value)} onKeyDown={e => {
+                e.stopPropagation()
+                if (e.key === 'Escape' && !e.nativeEvent.isComposing) setArchiveQuery('')
+              }} />
+            {!matchingProjects.length && !matchingTasks.length && <small role="status">没有匹配的归档</small>}
+          </div>}
+          {showArchive && matchingProjects.map(p => <button key={p.id} className="ats-n" aria-label={`恢复项目${p.name}`}
             onClick={() => projectAction(p.id, 'restore')}>
             <Icon name="folder" /><span className="truncate">{p.name}</span><small>恢复项目</small>
           </button>)}
-          {showArchive && archived.map(shortcut)}
+          {showArchive && matchingTasks.map(shortcut)}
         </>}
       </div>}
     </div>
