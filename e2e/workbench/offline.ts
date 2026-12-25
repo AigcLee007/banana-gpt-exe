@@ -7,6 +7,9 @@ export async function launchOffline(options: NonNullable<Parameters<typeof _elec
     args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server', ...(options.args ?? [])],
   })
   try {
+    // During early Electron startup the inspector can discard the first
+    // evaluation. Wait for a live window before installing the fetch dispatcher.
+    await app.firstWindow()
     await app.evaluate(({ session }) => {
       // A connection can retain fetch before a spec has installed its handler.
       // Keep one stable dispatcher and never fall through to native fetch.
