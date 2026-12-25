@@ -6,7 +6,11 @@
 
 | 项目 | 最近一次核对结果 |
 | --- | --- |
-| 核对日期 | 2026-12-25 |
+| 核对日期 | 2026-12-26，本地时间 |
+| 第一阶段 · 接通智能体 | 基线 `b2a7ae5`，客户端至 `e9ce754`。[八项交付记录](workbench-phase-one.md)与[业务验收](workbench-native-acceptance.md)。`dd09639`、`ee0a692` 固定核心与 App Server，`0eaf229`、`b8dd5ce` 通用工具与单 Key 调度，`37903c7`、`1085ed9`、`a350c75` 主窗口接入，`45b37a0`、`4293b5f` 独立体验与随包校验。 |
+| 第一阶段 · 连续执行 | `7caa399`、`15aeed5`、`41ef4e4`、`d849bd3` 和 `b0abcc5` 完成授权、用量、计划与引导。`a8ff247`、`5ab977c`、`0e11964`、`5c8215e`、`eace713`、`e9ce754` 处理冷启、压缩原文回查、截断、核心检查和同轮接续。换模型只移交可见上下文，不自动重发或沿用资料查阅授权。 |
+| 第一阶段 · 体验与验证 | `output/workbench/phase-one/启动工作台.cmd` 已核对窗口响应、独立资料目录和正常关闭。同目录 `实机验收.html` 收录 15 张截图。构建、180 文件、2,623 项通过，3 项 Linux 专用测试跳过。脚本 26 项、真实 Codex 进程 15 项、源码及独立体验包各 2 个 Electron 场景通过。`d768b39` 修正断言后 Playwright 全量 67 项通过。使用模拟网关。 |
+| 第一阶段 · 交付边界 | Windows 体验目录及正式配置的未签名 NSIS 测试包各 145 份应用文件匹配，核心、许可和安装包清单已核对。未实装，未测 Mac 安装环境。正式新增线路未放行，三份报告各缺四项。本轮消费 0 元。本地与站点核对版本 `0.4.6-banana.28`。未递增、合并到主分支、部署、发布或切换清单。以下为历史记录。 |
 | 最新迁移 · S1/S2 | `6d649ca` 素材整理，`3b9a04c` Sunburst 和 Banana 3 参数，`a25bac6` 六条可选视频线路，`01b8fce` 跨项目队列与冷启，`a76a6c9` 元数据容错，`833e7ff` MJ，`6779004` 项目引用和视频后台查询，`fded2bc` Seedream，`9c0cd95` 归档，`d2cad1a` 窄窗及跨项目验证，`bc7bcf5` 计划内选模型、估价及优化。27 个图片配置。详见[最新对照](workbench-v1-parity.md)。 |
 | 最新验证 | `output/workbench/try-migration/启动工作台.cmd` 已启动并响应，同目录 `实机验收.html` 26 张截图。构建与 175 文件通过，2549 通过、3 跳过，Windows 18 个不同场景分组通过。[完整报告](workbench-native-acceptance.md)记录离线与真实验收边界。S0 有条件通过，S1/S2 未正式签收。 |
 | 空间与发布 | 刷新 Vite 优化缓存。旧 r111/r116 的 win-unpacked 清理被自动审批拒绝，保留原目录和安装包。末次 C 约 3.28 GiB、D 约 1.21 GiB。下载站只读核对与本地均为 0.4.6-banana.28，无新增消费、部署、版本递增或发布。以下为历史记录。 |
@@ -157,10 +161,14 @@
 [S0 技术预研有条件通过](workbench-s0.md#技术预研有条件通过)。推进 S1、S2，六项未签收证据保留至对应阶段，未获授权不得正式发布。
 
 1. 在当前项目检查 `git status --short --branch --untracked-files=all`、`git log -3 --oneline`、`git diff --stat` 和 `git diff --cached --stat`。若上轮中途退出，先检查已改文件和对应测试，再决定接续位置。原始代码基线仅用于对照，不要将工作目录重置到该提交。
-2. 先看[最新验收报告](workbench-native-acceptance.md)和[功能对照](workbench-v1-parity.md)。先核实磁盘和安全清理条件，优先处理草稿附件、大库容量、混合图片视频调度与无回执查单。真实业务须另获授权，不能复用旧批准或重置历史预算。正式发布条件继续保留。
+2. 先看[第一阶段交付记录](workbench-phase-one.md)和[最新验收报告](workbench-native-acceptance.md)。接续智能体使用 `npm.cmd run workbench:agent` 或独立体验包，普通开发服务器不开放真实凭据桥。三家继续补 M0 的受限、撤销、上游路由和商业授权，按受控条件复测本版。无条件时可继续 R2 的项目目录与审批，再接 R5 的文件差异、命令和撤销。保留现有受限工具与换模型续做。
+3. Windows 和 Mac 安装、升级与故障恢复另验。开发机 D 盘可用约 0.5 GB，重建前核实空间，勿删除旧包或用户资料。当前体验版与干净打包目录在本机 `%LOCALAPPDATA%\AittcoWorkbench` 下。真实业务不能复用旧批准或重置历史预算。
 
-此前交接中的细项以最新报告为准。
+### 先前的创作迁移与验收待办
 
+下列细项以最新报告为准。历史批次的体验入口不含本阶段智能体功能。
+
+1. 先看[功能对照](workbench-v1-parity.md)，核对草稿附件、大库容量、混合图片视频调度与无回执查单。独立用户目录用于复验，不恢复历史费用批准。
 2. 先读 [V1.0 对照表](workbench-v1-parity.md)，优先补齐新版未覆盖的图片高级参数、非 H3 桌面适配器授权、未提交队列草稿和附件恢复，禁止恢复历史费用批准。用独立用户目录复测 `v1-*.spec.ts`，再复跑[新版原生功能清单](workbench-native-acceptance.md)中的四份 native 用例。下一功能目标是创作异常恢复与验收，核对图片中断后的真实查单能力、视频原任务及授权范围，补测容量耗尽、画布未导出保护、多格式视频和更多画幅。先检查磁盘余量和 [S0 缺口](workbench-s0.md)。沿[运行时 R1、R3](superpowers/plans/2026-12-23-workbench-runtime.md)与[新版 UI U2–U4](superpowers/plans/2026-12-23-workbench-ui.md)继续，优先沿[创作 C2/C3](superpowers/plans/2026-12-23-workbench-media.md)接入可信素材来源，使用 `bind(verify)` 在回调内重新读取原件和归属，不传缓存校验结果。覆盖双项目共享、解除引用后重启、批量检查期间列表变化和多种视频格式。离线验证审批快照生成、提交前登记与中断后查单。先运行 `npm test -- src/lib/mediaRetention.test.ts src/workbench/ProjectAssets.test.tsx src/workbench/media src/workbench/runtime/journal.test.ts`，再用独立测试目录复测 `project-assets.spec.ts`、`retention.spec.ts`、`history.spec.ts`、`projects.spec.ts`、`runtime.spec.ts` 和 `text-chat.spec.ts`。禁止自动重发。保留旧配置依赖，物理断电和整套客户端降级仍待测。R2 需在有符号链接权限的环境复跑。安装、升级、网络隔离及 Mac 授权待验证，真实本机工具保持关闭。首轮真实联测已执行，后续从累计用量继续核算，禁止重置 10 元预算，核验真实账单、Gemini Bearer 认证、幂等键、请求查单、原任务 ID 与下载跳转。PowerShell 本地运行 `$env:AITTCO_WORKBENCH='1'; npx electron .`。Vite 的 desktop:dev 不提供运行和凭据桥。
 3. [模型 M0/M1](superpowers/plans/2026-12-23-workbench-models.md)已修复 Messages 思考块，GPT 复测通过。本站 48 笔已对账，勿重复付费测试。下一步需隔离组的受限和撤销凭据、三条渠道最终上游路由及商业授权材料。Codex 仅验证转发前中断，上游中断另验。主进程 `providers/verified.cjs` 新增线路清单为空，不能根据模型名推定协议。未有条件时继续离线项目授权和[创作 C1](superpowers/plans/2026-12-23-workbench-media.md)四工作区重启与补播测试。保留之前的 Web、视频、图库和 Agent 行为。
 4. 后续按[联调和发布计划](superpowers/plans/2026-12-23-workbench-delivery.md)分别验证界面、真实任务及三平台安装升级。用户已授权日常开发分支提交和推送。合并或推送到主分支、生产部署、创建或推送正式标签、正式发布与清单切换均需另行明确同意。
