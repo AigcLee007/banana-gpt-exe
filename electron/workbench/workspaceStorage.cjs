@@ -59,7 +59,8 @@ function workspaceSize(data) {
 function workspaceStorage(db, storage, scope, key) {
   db.exec(`CREATE TABLE IF NOT EXISTS workspace_seed(id INTEGER PRIMARY KEY CHECK(id=1), sealed BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS workspace_snapshots(owner TEXT PRIMARY KEY, sealed BLOB NOT NULL);
-    CREATE TABLE IF NOT EXISTS workspace_histories(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL)`)
+    CREATE TABLE IF NOT EXISTS workspace_histories(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspace_agents(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL)`)
   const unseal = bytes => storage.decryptString(Buffer.from(bytes))
   function seal(plain) {
     const bytes = storage.encryptString(plain)
@@ -114,6 +115,19 @@ function workspaceStorage(db, storage, scope, key) {
     histories = loaded
     index = record.version >= 2 ? metadata : null
     total = length
+    // The main process can receive a final response just before a renderer exits.
+    // Only repair the same still-running prompt. Never issue another network call.
+    let repaired = false
+    for (const task of record.data.tasks) {
+      const last = task.turns.at(-1)
+      if (last?.status !== 'running') continue
+      const state = checkpoint(task.project, task.id)
+      if (state?.status === 'done' && state.turn === task.turns.length && state.completed) {
+        task.turns[task.turns.length - 1] = { ...last, answer: state.completed, status: 'done', error: '' }
+        repaired = true
+      }
+    }
+    if (repaired && workspaceSize(record.data)) write(record.data)
     return record.data
   }
   function write(data) {
@@ -269,8 +283,32 @@ function workspaceStorage(db, storage, scope, key) {
     else db.prepare('INSERT OR REPLACE INTO creation_drafts VALUES(?,?)').run(ref, seal(JSON.stringify({ref,value})))
     return null
   }
+  // Private to the task runner. A renderer cannot submit arbitrary checkpoint data.
+  function taskHistory(task) {
+    const history = histories.get(task)
+    return history ? materialize({ ...history, last: { ...history.last } }) : []
+  }
+  function checkpoint(project, task, value) {
+    if (!id(project) || !id(task)) throw Error('BAD_REQUEST')
+    const ref = createHmac('sha256', seed).update(JSON.stringify(['agent', owner, project, task])).digest('hex')
+    const history = histories.get(task)
+    const link = history && createHmac('sha256', seed)
+      .update(JSON.stringify([ref, history.count, history.last.prompt])).digest('hex')
+    if (value === undefined) {
+      const row = db.prepare('SELECT sealed FROM workspace_agents WHERE ref=?').get(ref)
+      if (!row) return null
+      const stored = JSON.parse(unseal(row.sealed))
+      if (stored.ref !== ref) throw Error('CREDENTIAL_UNAVAILABLE')
+      if (history && stored.link !== link) return null
+      return stored.value
+    }
+    if (!history || history.count !== value.turn) throw Error('BAD_REQUEST')
+    const plain = JSON.stringify({ ref, link, value })
+    if (Buffer.byteLength(plain) > 4 * 1024 * 1024 || plain.includes(key)) throw Error('BAD_REQUEST')
+    db.prepare('INSERT OR REPLACE INTO workspace_agents VALUES (?,?)').run(ref, seal(plain))
+  }
   // Opaque renderer namespace for local media. Never accept it as a main-process grant.
   const mediaPartition = createHmac('sha256', seed).update('local-media:' + owner).digest('hex')
-  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft }
+  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint }
 }
 module.exports = { workspaceStorage }
