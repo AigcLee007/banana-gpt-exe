@@ -71,7 +71,7 @@ const reads = [
   tool('list_project', '递归列出当前项目相对路径。根目录 folder 填空字符串，offset 首次为 0，再用 next。', {
     folder: string(240), offset: integer(2000),
   }),
-  tool('search_project', '在本轮项目可读文本中按字面检索，最多返回 20 条匹配行。', {
+  tool('search_project', '在本轮项目可读文本中按字面检索，最多返回 20 条匹配行。用结果中的 offset 调用 read_file 定位。', {
     query: { ...string(80), minLength: 1, pattern: '\\S' },
   }),
   tool('read_file', '读取相对路径 UTF-8 文件和 version。offset 首次为 0，后续用 next。路径用 / 分隔。', {
@@ -219,6 +219,7 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
       }
       case 'search_project': {
         const data = await files.search(args.query, signal)
+        data.matches = data.matches.map(({ path, line, excerpt, offsets }) => ({ path, line, excerpt, offset: offsets.at(-1) }))
         return [data, `找到 ${data.matches.length} 处匹配`]
       }
       case 'read_file': {

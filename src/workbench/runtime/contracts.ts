@@ -12,7 +12,7 @@ export type CodeList = {
 }
 export type CodeFile = { path: string; version: string; text: string; next: number | null }
 export type CodeSearch = {
-  matches: { path: string; line: number; excerpt: string }[]
+  matches: { path: string; line: number; excerpt: string; version: string; position: number; length: number; offsets: number[] }[]
   skipped: number
   truncated: boolean
 }

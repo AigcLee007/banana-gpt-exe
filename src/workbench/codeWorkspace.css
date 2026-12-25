@@ -116,6 +116,7 @@
 #atstudio .ats-patch span[data-sign='@'] { color: var(--ac); background: var(--lav); }
 #atstudio .ats-diff-card > p { padding: 0 12px; }
 #atstudio .ats-code-browser form { display: flex; gap: 10px; }
+#atstudio .ats-code-browser mark { background: #ffe083; color: #382604; border-radius: 2px; }
 #atstudio .ats-code-browser input {
   flex: 1;
   padding: 7px 10px;

@@ -76,6 +76,26 @@ it('respects page boundaries for supplementary characters and rejects invalid of
   }
 })
 
+it('locates literal matches across pages, mixed line endings and surrogate pairs with a stable file version', async () => {
+  const { root, files } = await fixture()
+  const path = 'example.txt'
+  const query = 'SUM(2,3)'
+  const text = 'a'.repeat(7999) + '🐈\r\nİ xx\rsum(2,3)\n' + 'b'.repeat(7977) + query
+  writeFileSync(join(root, path), '\ufeff' + text)
+  const { matches } = await files.search(query)
+  const { version } = await files.read(path)
+  expect(matches).toHaveLength(2)
+  expect(matches[0]).toMatchObject({ path, version, line: 3, offsets: [0, 7999], position: text.indexOf('sum(') })
+  expect(matches[1]).toMatchObject({ path, version, line: 4, position: text.lastIndexOf(query) })
+  for (const hit of matches) {
+    const offset = hit.offsets.at(-1)
+    const page = await files.read(path, offset)
+    expect(page.text.slice(hit.position - offset, hit.position - offset + hit.length).toUpperCase()).toBe(query)
+  }
+  writeFileSync(join(root, path), text + 'changed')
+  expect((await files.read(path)).version).not.toBe(matches[0].version)
+})
+
 it.runIf(win)('preserves BOM, CRLF and unrelated local edits, creates new files only when absent', async () => {
   const { root, files } = await fixture()
   const path = 'src/a.js'

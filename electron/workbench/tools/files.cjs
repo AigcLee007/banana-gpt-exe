@@ -28,6 +28,19 @@ function decode(bytes) {
 
 const identity = info => [info.dev, info.ino, info.birthtimeNs].join(':')
 const stamp = info => [identity(info), info.size, info.ctimeNs, info.mtimeNs, info.nlink].join(':')
+const splitsPair = (text, n) => n > 0 && /[\uD800-\uDBFF]/.test(text[n - 1])
+function pageEnd(text, offset) {
+  const end = Math.min(text.length, offset + 8000)
+  return splitsPair(text, end) ? end - 1 : end
+}
+function matchPages(text, position, length) {
+  const offsets = [0]
+  for (let end = pageEnd(text, 0); end < position + length; end = pageEnd(text, offsets.at(-1))) {
+    // Shorten the preceding page if a literal would straddle a boundary.
+    offsets.push(Math.min(end, position))
+  }
+  return offsets
+}
 function inspect(file, dir) {
   const stat = fs.lstatSync(file, { bigint: true })
   if (!stat.ino || stat.isSymbolicLink() || (dir ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1n) ||
@@ -143,10 +156,8 @@ function projectFiles(project, key) {
   async function read(relative, offset = 0) {
     if (!Number.isSafeInteger(offset)) deny()
     const { text, version } = load(relative)
-    const split = n => n > 0 && /[\uD800-\uDBFF]/.test(text[n - 1])
-    if (offset > text.length || offset < 0 || split(offset)) deny()
-    let end = Math.min(text.length, offset + 8000)
-    if (split(end)) end--
+    if (offset > text.length || offset < 0 || splitsPair(text, offset)) deny()
+    const end = pageEnd(text, offset)
     return { path: relative, version, text: text.slice(offset, end), next: text.length > end ? end : null }
   }
   async function collect(signal, visit) {
@@ -166,12 +177,19 @@ function projectFiles(project, key) {
     return { skipped, truncated }
   }
   async function search(query, signal) {
+    if (typeof query !== 'string' || !query.trim() || query.length > 80 || !query.isWellFormed()) deny()
+    const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
     const matches = []
-    const result = await collect(signal, (path, { text }) => {
-      for (const [index, line] of text.split(/\r?\n/).entries()) {
-        const pos = line.toLowerCase().indexOf(query.toLowerCase())
-        if (pos < 0) continue
-        matches.push({ path, line: index + 1, excerpt: line.slice(Math.max(0, pos - 90), pos + 210).toWellFormed() })
+    const result = await collect(signal, (path, { text, version }) => {
+      if (!literal.test(text)) return
+      let line = 1
+      for (const row of text.matchAll(/[^\r\n]+|\r\n|[\r\n]/g)) {
+        if (/^[\r\n]/.test(row[0])) { line++; continue }
+        const hit = literal.exec(row[0])
+        if (!hit) continue
+        const position = row.index + hit.index, length = hit[0].length
+        matches.push({ path, line, version, position, length, offsets: matchPages(text, position, length),
+          excerpt: row[0].slice(Math.max(0, hit.index - 90), hit.index + 210).toWellFormed() })
         if (matches.length >= 20) return false
       }
     })

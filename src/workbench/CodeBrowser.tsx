@@ -4,7 +4,16 @@ import { Icon } from './Icon'
 import { displayedText } from './CodeApproval'
 
 type Props = { session: string; task: string; selection: string }
-type Page = CodeFile & { offsets: number[] }
+type Match = CodeSearch['matches'][number]
+type Page = CodeFile & { offsets: number[]; match?: Match }
+
+function PageText({ page }: { page: Page }) {
+  const { match, offsets, text } = page
+  if (!match || offsets.length !== match.offsets.length) return displayedText(text) || '（空文件）'
+  const start = match.position - offsets.at(-1)!
+  return <>{displayedText(text.slice(0, start))}<mark>{displayedText(text.slice(start, start + match.length))}</mark>
+    {displayedText(text.slice(start + match.length))}</>
+}
 
 export function CodeBrowser({ session, task, selection }: Props) {
   const [directory, setDirectory] = useState<CodeList & { folder: string; offset: number }>()
@@ -27,7 +36,7 @@ export function CodeBrowser({ session, task, selection }: Props) {
       if (ticket.current !== turn) return
       setPage(undefined)
       setError(String(reason).endsWith('PROJECT_UNAVAILABLE') ? '目录已失效，请重新选择。' :
-        String(reason).endsWith('CODE_WRITE_CONFLICT') ? '文件已变化，请重新打开。' :
+        String(reason).endsWith('CODE_WRITE_CONFLICT') ? '文件已变化，请重新打开或再次查找。' :
           '无法读取。请选择不含敏感信息、大小不超过 512 KiB 的 UTF-8 文件。')
     } finally { if (ticket.current === turn) setBusy(false) }
   }
@@ -35,10 +44,13 @@ export function CodeBrowser({ session, task, selection }: Props) {
     const data = await bridge.codeView(session, task, { selection, kind: 'list', folder, offset })
     return () => { setDirectory({ ...data, folder, offset }); setPage(undefined); setSearch(undefined) }
   })
-  const readFile = (path: string, offsets = [0], version?: string) => request(async () => {
-    const data = await bridge.codeView(session, task, { selection, kind: 'read', path, offset: offsets.at(-1)! })
+  const readFile = (path: string, offsets = [0], version?: string, match?: Match) => request(async () => {
+    const offset = offsets.at(-1)!
+    const data = await bridge.codeView(session, task, { selection, kind: 'read', path, offset })
     if (version && version !== data.version) throw Error('CODE_WRITE_CONFLICT')
-    return () => setPage({ ...data, offsets })
+    const next = match?.offsets[offsets.length] ?? data.next
+    const text = next === null ? data.text : data.text.slice(0, next - offset)
+    return () => setPage({ ...data, offsets, match, next, text })
   })
   const find = () => request(async () => {
     const data = await bridge.codeView(session, task, { selection, kind: 'search', query: query.trim() })
@@ -54,6 +66,7 @@ export function CodeBrowser({ session, task, selection }: Props) {
     if (box) {
       box.querySelector('pre')?.scrollTo(0, 0)
       box.scrollIntoView({ block: 'nearest' })
+      box.querySelector('mark')?.scrollIntoView({ block: 'center', inline: 'nearest' })
     }
   }, [page])
   return <section className="ats-code-browser" aria-label="项目文件">
@@ -69,22 +82,23 @@ export function CodeBrowser({ session, task, selection }: Props) {
         <button aria-label="重新打开文件" disabled={busy} onClick={() => void readFile(page.path)}><Icon name="refresh" /></button>
         <button aria-label="关闭文件" onClick={() => { ticket.current++; setBusy(false); setPage(undefined) }}><Icon name="close" /></button>
       </div>
-      <pre dir="ltr" tabIndex={0}>{displayedText(page.text) || '（空文件）'}</pre>
+      <pre dir="ltr" tabIndex={0}><PageText page={page} /></pre>
       <div className="ats-code-row">
-        <small>UTF-8 · 第 {page.offsets.length} 页{page.next !== null && ' · 还有后文'}</small>
+        <small>UTF-8 · 第 {page.offsets.length} 页{page.match?.offsets.length === page.offsets.length &&
+          ` · 命中第 ${page.match.line} 行`}{page.next !== null && ' · 还有后文'}</small>
         {page.offsets.length > 1 && <button disabled={busy} onClick={() =>
-          void readFile(page.path, page.offsets.slice(0, -1), page.version)}>上一页</button>}
+          void readFile(page.path, page.offsets.slice(0, -1), page.version, page.match)}>上一页</button>}
         {page.next !== null && <button disabled={busy} onClick={() =>
-          void readFile(page.path, [...page.offsets, page.next!], page.version)}>下一页</button>}
+          void readFile(page.path, [...page.offsets, page.next!], page.version, page.match)}>下一页</button>}
       </div>
     </section>}
     {search ? <>
       <div className="ats-code-row"><bdi>“{search.query}” · {search.matches.length} 处匹配</bdi>
         <button disabled={busy} onClick={() => { setSearch(undefined); setPage(undefined) }}>返回文件</button></div>
-      {search.matches.map(({ path, line, excerpt }) =>
-        <button className="ats-source-match" key={path + ':' + line} aria-label={`打开 ${path} 第 ${line} 行`}
-          disabled={busy} onClick={() => void readFile(path)}>
-          <bdi>{path} · 第 {line} 行</bdi><code>{displayedText(excerpt)}</code>
+      {search.matches.map(hit =>
+        <button className="ats-source-match" key={hit.path + ':' + hit.line} aria-label={`打开 ${hit.path} 第 ${hit.line} 行`}
+          disabled={busy} onClick={() => void readFile(hit.path, hit.offsets, hit.version, hit)}>
+          <bdi>{hit.path} · 第 {hit.line} 行</bdi><code>{displayedText(hit.excerpt)}</code>
         </button>)}
       {(search.truncated || search.skipped > 0) && <p>跳过 {search.skipped} 个不可读文件。
         {search.truncated && '已达到扫描或 20 条结果上限。'}</p>}
