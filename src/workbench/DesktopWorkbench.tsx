@@ -1,3 +1,4 @@
+import { Studio, type Mode } from './creation/Studio'
 import { useMemo, useState } from 'react'
 import { toolSessions } from './toolSessions'
 import { desktopExamples } from './desktopExamples'
@@ -61,6 +62,7 @@ function FolderEntries({ preview, previous }: ReturnType<typeof useTextWorkspace
 }
 
 export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setPrompt }: Props) {
+  const [mode, navigate] = useState<Mode>()
   const theme = useStore((s) => s.settings.theme)
   const [connecting, setConnecting] = useState(false)
   const [generation, setGeneration] = useState(0)
@@ -84,6 +86,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const connect = () => { setChoice(undefined); setConnecting(true) }
   function create(project: string, name?: string) {
     setChoice(undefined)
+    navigate(undefined)
     workspace.create(project, name)
   }
 
@@ -121,6 +124,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         </div>
       )}
       <Workbench
+        mode={mode}
+        navigate={navigate}
+        editor={<Studio key={JSON.stringify([profileId,generation,session,replayTask])} mode={mode} navigate={navigate}
+          draft={active?.draft ?? prompt} classic={kind => onLegacy(kind === 'image' ? 'gallery' : 'video')} />}
         onConnection={window.workbench ? connect : undefined}
         onNew={active ? () => create(active.project) : undefined}
         text={login?.persistent ? {
@@ -153,11 +160,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         }
         projects={snapshot && <ProjectTree key={session} data={snapshot} create={create} rename={workspace.rename} projectAction={(id, action) => {
           if (action === 'restore' || (action === 'archive' && active?.project === id)) setChoice(undefined)
+          navigate(undefined)
           workspace.projectAction(id, action)
         }} archive={(id, archived) => {
           if (!archived || active?.id === id) setChoice(undefined)
+          navigate(undefined)
           workspace.archive(id, archived)
         }} select={id => {
+          navigate(undefined)
           if (active?.id === id) return
           workspace.select(id)
           setChoice(undefined)
@@ -174,11 +184,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           {active?.turns.length ? <TextTimeline key={active.id} conversation={active} /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>
             <p>{login?.persistent ? '选择文本模型，在工作台开始对话。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
-            <button title="打开经典图片编辑器，可从左上角返回工作台" onClick={() => onLegacy('gallery')}>
+            <button onClick={() => navigate('image')}>
               <Icon name="image" />
               图片创作
             </button>
-            <button title="打开经典视频编辑器，可从左上角返回工作台" onClick={() => onLegacy('video')}>
+            <button onClick={() => navigate('video')}>
               <Icon name="video" />
               视频创作
             </button>

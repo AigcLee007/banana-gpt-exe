@@ -198,6 +198,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
         ).toBe(true)
       }
       await open.click()
+      await page.getByRole('button', { name: '经典视频编辑器' }).click()
       await expect(page.locator('[data-video-workspace]')).toBeVisible()
       if (interrupted) {
         const card = page.locator('[data-video-task="historical"]')
@@ -254,6 +255,7 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
       await page.reload()
       await expect(open).toBeVisible()
       await open.click()
+      await page.getByRole('button', { name: '经典视频编辑器' }).click()
       await expect(page.locator('[data-video-workspace]')).toBeVisible()
       expect(await result()).toEqual(expected)
       const calls = await app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls'))

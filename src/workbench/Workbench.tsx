@@ -35,6 +35,9 @@ type Props = {
     picker: ReactNode
     onStop: () => void
   }
+  editor?: ReactNode
+  mode?: 'image' | 'video'
+  navigate?: (mode?: 'image' | 'video') => void
   onNew?: () => void
   decorations?: ReactNode
   ready?: boolean
@@ -68,9 +71,10 @@ export function Workbench(props: Props) {
   }
   function renderPanel(id: Panel) {
     const content = props.panels[id]
-    return typeof content === 'function' ? content(locateSnippet, panel === id) : content
+    return typeof content === 'function' ? content(locateSnippet, !props.mode && panel === id) : content
   }
   function start() {
+    props.navigate?.()
     setMenu(null)
     setView('both')
     if (props.onNew) props.onNew()
@@ -96,6 +100,7 @@ export function Workbench(props: Props) {
     }
   }, [setPrompt, props.onNew])
   function open(next: Panel) {
+    props.navigate?.()
     setPanel(next)
     if (view === 'chat') setView('both')
   }
@@ -123,18 +128,19 @@ export function Workbench(props: Props) {
               className="ats-n"
               onClick={() => {
                 setView('both')
+                props.navigate?.()
                 setPanel('browser')
               }}
-              aria-current="page"
+              aria-current={props.mode ? undefined : "page"}
             >
               <Icon name="desk" />
               工作台
             </button>
-            <button className="ats-n" title="打开经典图片编辑器，可从左上角返回工作台" onClick={() => props.onLegacy('gallery')}>
+            <button className="ats-n" aria-current={props.mode === 'image' ? "page" : undefined} onClick={() => props.navigate ? props.navigate('image') : props.onLegacy('gallery')}>
               <Icon name="image" />
               图片创作
             </button>
-            <button className="ats-n" title="打开经典视频编辑器，可从左上角返回工作台" onClick={() => props.onLegacy('video')}>
+            <button className="ats-n" aria-current={props.mode === 'video' ? "page" : undefined} onClick={() => props.navigate ? props.navigate('video') : props.onLegacy('video')}>
               <Icon name="video" />
               视频创作
             </button>
@@ -185,13 +191,14 @@ export function Workbench(props: Props) {
             <button
               className="ats-icon"
               onClick={() => setView(view === 'both' ? 'chat' : 'both')}
-              aria-label="切换预览区"
+              hidden={!!props.mode} aria-label="切换预览区"
             >
               <Icon name="split" />
             </button>
             {props.decorations}
           </header>
-          <div className="ats-work" data-wb="work">
+          {props.editor}
+          <div className="ats-work" hidden={!!props.mode} data-wb="work">
             <main className="ats-chat" data-wb="chat">
               <div className="ats-timeline" data-wb="timeline" ref={timeline}>
                 {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}

@@ -74,6 +74,10 @@ for (const enabled of [false, true])
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1024, 700))
       for (const name of ['图片创作', '视频创作', '打开经典 Agent']) {
         await win.locator('[data-wb="nav"],[data-wb="top"]').getByRole('button', { name }).click()
+        if (name !== '打开经典 Agent') {
+          await expect(shell).toBeVisible()
+          await win.getByRole('button', { name: `经典${name.slice(0,2)}编辑器` }).click()
+        }
         await expect(back).toBeVisible()
         await win.locator('header.safe-area-top').screenshot({ path: info.outputPath(`${name}.png`) })
         await expect(back).toBeInViewport({ ratio: 1 })

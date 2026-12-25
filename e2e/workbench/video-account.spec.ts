@@ -35,6 +35,7 @@ test('native H3 requires an explicit account choice after key rotation', async (
     await connect('fixture-video-1111')
     expect(await calls()).toEqual(['GET /v1/models 1111'])
     await open.click()
+    await page.getByRole('button', { name: '经典视频编辑器' }).click()
     await page.getByRole('textbox',{name:'视频提示词'}).fill('A quiet river')
     const checkbox = page.getByRole('checkbox',{name:'使用工作台密钥'})
     await expect(checkbox).not.toBeChecked()

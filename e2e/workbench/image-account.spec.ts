@@ -91,6 +91,7 @@ for (const [model,path] of [
     await connect('offline-image-1111')
     expect(await calls()).toEqual(['GET /v1/models 1111'])
     await open.click()
+    await page.getByRole('button', { name: '经典图片编辑器' }).click()
     const billing = page.locator('[data-image-billing]')
     await billing.getByRole('checkbox').check({timeout:7000})
     await expect(billing).toContainText('1111')
