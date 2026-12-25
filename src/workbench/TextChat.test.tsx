@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { TextTimeline } from './TextChat'
+import { conversationMarkdown, TextTimeline } from './TextChat'
 import type { TextTask } from './runtime/contracts'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -49,4 +49,22 @@ it('hands only the selected prompt to the draft editor, preserving line breaks',
   button('复用提问').click()
   expect(reuse.mock.calls).toEqual([['第一问\n第二行']])
   expect(conversation.draft).toBe('未发草稿')
+})
+
+it('exports only visible prompts and answers in order with incomplete status', () => {
+  const md = conversationMarkdown({ ...conversation, turns: [...conversation.turns,
+    { prompt: '第三问', answer: '', status: 'error', error: '诊断详情' },
+  ] })
+  expect(md).toContain(answer)
+  expect(md).toMatch(/第一问[^]*第二问[^]*回复中[^]*部分结果[^]*第三问[^]*未完成/)
+  expect(md).not.toMatch(/诊断详情|未发草稿|task-id|project-id/)
+})
+
+it('downloads a Markdown file using a generated local URL', () => {
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  renderTimeline()
+  button('导出 Markdown').click()
+  const anchor = click.mock.instances[0] as unknown as HTMLAnchorElement
+  expect(anchor.href).toMatch(/^blob:/)
+  expect(anchor.download).toMatch(/^艾特智绘对话-\d+\.md$/)
 })

@@ -3,6 +3,16 @@
   gap: 8px;
   margin-top: 8px;
 }
+#atstudio .ats-chat-tools {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--bg);
+  margin-bottom: 12px;
+}
+#atstudio .ats-chat-tools button,
 #atstudio .ats-turn-actions button {
   display: inline-flex;
   align-items: center;
@@ -11,4 +21,5 @@
   font-size: var(--xs);
   color: var(--sub);
 }
+#atstudio .ats-chat-tools button:hover,
 #atstudio .ats-turn-actions button:hover { color: var(--ac); background: var(--soft); }

@@ -80,6 +80,25 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
   </div>
 }
 
+export function conversationMarkdown({ turns }: TextTask) {
+  return '# 艾特智绘对话\n\n' + turns.map(({ prompt, answer, status }, index) => {
+    const state = status === 'running' ? '（回复中）' : status === 'error' ? '（未完成）' : ''
+    return `## 第 ${index + 1} 轮 · 提问\n\n${prompt}\n\n### 艾特智绘${state}\n\n${answer}`
+  }).join('\n\n') + '\n'
+}
+
+function exportConversation(conversation: TextTask) {
+  const link = document.createElement('a')
+  const url = URL.createObjectURL(new Blob([conversationMarkdown(conversation)], { type: 'text/markdown;charset=utf-8' }))
+  link.href = url
+  link.download = `艾特智绘对话-${Date.now()}.md`
+  try {
+    link.click()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
 export function TextTimeline({ conversation, onReuse }: { conversation: TextTask; onReuse?: (text: string) => void }) {
   const end = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -93,6 +112,10 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
     if (follow.current) end.current?.scrollIntoView({ block: 'nearest' })
   }, [conversation])
   return <>
+    <div className="ats-chat-tools">
+      <button type="button" onClick={() => exportConversation(conversation)}
+        title="以 Markdown 明文保存当前提问和回复，不含草稿">导出 Markdown</button>
+    </div>
     {conversation.turns.map((round, index) => {
       const answer = round.answer
       const blocks = completedBlocks(round)
