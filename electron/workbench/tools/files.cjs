@@ -2,7 +2,8 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
-const { execFileSync } = require('node:child_process')
+const { execFile } = require('node:child_process')
+const exec = require('node:util').promisify(execFile)
 const { validPart } = require('../projects.cjs')
 
 const limit = 512 * 1024
@@ -49,7 +50,7 @@ function inspect(file, dir) {
   return stat
 }
 
-function mutate(target, expected, bytes) {
+async function mutate(bytes, prepare) {
   if (!native || !fs.existsSync(compiler)) deny('CODE_WRITE_DISABLED')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aittco-write-'))
   const exe = path.join(dir, 'Writer.exe')
@@ -58,14 +59,27 @@ function mutate(target, expected, bytes) {
   const options = { cwd: dir, windowsHide: true, timeout: 10000, maxBuffer: 16384,
     encoding: 'utf8', env: { SystemRoot, windir, TEMP, TMP } }
   try {
-    fs.writeFileSync(source, fs.readFileSync(path.join(__dirname, 'WindowsFiles.cs')), { flag: 'wx' })
-    execFileSync(compiler, ['/nologo', '/noconfig', '/platform:x64', '/out:Writer.exe', 'WindowsFiles.cs'], options)
-    const input = [Buffer.from(target.file).toString('base64'), target.parents, expected.id,
+    try {
+      fs.writeFileSync(source, fs.readFileSync(path.join(__dirname, 'WindowsFiles.cs')), { flag: 'wx' })
+      await exec(compiler, ['/nologo', '/noconfig', '/platform:x64', '/out:Writer.exe', 'WindowsFiles.cs'], options)
+    } catch { deny('CODE_WRITE_DISABLED') }
+    // Re-read and re-authorize on the main thread after the compiler yields.
+    // Do not yield again until the checked request has been handed off.
+    const expected = prepare()
+    const input = [Buffer.from(expected.file).toString('base64'), expected.parents, expected.id,
       expected.raw ? createHash('sha256').update(expected.raw).digest('base64') : '',
       bytes === null ? 'remove' : bytes.toString('base64'), ''].join('\n')
-    return execFileSync(exe, [], { ...options, input }).trim()
-  } catch {
-    deny('CODE_WRITE_CONFLICT')
+    return await new Promise((resolve, reject) => {
+      const child = execFile(exe, [], options, (error, stdout) => {
+        if (!error) return resolve(stdout.trim())
+        if (error.code === 6) return reject(Error('CODE_WRITE_DISABLED'))
+        if ([2, 3, 4, 5].includes(error.code)) return reject(Error('CODE_WRITE_CONFLICT'))
+        reject(Error('CODE_WRITE_UNKNOWN'))
+      })
+      // An early native refusal can close the pipe before a large write ends.
+      child.stdin.on('error', () => {})
+      child.stdin.end(input)
+    })
   } finally {
     for (const file of [exe, source]) { try { fs.unlinkSync(file) } catch {} }
     try { fs.rmdirSync(dir) } catch {}
@@ -227,18 +241,37 @@ function projectFiles(project, key) {
     if (decoded.bom !== current.bom || decoded.text !== after) deny()
     return { path, version, parent: digest(current.parents), before, after, bom: current.bom }
   }
-  function write(change, undo) {
+  async function write(change, undo, check = () => {}) {
     const expected = undo ? change.afterVersion : change.version
-    const file = load(change.path, expected === 'new')
-    if (expected !== file.version || change.parent !== digest(file.parents) ||
-        file.text !== (undo ? change.after : change.before) || file.bom !== change.bom) deny('CODE_WRITE_CONFLICT')
+    function confirmed() {
+      check()
+      const file = load(change.path, expected === 'new')
+      if (expected !== file.version || change.parent !== digest(file.parents) ||
+          file.text !== (undo ? change.after : change.before) || file.bom !== change.bom) deny('CODE_WRITE_CONFLICT')
+      return file
+    }
     const remove = undo && change.version === 'new'
     const raw = remove ? null : Buffer.from((change.bom ? '\ufeff' : '') + (undo ? change.before : change.after))
-    const id = mutate(file, file, raw)
-    if (remove) return null
-    const saved = load(change.path)
-    if (saved.id !== id || !saved.raw.equals(raw)) deny('CODE_WRITE_CONFLICT')
-    return saved.version
+    let dispatched = false
+    try {
+      confirmed()
+      const id = await mutate(raw, () => {
+        const latest = confirmed()
+        dispatched = true
+        return latest
+      })
+      // The helper may already have committed. Complete verification even if
+      // cancellation arrived in flight. Never automatically repeat a write.
+      if (remove) return null
+      const saved = load(change.path)
+      if (saved.id !== id || !saved.raw.equals(raw)) deny('CODE_WRITE_UNKNOWN')
+      return saved.version
+    } catch (error) {
+      if (!dispatched || error.message === 'CODE_WRITE_DISABLED')
+        throw Object.assign(Error(error.message), { beforeWrite: true })
+      if (error.message === 'CODE_WRITE_CONFLICT') throw error
+      deny('CODE_WRITE_UNKNOWN')
+    }
   }
   return { rootId, list, read, search, propose, snapshot, verify, writable: Boolean(native && fs.existsSync(compiler)),
     // Main-process Git comparison only. Missing and unreadable are different.
@@ -246,7 +279,7 @@ function projectFiles(project, key) {
       const file = load(relative, true)
       return file.id === 'new' ? null : originalText(file)
     },
-    apply: async change => write(change, false), restore: async point => write(point, true) }
+    apply: (change, check) => write(change, false, check), restore: (point, check) => write(point, true, check) }
 }
 
 module.exports = { projectFiles, safePath, decode, originalText, sensitive }

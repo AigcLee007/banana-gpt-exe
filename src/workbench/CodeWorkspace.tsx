@@ -131,6 +131,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline, revi
       setNotice(!result.length ? '已取消撤销或确认已过期。' : `已撤销 ${undone.length} 个文件的改动。`)
       const rest = result.filter(c => c.status !== 'undone')
       if (rest.length) setWarning(rest.map(c => `${c.path}（${c.status === 'conflict' ? '冲突，已保留' :
+        c.status === 'unavailable' ? '无法启用 NTFS 文件事务或系统编译器，未撤销' :
         c.status === 'skipped' ? '未执行' : '结果未确认，请核对文件'}）`).join('、'))
     } catch {
       setWarning('未能确认撤销结果。请重新核对文件和冲突状态。')

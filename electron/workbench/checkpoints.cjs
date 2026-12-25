@@ -59,7 +59,7 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return history
   }
-  async function apply(runId, callId, proposal, groupId = runId) {
+  async function apply(runId, callId, proposal, groupId = runId, check = () => {}) {
     // Fold edits only across an exact version chain. An intervening manual
     // change starts a new undo point and is never folded into our own patch.
     const previous = recent().find(item => item.kind === 'edit' && item.path === proposal.path)
@@ -68,7 +68,14 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     // and approvals are unique to the current (possibly resumed) execution.
     const item = begin(groupId, callId, { kind: 'edit', ...proposal,
       ...(chained ? { before: previous.before, version: previous.version } : {}) }, runId)
-    const afterVersion = await files.apply(proposal)
+    let afterVersion
+    try { afterVersion = await files.apply(proposal, check) }
+    catch (error) {
+      // A provably unlaunched edit needs only its replay token. Preserve the
+      // previous valid checkpoint, including when this was a chained edit.
+      if (error.beforeWrite) update(item, { kind: 'folded', status: 'skipped', before: undefined, after: undefined })
+      throw error
+    }
     if (!chained) update(item, { status: 'ready', afterVersion })
     else {
       // Only compact the superseded body once its successor can restore the
@@ -163,10 +170,20 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
         break
       }
       try {
-        await files.restore(item)
+        await files.restore(item, check)
         update(pending, { status: 'undone' })
         results.push({ id, path, status: 'undone' })
-      } catch { results.push({ id, path, status: 'unknown' }) }
+      } catch (error) {
+        let status = 'unknown'
+        if (error.beforeWrite) {
+          try {
+            update(pending, { status: 'ready' })
+            status = error.message === 'CODE_WRITE_CONFLICT' ? 'conflict' :
+              error.message === 'CODE_WRITE_DISABLED' ? 'unavailable' : 'skipped'
+          } catch { /* The claim is still uncertain. Keep it non-replayable. */ }
+        }
+        results.push({ id, path, status })
+      }
     }
     return results
   }

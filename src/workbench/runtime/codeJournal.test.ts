@@ -82,6 +82,32 @@ it('marks interruptions as unknown without replaying an unverified file edit or 
   expect(() => journal.beginCommand('r', 'c', { program: 'node', args: ['test-login'] })).toThrow()
 })
 
+it.runIf(win)('discards a cancelled proposal before launch and leaves a cancelled undo available for a new confirmation', async () => {
+  const { open, root, edit } = await fixture()
+  const journal = open()
+  const change = await edit('= 1', '= 2')
+  let allowed = true
+  const check = () => { if (!allowed) throw Error('STALE_PROFILE') }
+  const pending = journal.apply('r', 'first', change, 'r', check)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  allowed = false
+  await expect(pending).rejects.toThrow('STALE_PROFILE')
+  expect((await open().review()).changes).toHaveLength(0)
+  expect(readFileSync(join(root, 'app.js'), 'utf8')).toBe(change.before)
+  await expect(journal.apply('r', 'first', change)).rejects.toThrow()
+  allowed = true
+  await journal.apply('r', 'second', change, 'r', check)
+  const { changes } = await journal.review()
+  const undo = journal.undo('r', [changes[0].id], check)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  allowed = false
+  expect(await undo).toMatchObject([{ status: 'skipped' }])
+  expect(readFileSync(join(root, 'app.js'), 'utf8')).toBe(change.after)
+  expect((await open().review()).changes).toMatchObject([{ status: 'ready' }])
+  expect(await journal.undo('r', [changes[0].id])).toMatchObject([{ status: 'undone' }])
+  expect(readFileSync(join(root, 'app.js'), 'utf8')).toBe(change.before)
+}, 30000)
+
 it('retains the whole change list and command history when the combined diff exceeds the display budget', async () => {
   const { open, files } = await fixture()
   files.apply = async () => 'verified'

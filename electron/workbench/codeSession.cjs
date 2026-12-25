@@ -90,6 +90,8 @@ const run = tool('run_command', '申请在隔离快照中运行 Node。args 用 
 })
 const errors = {
   CODE_WRITE_CONFLICT: '文件版本变化或不可写，请重新读取并核对，勿覆盖人工修改。',
+  CODE_WRITE_DISABLED: '当前无法启用安全写入。请检查 Windows x64、NTFS 文件事务和系统 .NET 编译器，未写入文件。',
+  CODE_WRITE_UNKNOWN: '写入结果未确认，请核对本机文件和变更记录，勿自动重试。',
   CODE_EDIT_AMBIGUOUS: '找不到唯一原文，请重新读取文件并提供更多上下文。',
   CODE_SNAPSHOT_LIMIT: '项目快照超过限制，未运行。请缩小项目范围。',
   INVALID_COMMAND: '仅支持隔离 Node 测试、语法检查和项目脚本。',
@@ -185,6 +187,7 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
     const approvalId = queue.request(action, gates(tool, signal))
     if (!approvalId) throw Error('WORKBENCH_DENIED')
     const expires = Date.now() + 60000
+    const deadline = performance.now() + 60000
     const reply = await new Promise((resolve, reject) => {
       const finish = value => {
         pending = undefined
@@ -207,8 +210,15 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
     }
     // Fetch fresh model entitlement without sending any project bytes.
     await authorize(signal)
-    current(signal)
-    if (Date.now() >= expires || !budget()) throw Error('CODE_REJECTED')
+    const recheck = () => {
+      current(signal)
+      if (Date.now() >= expires || performance.now() >= deadline || !budget()) {
+        rejected.add(fingerprint)
+        throw Error('CODE_REJECTED')
+      }
+    }
+    recheck()
+    return recheck
   }
   async function dispatch({ id, name, args }, signal) {
     current(signal)
@@ -237,13 +247,13 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
         const proposal = await files.propose(args)
         const diff = patch(proposal.before, proposal.after)
         if (diff.truncated || !diff.diff) throw Error('CODE_DIFF_LIMIT')
-        await ask(id, 'patch', { path: args.path, find: args.find, replace: args.replace },
+        const recheck = await ask(id, 'patch', { path: args.path, find: args.find, replace: args.replace },
           `${proposal.parent}:${proposal.version}`, { kind: 'edit', path: args.path, created: args.version === 'new', ...diff }, signal)
         current(signal)
         const latest = await files.propose(args)
         if (proposal.parent !== latest.parent || proposal.after !== latest.after) throw Error('CODE_WRITE_CONFLICT')
         current(signal)
-        const version = await journal.apply(runId, id, proposal, groupId)
+        const version = await journal.apply(runId, id, proposal, groupId, recheck)
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
       }
@@ -252,9 +262,9 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
         const snap = await files.snapshot(signal)
         checkSnapshot(snap, cmd.args)
         const range = { files: snap.files.length, skipped: snap.skipped }
-        await ask(id, 'shell', cmd, snap.version, { kind: 'command', ...cmd, ...range, timeoutMs: 15000 }, signal)
+        const recheck = await ask(id, 'shell', cmd, snap.version, { kind: 'command', ...cmd, ...range, timeoutMs: 15000 }, signal)
         if ((await files.snapshot(signal)).version !== snap.version) throw Error('CODE_WRITE_CONFLICT')
-        current(signal)
+        recheck()
         const commandId = journal.beginCommand(runId, id, { ...cmd, ...range })
         const state = { ...cmd, ...range, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: { ...state } })

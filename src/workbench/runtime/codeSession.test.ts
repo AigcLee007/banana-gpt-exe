@@ -213,6 +213,19 @@ it.runIf(win)('never executes after rejection or retries the same action, and re
   expect(existsSync(join(root, 'fix.js'))).toBe(false)
 })
 
+it.runIf(win)('respects stop after accepting an edit while the transaction helper is preparing', async () => {
+  const { job, root, steps, submit, decide, conn, view, bodies } = await setup()
+  steps.push(() => reply(job.model, 'edit_file', proposal))
+  const result = submit(p => {
+    expect(decide(p)).toBe(true)
+    setImmediate(() => conn.cancelAgentText(job.localId))
+  })
+  await expect(result).rejects.toThrow()
+  expect(existsSync(join(root, proposal.path))).toBe(false)
+  expect((await view({ kind: 'review' })).changes).toHaveLength(0)
+  expect(bodies).toHaveLength(1)
+}, 20000)
+
 it.runIf(win).each([false, true])('groups resumed edits while protecting intervening manual changes (%s)', async manual => {
   const { root, job, conn, steps, submit, decide, view, session, frame } = await setup()
   const file = join(root, path)

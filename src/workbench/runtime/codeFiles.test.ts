@@ -116,6 +116,39 @@ it.runIf(win)('preserves BOM, CRLF and unrelated local edits, creates new files 
   expect(existsSync(join(root, create.path))).toBe(false)
 }, 20000)
 
+it.runIf(win)('keeps the main loop responsive and revalidates the file after preparing a transaction', async () => {
+  const { root, files } = await fixture()
+  const path = 'src/a.js'
+  const file = join(root, path)
+  const { version } = await files.read(path)
+  const change = await files.propose({ path, version, find: 'return 1', replace: 'return 2' })
+  const pending = files.apply(change)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  const contentsDuringPreparation = readFileSync(file, 'utf8')
+  writeFileSync(file, '用户在准备期间另存')
+  await expect(pending).rejects.toMatchObject({ message: 'CODE_WRITE_CONFLICT', beforeWrite: true })
+  expect(contentsDuringPreparation).toContain('return 1')
+  expect(readFileSync(file, 'utf8')).toBe('用户在准备期间另存')
+}, 20000)
+
+it.runIf(win)('rechecks directory access after preparation for both creation and restoration', async () => {
+  const { root, project, files } = await fixture()
+  const path = 'new.js'
+  const change = await files.propose({ path, version: 'new', find: '', replace: 'new text' })
+  let allowed = true
+  const pending = files.apply(change, () => { if (!allowed) throw Error('STALE_PROFILE') })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  allowed = false
+  await expect(pending).rejects.toMatchObject({ message: 'STALE_PROFILE', beforeWrite: true })
+  expect(existsSync(join(root, path))).toBe(false)
+  const afterVersion = await files.apply(change)
+  const restoring = files.restore({ ...change, afterVersion })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  project.revoke()
+  await expect(restoring).rejects.toMatchObject({ beforeWrite: true })
+  expect(readFileSync(join(root, path), 'utf8')).toBe('new text')
+}, 30000)
+
 it.runIf(win)('blocks stale writes, swapped directories, changed identity and manual additions on undo', async () => {
   const { root, files, outside } = await fixture()
   const path = 'src/a.js'

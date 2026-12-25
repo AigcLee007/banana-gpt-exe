@@ -46,7 +46,7 @@ export type CodeApproval = { runId: string; approvalId: string; expires: number;
   | { kind: 'command'; program: string; args: string[]; files: number; skipped: number; timeoutMs: number }
 )
 export type UndoRequest = { selection: string; runId: string; ids: string[] }
-export type UndoResult = { id: string; path: string; status: 'undone' | 'conflict' | 'skipped' | 'unknown' }
+export type UndoResult = { id: string; path: string; status: 'undone' | 'conflict' | 'skipped' | 'unavailable' | 'unknown' }
 export interface TaskSubmission {
   localId: string
   session: string

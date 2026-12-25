@@ -11,6 +11,7 @@ using Microsoft.Win32.SafeHandles;
 using Time = System.Runtime.InteropServices.ComTypes.FILETIME;
 
 static class WindowsFiles {
+    sealed class TransactionsUnavailable : Exception { }
     [StructLayout(LayoutKind.Sequential)]
     struct Info {
         public FileAttributes flags;
@@ -51,7 +52,7 @@ static class WindowsFiles {
     static void Mutate(string file, string expected, string digest, byte[] bytes, bool remove) {
         var zero = IntPtr.Zero;
         using (var tx = CreateTransaction(zero, zero, 0, 0, 0, 3000, null)) {
-            if (tx.IsInvalid) throw new IOException();
+            if (tx.IsInvalid) throw new TransactionsUnavailable();
             bool create = expected == "new";
             if (create && remove) throw new IOException();
             string identity;
@@ -84,6 +85,7 @@ static class WindowsFiles {
             if (names.Length < 3 || names.Length != dirs.Length + 2 || names[0].Length != 2 ||
                 names[0][1] != ':' || Path.GetFullPath(path) != path) return 2;
             string current = names[0] + "\\";
+            if (!String.Equals(new DriveInfo(current).DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase)) return 6;
             for (int k = 0; k < dirs.Length; k++) {
                 current = Path.Combine(current, names[k + 1]);
                 var h = CreateFile(current, 0x81, FileShare.Read, IntPtr.Zero, FileMode.Open,
@@ -96,6 +98,8 @@ static class WindowsFiles {
             bool remove = data == "remove";
             Mutate(path, expected, digest, remove ? null : Convert.FromBase64String(data), remove);
             return 0;
+        } catch (TransactionsUnavailable) {
+            return 6;
         } catch (Exception) {
             Console.Error.WriteLine(Marshal.GetLastWin32Error());
             return 5;

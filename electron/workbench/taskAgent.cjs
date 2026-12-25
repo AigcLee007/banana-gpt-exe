@@ -104,7 +104,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           files: ready.map(({ path, created }) => ({ path, created })) })
         current()
         if (approved !== true || performance.now() - start >= 60000) return []
-        const result = await journal.undo(runId, ready.map(item => item.id), current)
+        const result = await journal.undo(runId, ready.map(item => item.id), () => {
+          current()
+          if (performance.now() - start >= 60000) throw Error('STALE_PROFILE')
+        })
         current()
         return merge(result)
       } finally {
