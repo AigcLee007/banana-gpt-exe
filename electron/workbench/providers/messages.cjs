@@ -11,6 +11,7 @@ module.exports = function messages(model, input, session) {
   let partial = '', inputTokens, outputTokens
   const body = { model, messages: input, max_tokens: 4096, stream: true }
   if (session) {
+    if (session.instructions) body.system = session.instructions
     body.messages = [...input, ...session.history]
     body.tools = session.tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
   }

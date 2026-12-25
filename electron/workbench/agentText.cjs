@@ -25,6 +25,12 @@ function valid(job) {
   return true
 }
 
+function holdSuffix(text, key) {
+  let split = text.indexOf(key[0], Math.max(0, text.length - key.length + 1))
+  while (split >= 0 && !key.startsWith(text.slice(split))) split = text.indexOf(key[0], split + 1)
+  return split < 0 ? 0 : text.length - split
+}
+
 async function readStream(response, key, signal, publish, provider) {
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -49,6 +55,8 @@ async function readStream(response, key, signal, publish, provider) {
         if (typeof delta !== 'string') throw Error()
         if (result) {
           if ((preview || delta) && (preview + delta).trim() !== result.text) throw Error()
+          if ((held + delta).includes(key) || result.text.includes(key)) throw Error()
+          if (held || delta) publish(held + delta)
           return result
         }
         preview += delta
@@ -56,9 +64,7 @@ async function readStream(response, key, signal, publish, provider) {
         // Keep any suffix that could be the start of an echoed credential across events.
         const text = held + delta
         if (text.includes(key)) throw Error()
-        let split = text.indexOf(key[0], Math.max(0, text.length - key.length + 1))
-        while (split >= 0 && !key.startsWith(text.slice(split))) split = text.indexOf(key[0], split + 1)
-        held = split < 0 ? '' : text.slice(split)
+        held = text.slice(text.length - holdSuffix(text, key))
         const safe = text.slice(0, text.length - held.length)
         if (safe) publish(safe)
         if (done) {
@@ -93,7 +99,7 @@ function createAgentText(request, selection) {
       if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
       if (toolConfig && classic) throw Error('BAD_REQUEST')
       const controller = new AbortController()
-      const deadline = AbortSignal.timeout(120000)
+      const deadline = AbortSignal.timeout(toolConfig?.mode && toolConfig.mode !== 'chat' ? 300000 : 120000)
       const signal = AbortSignal.any([controller.signal, login, deadline])
       pending.set(localId, controller)
       function check() {
@@ -102,17 +108,24 @@ function createAgentText(request, selection) {
         if (controller.signal.aborted) throw Error('AGENT_CANCELLED')
         if (deadline.aborted) throw Error('TIMEOUT')
       }
-      async function turn(session) {
-        const provider = classic ? classicTools(job) : providers[route.protocol](model, input, session)
+      function assertSafe(text) {
+        if (typeof text !== 'string' || text.includes(key)) throw Error('BAD_AGENT_RESPONSE')
+      }
+      async function post(provider, requestSignal = signal) {
+        check()
         const body = JSON.stringify(provider.body)
-        if (session && (Buffer.byteLength(body) > 1024 * 1024 || body.includes(key))) throw Error('BAD_REQUEST')
-        const models = await fetchModels(key, request, signal)
+        if (toolConfig && Buffer.byteLength(body) > 1024 * 1024) throw Error('CONTEXT_LIMIT')
+        if (toolConfig && body.includes(key)) throw Error('BAD_REQUEST')
+        const models = await fetchModels(key, request, requestSignal)
         check()
         if (!models.some(item => item.id === model)) throw Error('MODEL_UNAVAILABLE')
+        toolConfig?.onRequest?.()
+        check()
+        requestSignal.throwIfAborted()
         let response
         try {
           response = await request(origin + provider.path, {
-            method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal,
+            method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: requestSignal,
             headers: { ...provider.headers, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
             body,
           })
@@ -124,8 +137,13 @@ function createAgentText(request, selection) {
             429: 'RATE_LIMITED', 503: 'AGENT_SERVICE_UNAVAILABLE' }
           throw Error(codes[response.status] || 'AGENT_RESULT_UNKNOWN')
         }
+        return response
+      }
+      async function turn(session) {
+        const provider = classic ? classicTools(job) : providers[route.protocol](model, input, session)
+        const response = await post(provider)
         if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
-          const result = await readStream(response, key, signal, session ? () => {} : publish, provider)
+          const result = await readStream(response, key, signal, session && !toolConfig.stream ? () => {} : publish, provider)
           check()
           return result
         }
@@ -138,7 +156,32 @@ function createAgentText(request, selection) {
         return provider.json(data, key)
       }
       try {
-        if (toolConfig) return await runTools({ route, config: toolConfig, signal, check, turn, key })
+        if (toolConfig?.mode === 'codex') {
+          const { core, instructions, tools, execute, maxCalls, maxRounds, maxTokens, onUsage } = toolConfig
+          if (!core || route.protocol !== 'responses' || !route.engines.includes('codex')) throw Error('CODEX_UNAVAILABLE')
+          const executable = await core.resolve()
+          check()
+          const result = await core.run({
+            executable, instructions, model, input, tools, signal, publish, maxCalls, maxRounds, maxTokens, onUsage, assertSafe,
+            holdSuffix: text => holdSuffix(text, key),
+            async execute(call, lifetime) {
+              check()
+              assertSafe(JSON.stringify(call))
+              const output = await execute(call, lifetime)
+              check()
+              assertSafe(JSON.stringify(output))
+              return output
+            },
+            forward(body, lifetime) {
+              if (body?.model !== model || body.stream !== true || body.store !== false) throw Error('BAD_REQUEST')
+              return post({ body, path: '/v1/responses' }, AbortSignal.any([signal, lifetime]))
+            },
+          })
+          check()
+          assertSafe(result.text)
+          return result
+        }
+        if (toolConfig && toolConfig.mode !== 'chat') return await runTools({ route, config: toolConfig, signal, check, turn, key })
         return await turn()
       } catch (error) {
         check()

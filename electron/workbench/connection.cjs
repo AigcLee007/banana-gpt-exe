@@ -1,5 +1,6 @@
 const { createImages } = require('./imageSubmit.cjs')
 const { createAgentText } = require('./agentText.cjs')
+const { createTaskAgent } = require('./taskAgent.cjs')
 const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
@@ -15,10 +16,11 @@ function sourceFor(task) {
 }
 
 // Never infer protocols from model names. Populate verified only after gateway qualification.
-function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), revoke, folder, projectAssets, bindAsset, removeAsset, waitForProfileStorage }) {
+function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), preview = false, core, revoke, folder, projectAssets, bindAsset, removeAsset, waitForProfileStorage }) {
   // Legacy video recovery is independent of the workbench login. Never substitute
   // the active login for the original task key or persist new keys on auto-resume.
-  const routes = textRoutes(verified)
+  const candidates = preview ? require('./providers/preview.cjs').filter(x => !verified.some(v => v.modelId === x.modelId)) : []
+  const routes = textRoutes([...verified, ...candidates])
   const recovery = new AbortController()
   const videoResults = new Map()
   function legacyKey(task) {
@@ -143,7 +145,16 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     return { ...display(current()), authorized, models }
   }
 
+  const { agentsFor, ...agent } = createTaskAgent({
+    routes, core, previewIds: new Set(candidates.map(row => row.modelId)), selected: id => selectedKey('text', id),
+    scope(session, task) {
+      const storage = activeStorage(session)
+      if (!workspace.toolScope || workspace.task !== task) throw Error('STALE_PROFILE')
+      return { storage, project: workspace.project, signal: workspace.toolScope.signal, lifetime: workspace.lifetime.signal }
+    },
+  })
   return {
+    ...agent,
     principal: () => current()?.credentialRef ?? 'local',
     exampleTask() {
       if (!workspace?.toolScope) return undefined
@@ -396,7 +407,11 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       const ids = new Set(allowed.map(item => item.id))
       const options = routes.filter(row => ids.has(row.modelId))
         .map(({ modelId, displayName, protocol }) => ({ modelId, displayName, protocol }))
-      return { ...selected, models: options.map(row => row.modelId), options }
+      const agents = await agentsFor(ids)
+      activeStorage(session)
+      if (signal.aborted || selections.get('text')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
+      return { ...selected, models: options.map(row => row.modelId), options, agents,
+        preview: options.filter(row => candidates.some(item => item.modelId === row.modelId)).map(row => row.modelId) }
     },
     ...createAgentText(request, (id, imageId, toolConfig) => {
       const modern = selections.get('text')?.accountId === id
@@ -406,7 +421,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         throw Error('STALE_PROFILE')
       return { key, routes: modern ? routes : classic,
         signal: modern ? AbortSignal.any([controller.signal, workspace.lifetime.signal,
-          ...(toolConfig ? [workspace.toolScope.signal] : [])]) : controller.signal }
+          ...(toolConfig && toolConfig.mode !== 'chat' ? [workspace.toolScope.signal] : [])]) : controller.signal }
     }),
     ...createImages(request, recovery.signal, id => selectedKey('image', id)),
     ...createSubmissions(vault, request, recovery.signal, sourceFor, id => selectedKey('h3', id)),

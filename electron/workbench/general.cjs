@@ -38,7 +38,7 @@ async function runTools({ route, config, signal, check, turn, key }) {
   try {
     for (let round = 0; ; round++) {
       check()
-      const result = await turn({ tools, history })
+      const result = await turn({ tools, history, instructions: config.instructions })
       check()
       const { text, calls } = result
       if ((!calls.length && !text) || text.includes(key) || JSON.stringify(calls).includes(key))
@@ -47,6 +47,7 @@ async function runTools({ route, config, signal, check, turn, key }) {
         throw Error('TOOL_USAGE_UNKNOWN')
       inputTokens += result.inputTokens
       outputTokens += result.outputTokens
+      config.onUsage?.({ inputTokens, outputTokens })
       if (inputTokens + outputTokens > maxTokens) throw Error('TOOL_BUDGET')
       if (text) visible.push(text)
       if (!calls.length) return { text: visible.join('\n'), inputTokens, outputTokens, toolCalls: seen.size }
@@ -68,7 +69,7 @@ async function runTools({ route, config, signal, check, turn, key }) {
         check()
         let value
         try { value = await execute({ id, name, args: structuredClone(args) }, lifetime) }
-        catch { fail('TOOL_FAILED') }
+        catch (error) { fail(error?.message === 'CHECKPOINT_FAILED' ? 'CHECKPOINT_FAILED' : 'TOOL_FAILED') }
         if (lifetime.aborted) throw lifetime.reason
         check()
         try {

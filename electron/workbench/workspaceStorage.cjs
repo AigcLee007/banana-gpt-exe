@@ -288,7 +288,7 @@ function workspaceStorage(db, storage, scope, key) {
     const history = histories.get(task)
     return history ? materialize({ ...history, last: { ...history.last } }) : []
   }
-  function checkpoint(project, task, value) {
+  function checkpoint(project, task, value, prompt) {
     if (!id(project) || !id(task)) throw Error('BAD_REQUEST')
     const ref = createHmac('sha256', seed).update(JSON.stringify(['agent', owner, project, task])).digest('hex')
     const history = histories.get(task)
@@ -302,7 +302,8 @@ function workspaceStorage(db, storage, scope, key) {
       if (history && stored.link !== link) return null
       return stored.value
     }
-    if (!history || history.count !== value.turn) throw Error('BAD_REQUEST')
+    if (!history || history.count !== value.turn || (prompt !== undefined && history.last.prompt !== prompt))
+      throw Error('BAD_REQUEST')
     const plain = JSON.stringify({ ref, link, value })
     if (Buffer.byteLength(plain) > 4 * 1024 * 1024 || plain.includes(key)) throw Error('BAD_REQUEST')
     db.prepare('INSERT OR REPLACE INTO workspace_agents VALUES (?,?)').run(ref, seal(plain))

@@ -19,6 +19,7 @@ function textOnly(data, key) {
 function responses(model, input, session) {
   const body = { model, input, store: false, stream: true }
   if (session) {
+    if (session.instructions) body.instructions = session.instructions
     body.input = [...input, ...session.history]
     body.tools = session.tools.map(tool => ({ ...tool, type: 'function' }))
   }

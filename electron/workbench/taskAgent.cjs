@@ -1,0 +1,140 @@
+const { randomUUID } = require('node:crypto')
+const { canUseTools } = require('./general.cjs')
+const { validLocalId } = require('./h3Submit.cjs')
+const { taskContext, excerpt } = require('./taskContext.cjs')
+const { instructions, createTaskTools } = require('./taskTools.cjs')
+
+const limits = { maxCalls: 16, maxRounds: 8, maxTokens: 65536 }
+const fields = ['localId', 'session', 'task', 'project', 'accountId', 'turn', 'model', 'mode', 'documents', 'resume']
+function valid(job) {
+  return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length &&
+    fields.every(k => Object.hasOwn(job, k)) && [job.localId, job.session, job.task, job.project, job.accountId].every(validLocalId) &&
+    Number.isSafeInteger(job.turn) && job.turn > 0 && typeof job.model === 'string' && job.model.length <= 256 &&
+    ['chat', 'general', 'codex'].includes(job.mode) && typeof job.documents === 'boolean' &&
+    (job.mode !== 'chat' || !job.documents) && (job.resume === null || validLocalId(job.resume))
+}
+
+function engine(route) {
+  if (route.protocol === 'responses' && route.engines.includes('codex')) return 'codex'
+  if (canUseTools(route)) return 'general'
+}
+
+function createTaskAgent({ scope, routes, selected, core, previewIds }) {
+  const running = new WeakMap()
+  function view(state, active) {
+    if (!state) return null
+    const { completed, partial, ...visible } = state
+    if (!active && visible.status === 'running') visible.status = 'paused'
+    return structuredClone(visible)
+  }
+  return {
+    async agentsFor(ids) {
+      const agents = []
+      for (const route of routes) {
+        if (!ids.has(route.modelId)) continue
+        const mode = engine(route)
+        if (!mode) continue
+        if (mode === 'codex' && (!core || !await core.resolve().catch(() => false))) continue
+        agents.push({ modelId: route.modelId, mode, preview: previewIds.has(route.modelId) })
+      }
+      return agents
+    },
+    taskProgress(session, task) {
+      const { storage, project, lifetime } = scope(session, task)
+      const state = storage.checkpoint(project, task)
+      return view(state, running.get(lifetime)?.get(task) === state?.id)
+    },
+    async submitTask(job, publish = () => {}, progress = () => {}) {
+      if (!valid(job)) throw Error('BAD_REQUEST')
+      const { session, accountId, localId, task, project, model, mode, turn } = job
+      const { storage, signal: toolScope, lifetime, project: activeProject } = scope(session, task)
+      const signal = mode === 'chat' ? lifetime : toolScope
+      const runs = running.get(lifetime) ?? new Map()
+      if (project !== activeProject || runs.has(task)) throw Error('STALE_PROFILE')
+      const route = routes.find(row => row.modelId === model)
+      if (!route || (mode !== 'chat' && engine(route) !== mode)) throw Error('MODEL_UNAVAILABLE')
+      if (mode === 'codex' && !core) throw Error('CODEX_UNAVAILABLE')
+      const key = selected(accountId)
+      const turns = storage.taskHistory(task)
+      const last = turns.at(-1)
+      const previous = storage.checkpoint(project, task)
+      if (turns.length !== turn || (job.resume ? !previous || previous.id !== job.resume ||
+          previous.status === 'done' || !['error', 'running'].includes(last.status) :
+          previous || last.status !== 'running' || last.answer)) throw Error('TASK_CHANGED')
+      const { input, compressed } = taskContext(turns, previous && { ...previous, partial: previous.partial || last.answer })
+      if (input.some(m => m.content.includes(key))) throw Error('BAD_REQUEST')
+      const state = {
+        id: randomUUID(), turn, model, mode, protocol: route.protocol, compressed, status: 'running',
+        requests: 0, inputTokens: 0, outputTokens: 0, plan: previous?.plan ?? [], activity: previous?.activity ?? [],
+        documents: job.documents, ...(previous ? { previousModel: previous.model } : {}),
+      }
+      const check = () => {
+        if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key) throw Error('STALE_PROFILE')
+      }
+      function save() {
+        check()
+        try { storage.checkpoint(project, task, state, last.prompt) }
+        catch { throw Error('CHECKPOINT_FAILED') }
+        progress(view(state, true))
+      }
+      const config = {
+        ...limits, mode, core, scope: toolScope, stream: true, instructions,
+        onRequest() {
+          if (state.requests >= limits.maxRounds + 1) throw Error('TOOL_BUDGET')
+          state.requests++
+          save()
+        },
+        onUsage({ inputTokens, outputTokens }) {
+          state.inputTokens = inputTokens
+          state.outputTokens = outputTokens
+          save()
+        },
+      }
+      if (mode !== 'chat') Object.assign(config, createTaskTools({
+        turns,
+        documents: job.documents ? action => {
+          check()
+          return storage.documents(project, task, action)
+        } : undefined,
+        record({ name, detail, failed, plan }) {
+          check()
+          if (JSON.stringify([detail, plan]).includes(key)) throw Error('BAD_TOOL_RESULT')
+          if (plan) state.plan = plan
+          state.activity = [...state.activity.slice(-31), { name, detail, ...(failed ? { failed: true } : {}) }]
+          save()
+        },
+      }))
+      running.set(lifetime, runs)
+      runs.set(task, state.id)
+      let partial = ''
+      try {
+        save()
+        const result = await this.submitAgentText({ localId, accountId, model, input }, text => {
+          check()
+          if (partial.length + text.length > 2097152 ||
+              (partial.slice(Math.max(0, partial.length - key.length + 1)) + text).includes(key)) throw Error('BAD_AGENT_RESPONSE')
+          partial += text
+          publish(text)
+        }, config)
+        check()
+        if (!result.text?.trim() || result.text.includes(key) || result.text.length > 2097152) throw Error('BAD_AGENT_RESPONSE')
+        state.status = 'done'
+        state.completed = result.text
+        state.inputTokens = result.inputTokens ?? 0
+        state.outputTokens = result.outputTokens ?? 0
+        save()
+        return result
+      } catch (error) {
+        if (!signal.aborted && state.status !== 'done') {
+          state.status = 'paused'
+          state.partial = excerpt(partial || last.answer, 2000)
+          save()
+        }
+        throw error
+      } finally {
+        runs.delete(task)
+      }
+    },
+  }
+}
+module.exports = { createTaskAgent, valid }
