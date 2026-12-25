@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
 import { completedBlocks } from './taskAssets'
+import './textTimeline.css'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string }
 const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
@@ -111,6 +112,9 @@ export function TextTimeline({ conversation }: { conversation: TextTask }) {
           <div className="ats-text">{answer.slice(blocks.at(-1)!.end).trimStart()}</div>
         </> : answer && <div className="ats-text">{answer}</div>}
         {round.error && <small>{round.error}{round.error === AGENT_INTERRUPTED_MESSAGE && ' · 未自动重发，请先核对请求记录'}</small>}
+        {answer && round.status !== 'running' && <div className="ats-turn-actions">
+          <CopyText content={answer} label="复制回复" />
+        </div>}
       </section>
     })}
     <div ref={end} />
@@ -128,19 +132,24 @@ export function CodePreview({ blocks }: { blocks: CodeBlock[] }) {
           {blocks.map((item, i) => <option key={i} value={i}>{snippetLabel(item, i)}</option>)}
         </select>}
       <span className="ats-gap" />
-      <CopyCode key={index} content={block.content} />
+      <CopyText key={index} content={block.content} label="复制代码" />
     </div>
     <pre key={index} className="ats-code"><code>{block.content}</code></pre>
   </>
 }
 
-function CopyCode({ content }: { content: string }) {
+function CopyText({ content, label }: { content: string; label: string }) {
   const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 2500)
+    return () => clearTimeout(timer)
+  }, [notice])
   async function copy() {
     try {
       await navigator.clipboard.writeText(content)
       setNotice('已复制')
     } catch { setNotice('请手动复制') }
   }
-  return <button onClick={copy}><Icon name="copy" />{notice || '复制代码'}</button>
+  return <button type="button" onClick={copy} aria-live="polite"><Icon name="copy" />{notice || label}</button>
 }

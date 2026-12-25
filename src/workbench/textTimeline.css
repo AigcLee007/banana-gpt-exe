@@ -1,0 +1,14 @@
+#atstudio .ats-turn-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+#atstudio .ats-turn-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  font-size: var(--xs);
+  color: var(--sub);
+}
+#atstudio .ats-turn-actions button:hover { color: var(--ac); background: var(--soft); }
