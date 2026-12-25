@@ -43,7 +43,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         blob = new Blob([bytes], { type: match[1] })
       } else {
         blob = row.blob
-        if (!asset || !(blob instanceof Blob) || !/^video\/(webm|mp4|quicktime|ogg)$/.test(row.mime) ||
+        if (!(blob instanceof Blob) || !/^video\/(webm|mp4|quicktime|ogg)$/.test(row.mime) ||
             blob.type !== row.mime || blob.size !== row.size) return null
       }
       if (!blob.size || blob.size > 128 * 1024 * 1024) return null

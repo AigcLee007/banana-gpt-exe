@@ -1,3 +1,4 @@
+import { indexBoundVideo } from './media/indexBoundVideo'
 import { dbTransaction } from '../lib/db'
 import { useEffect, useRef, useState } from 'react'
 import { restoreAssetMetadata } from './media/history'
@@ -91,6 +92,7 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
     setSaving(true)
     try {
       const result = await window.workbench!.bindProjectAsset(session, task, projectId, storage, item.id, item.digest)
+      if (storage === 'media') await indexBoundVideo(item).catch(() => undefined)
       done(result.page, result.added)
     } catch {
       setSaving(false)
