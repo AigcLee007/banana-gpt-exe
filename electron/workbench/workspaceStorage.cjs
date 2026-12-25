@@ -253,7 +253,7 @@ function workspaceStorage(db, storage, scope, key) {
     return ref
   }
   function creationDraft(project, task, kind, value) {
-    if (!id(project) || !id(task) || !['image','video','plan'].includes(kind)) throw Error('BAD_REQUEST')
+    if (!id(project) || !id(task) || !['image','video','plan','canvas'].includes(kind)) throw Error('BAD_REQUEST')
     db.exec('CREATE TABLE IF NOT EXISTS creation_drafts(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL)')
     const ref = createHmac('sha256', seed).update(JSON.stringify([owner,project,task,kind])).digest('hex')
     if (value === undefined) {

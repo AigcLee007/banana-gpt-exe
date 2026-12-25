@@ -6,7 +6,7 @@ import type { CreationProps } from './types'
 // The editor is keyed by session, task and launch nonce. Only persist form values,
 // never references, approval state, provider details or billing credentials.
 export function useCreationDraft<T>(scope: Pick<CreationProps,'session'|'task'|'project'|'launch'>,
-  kind: 'image'|'video'|'plan', value: T, restore: (saved:T)=>void) {
+  kind: 'image'|'video'|'plan'|'canvas', value: T, restore: (saved:T)=>void) {
   const { session, task, project, launch } = scope
   const [ready, setReady] = useState(false)
   const json = JSON.stringify(value)
@@ -17,7 +17,7 @@ export function useCreationDraft<T>(scope: Pick<CreationProps,'session'|'task'|'
   useEffect(() => {
     let live = true
     const bridge = window.workbench
-    if (!bridge?.creationDraft || (launch && !launch.restore)) { setReady(true); return }
+    if (!session || !bridge?.creationDraft || (launch && !launch.restore)) { setReady(true); return }
     void bridge.creationDraft(session,task,project,kind).then(text => {
       if (!live) return
       if (text && latest.current === json && canPersistDraft(useStore.getState().settings,text)) restore(JSON.parse(text))
@@ -31,7 +31,7 @@ export function useCreationDraft<T>(scope: Pick<CreationProps,'session'|'task'|'
     return () => { live = false }
   }, [session,task,project,kind,launch?.nonce])
   useEffect(() => {
-    if (!ready || !window.workbench?.creationDraft) return
+    if (!session || !ready || !window.workbench?.creationDraft) return
     if (failedValue.current === json) return
     failedValue.current = undefined
     const safe = canPersistDraft(useStore.getState().settings,json)

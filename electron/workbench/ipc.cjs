@@ -77,7 +77,7 @@ function registerConnection(ipc, getMain, getConnection) {
       typeof args[5] === 'string' && /^[a-f0-9]{64}$/.test(args[5])],
     activeMediaScope: ['activeMediaScope', empty],
     creationDraft: ['creationDraft', args => args.length === 5 && task(args.slice(0,2)) && validLocalId(args[2]) &&
-      ['image','video','plan'].includes(args[3]) && (args[4] === undefined || typeof args[4] === 'string' && args[4].length <= 300000)],
+      ['image','video','plan','canvas'].includes(args[3]) && (args[4] === undefined || typeof args[4] === 'string' && args[4].length <= 300000)],
     projectDocuments: ['projectDocuments', args => args.length === 4 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['add','list','read','remove'].includes(args[3]?.kind)],
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&

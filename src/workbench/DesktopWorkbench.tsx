@@ -195,7 +195,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         editor={open => {
           const shared = { choice, onEdit: editResult, onVideo: (file:File, text:string) => transfer('video',text,file), onLibrary: () => open('library') }
           return <>
-            <Studio ref={studio} key={scope} mode={ai ? undefined : mode} navigate={edit} generate={kind => identity ? navigate(kind) : connect()}
+            <Studio ref={studio} key={scope} identity={identity} sendFrame={identity ? transfer : undefined} mode={ai ? undefined : mode} navigate={edit} generate={kind => identity ? navigate(kind) : connect()}
               draft={active?.draft ?? prompt} classic={classic} />
             {ai && <header className="ats-generator-nav">
               <button onClick={() => navigate()}>← 返回工作台</button>

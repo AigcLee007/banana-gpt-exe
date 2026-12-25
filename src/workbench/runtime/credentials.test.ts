@@ -1256,6 +1256,10 @@ it('keeps text documents encrypted across restarts, isolated by account and acti
   expect(() => draft(key)).toThrow('BAD_REQUEST')
   expect(() => draft('sk-secret123456')).toThrow('BAD_REQUEST')
   expect(a.creationDraft(session,'t','p','video')).toBeNull()
+  a.creationDraft(session,'t','p','canvas','canvas private title')
+  expect(a.creationDraft(session,'t','p','canvas')).toBe('canvas private title')
+  expect(readFileSync(filename).includes('canvas private title')).toBe(false)
+  expect(draft()).toBe('private draft content')
   const act = (action:unknown) => a.projectDocuments(session,'t','p',action)
   const add = {kind:'add',name:'notes.md',text:'private document content'}
   for (const patch of [{name:'../a.txt'},{name:'a.html'},{text:key},{text:'x'.repeat(131073)},{text:'\0'}]) {

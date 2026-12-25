@@ -1,10 +1,11 @@
+import { useCreationDraft } from '../generation/drafts'
 import { getVideoMetadata } from '../../lib/videoDb'
 import { storeClip } from './storeClip'
 import { type Ref, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { initial, paint, palettes, sizes, type Scene } from './scene'
 import { decodePhoto } from './photo'
 import { download, snapshot } from './output'
-import { frame, play, type Motion } from './motion'
+import { frame, play, motions, type Motion } from './motion'
 import { record } from './record'
 import { withDuration } from './duration'
 import { Transport } from './Transport'
@@ -18,9 +19,11 @@ type Props = {
   navigate: (next?: Mode) => void
   generate?: (mode: Mode) => void
   classic: (mode: Mode) => void
+  identity?: { session: string; project: string; task: string }
+  sendFrame?: (kind: Mode, text: string, file: File) => void
   draft: string
 }
-export function Studio({ ref, mode, navigate, classic, generate, draft }: Props) {
+export function Studio({ ref, mode, navigate, classic, generate, draft, identity, sendFrame }: Props) {
   const [scene, setScene] = useState(initial)
   const [format, setFormat] = useState<'png'|'jpeg'>('png')
   const [motion, setMotion] = useState<Motion>('推进')
@@ -35,6 +38,21 @@ export function Studio({ ref, mode, navigate, classic, generate, draft }: Props)
   const canvas = useRef<HTMLCanvasElement>(null)
   const photo = useRef<ImageBitmap | undefined>(undefined)
   const video = mode === 'video'
+  const [missingPhoto, setMissingPhoto] = useState(false)
+  const form = { ...scene, photo: undefined, hasPhoto: missingPhoto || !!scene.photo, format, motion, seconds }
+  const ready = useCreationDraft(identity ?? {session:'',project:'',task:''}, 'canvas', form, saved => {
+    if (!Object.hasOwn(sizes, saved.ratio) || !Object.hasOwn(palettes, saved.palette) ||
+      typeof saved.title !== 'string' || saved.title.length > 120 || !/^(#[0-9a-f]{6})?$/i.test(saved.solid) ||
+      ![saved.x,saved.y,saved.position].every(n => Number.isFinite(n) && n >= 0 && n <= 100) ||
+      !Number.isFinite(saved.scale) || saved.scale < 1 || saved.scale > 3 || !motions.includes(saved.motion) ||
+      ![2,3,5,8,10].includes(saved.seconds) || !['png','jpeg'].includes(saved.format)) return
+    const { ratio, palette, title, position, solid, scale, x, y } = saved
+    setScene({ ratio, palette, title, position, solid, scale, x, y })
+    setFormat(saved.format)
+    setMotion(saved.motion)
+    setSeconds(saved.seconds)
+    setMissingPhoto(saved.hasPhoto === true)
+  })
   const [width,height] = sizes[scene.ratio]
   function patch(values: Partial<Scene>) {
     setScene(prev => ({...prev,...values}))
@@ -81,7 +99,8 @@ export function Studio({ ref, mode, navigate, classic, generate, draft }: Props)
   function replace(image?: ImageBitmap) {
     photo.current?.close()
     photo.current = image
-    patch({photo:image,scale:1,x:50,y:50})
+    patch(missingPhoto && image ? {photo:image} : {photo:image,scale:1,x:50,y:50})
+    setMissingPhoto(false)
   }
   function save() {
     void run(async signal => {
@@ -134,7 +153,8 @@ export function Studio({ ref, mode, navigate, classic, generate, draft }: Props)
       <small>{width} × {height}　·　{video?'WebM 无声短片':format.toUpperCase()}　·　本机处理，无需扣费</small>
     </div>
     <aside>
-      <fieldset disabled={busy}>
+      {missingPhoto && <p role="status">请重新导入背景照片以恢复构图。<button onClick={() => setMissingPhoto(false)}>改用色彩背景</button></p>}
+      <fieldset disabled={busy || !ready}>
         <legend>画幅</legend>
         <div>{(Object.keys(sizes) as Scene['ratio'][]).map(r => <button key={r} aria-pressed={scene.ratio===r} onClick={() => patch({ratio:r})}>{r}</button>)}</div>
         <label className="ats-photo">{scene.photo?'更换照片':'＋ 导入照片'}<input aria-label="导入照片" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
@@ -161,7 +181,11 @@ export function Studio({ ref, mode, navigate, classic, generate, draft }: Props)
       {video && <Transport motion={motion} progress={progress} seconds={seconds} playing={playing} busy={busy} changeMotion={setMotion} changeSeconds={setSeconds}
         toggle={() => setPlaying(!playing)} seek={t => { setPlaying(false); seek(t) }} />}
       <footer>
-        {busy ? <button onClick={() => job.current?.abort()}>取消处理</button> : <button className="ats-export" onClick={save}>导出 {video?'WebM':format.toUpperCase()}</button>}
+        {sendFrame && !busy && <button disabled={!ready || missingPhoto} onClick={() => void run(async signal => {
+          const blob = await snapshot(canvas.current!, 'png')
+          if (!signal.aborted) sendFrame(mode, scene.title || draft, new File([blob], '画布.png', { type: blob.type }))
+        })}>{video ? '用当前画面作视频首帧' : '用画布作参考图'}</button>}
+        {busy ? <button onClick={() => job.current?.abort()}>取消处理</button> : <button className="ats-export" disabled={!ready || missingPhoto} onClick={save}>导出 {video?'WebM':format.toUpperCase()}</button>}
         {clip && !busy && <button onClick={() => void run(async signal => {
           await storeClip(clip,signal)
           if (!signal.aborted) {
@@ -170,7 +194,7 @@ export function Studio({ ref, mode, navigate, classic, generate, draft }: Props)
           }
         })}>将导出的短片存入本机库</button>}
         {notice && <small role="status">{notice}</small>}
-        <small>切换任务或离开新版前请先导出。</small>
+        <small>{identity ? '画布参数随任务保存，照片需重新导入。' : '切换任务或离开新版前请先导出。'}</small>
         <button onClick={() => classic(mode)}>经典{kind}编辑器</button>
       </footer>
     </aside>
