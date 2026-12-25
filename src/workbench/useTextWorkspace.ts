@@ -48,7 +48,7 @@ export function textInput(task: TextTask, prompt: string) {
 }
 
 type Session = {
-  session: string; data: WorkspaceData; runs: Map<string, AbortController>
+  session: string; mediaPartition?: string; data: WorkspaceData; runs: Map<string, AbortController>
   persisted?: WorkspaceData; revision: number; pending?: 'draft' | 'other'
 }
 
@@ -178,7 +178,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       if (!live) return
       setLogin(status)
       if (!status?.persistent) return
-      const { session, data } = await bridge!.openWorkspace()
+      const { session, data, mediaPartition } = await bridge!.openWorkspace()
       if (!live) {
         void bridge!.leaveWorkspace(session).catch(() => {})
         return
@@ -189,7 +189,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
         initial.tasks.unshift(task)
         initial.active = task.id
       }
-      const owner: Session = { session, data: initial, runs: new Map(), revision: 0 }
+      const owner: Session = { session, mediaPartition, data: initial, runs: new Map(), revision: 0 }
       current.current = owner
       if (guest.current.guestDraft) guest.current.clearGuest('')
       const interrupted = data?.tasks.some(task => task.turns.some(turn => turn.status === 'running'))
@@ -314,7 +314,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       finish()
     }
   }
-  return { login, snapshot, active, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
+  return { login, snapshot, active, mediaPartition: current.current?.mediaPartition, session: current.current?.session, warning, select, create, rename, archive, projectAction, send,
     folder, changeFolder, previewFolder, waitBeforeDowngrade,
     stop: () => {
       if (!active) return

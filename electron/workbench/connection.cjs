@@ -149,7 +149,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       const session = require('node:crypto').randomUUID()
       workspace = { storage, session, lifetime: new AbortController(), ref: active.credentialRef }
       setTask(workspace, data)
-      return { session, data }
+      return { session, data, mediaPartition: storage.mediaPartition }
     },
     // Main-process metadata checks only. The renderer cannot supply a path or
     // invoke this selector, and no existing grant survives a task switch.

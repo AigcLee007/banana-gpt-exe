@@ -215,6 +215,8 @@ function workspaceStorage(db, storage, scope, key) {
     const bytes = seal(JSON.stringify({ owner, id: taskId, ref, turns }))
     persist({ ...index, tasks }, next, [[ref, bytes]], length)
   }
-  return { read, write, writeDraft, writeReply }
+  // Opaque renderer namespace for local media. Never accept it as a main-process grant.
+  const mediaPartition = createHmac('sha256', seed).update('local-media:' + owner).digest('hex')
+  return { read, write, writeDraft, writeReply, mediaPartition }
 }
 module.exports = { workspaceStorage }

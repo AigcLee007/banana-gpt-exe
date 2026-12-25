@@ -48,7 +48,7 @@ export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export interface WorkbenchBridge {
   imageAccount(): Promise<{accountId:string; mask:string}>
   agentAccount(): Promise<{accountId:string; mask:string}>
-  openWorkspace(): Promise<{session: string; data: WorkspaceData | null}>
+  openWorkspace(): Promise<{session: string; mediaPartition?: string; data: WorkspaceData | null}>
   saveWorkspace(session: string, data: WorkspaceData): Promise<void>
   saveDraft(session: string, id: string, draft: string): Promise<void>
   saveReply(session: string, id: string, patch: { count: number; offset: number; delta: string; status: TextTurn['status']; error: string }): Promise<void>
