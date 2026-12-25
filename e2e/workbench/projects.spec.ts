@@ -257,7 +257,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(button('已归档（1）')).toHaveCount(0)
         await tree.locator('.ats-pages').getByText('上新宣传短片').click()
         await expect(page.getByText('镜头从雨后的茶园开始。')).toBeVisible()
-        await expect(page.locator('.ats-turn small')).toContainText(/中断|变更/)
+        await expect(page.locator('.ats-turn > small')).toContainText(/中断|变更/)
         await expect(editor).toHaveValue('')
         await expect(button('发送消息')).toBeDisabled()
         expect(await calls()).toEqual([])
