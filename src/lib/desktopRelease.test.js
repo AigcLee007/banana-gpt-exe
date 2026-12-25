@@ -135,6 +135,25 @@ describe('native release publication', () => {
     expect(workflow.jobs['build-macos'].env?.APPLE_ID).toBeUndefined()
     expect(workflow.jobs['build-macos'].steps.some(step => step.run?.includes('verify-mac-release'))).toBe(false)
   })
+  it.each([['build-windows', 'win32-x64'], ['build-macos', 'darwin-${{ matrix.arch }}']])(
+    'prepares, executes and verifies the exact packaged runtime for %s', (job, target) => {
+      const workflow = yaml.load(readFileSync(join(process.cwd(), '.github', 'workflows', 'desktop-build.yml'), 'utf8'))
+      const { steps, env } = workflow.jobs[job]
+      const index = text => steps.findIndex(step => step.run?.includes(text))
+      expect(env.AITTCO_CORE_TARGET).toBeUndefined()
+      expect(index(`workbench:prepare -- ${target}`)).toBeGreaterThan(index('npm run build'))
+      expect(index('codex-host.integration.mjs')).toBeGreaterThan(index('workbench:prepare'))
+      expect(index('electron-builder')).toBeGreaterThan(index('codex-host.integration.mjs'))
+      const bundle = steps[index('electron-builder')]
+      expect(bundle.env.AITTCO_CORE_TARGET).toBe(target)
+      expect(bundle.run).toContain('--config build/desktop-updates.cjs')
+      expect(bundle.run).toContain('--publish never')
+      const verify = index(job === 'build-windows' ? 'check-nsis.mjs' : 'smoke-test-mac-dmg.sh')
+      expect(verify).toBeGreaterThan(index('electron-builder'))
+      expect(verify).toBeLessThan(steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@')))
+      if (job === 'build-windows') expect(index('check-packed.mjs')).toBeGreaterThan(index('electron-builder'))
+      else expect(readFileSync('scripts/smoke-test-mac-dmg.sh', 'utf8')).toContain('check-packed.mjs')
+    })
   it.each(['', 'developer-id.p12'])('sets Mac signature options for CSC_LINK=%s', (link) => {
     const config = JSON.parse(execFileSync(process.execPath, [
       '-p', "JSON.stringify(require('./build/desktop-updates.cjs').mac)",

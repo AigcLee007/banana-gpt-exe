@@ -10,9 +10,21 @@ describe('desktop update packaging', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
     expect(pkg.dependencies['electron-updater']).toBeTruthy()
     expect(config.win.target).toEqual([{ target: 'nsis', arch: ['x64'] }])
-    for (const script of Object.values(pkg.scripts) as string[]) {
-      if (script.includes('electron-builder')) expect(script).toContain('--config build/desktop-updates.cjs')
+    for (const [name, script] of Object.entries(pkg.scripts) as [string, string][]) {
+      if (!script.includes('electron-builder')) continue
+      if (name === 'workbench:pack') {
+        expect(script).toMatch(/--config build\/workbench-preview\.cjs --win --x64 --dir --publish never$/)
+        continue
+      }
+      expect(script).toContain('--config build/desktop-updates.cjs')
+      expect(script).toContain('workbench:prepare')
+      expect(script).toContain('AITTCO_CORE_TARGET=')
     }
+  })
+  it('does not allow a production build without a matching core or with preview metadata', () => {
+    expect(config.extraMetadata).toBeUndefined()
+    expect(() => config.beforePack({ electronPlatformName: 'win32', arch: 1 })).toThrow('CODEX_UNAVAILABLE')
+    expect(config.win.signExts).toContain('!codex.exe')
   })
   it('builds latest metadata and architecture-isolated fixed HTTPS feeds', () => {
     expect(config.detectUpdateChannel).toBe(false)

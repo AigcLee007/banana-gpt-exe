@@ -49,7 +49,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const manifest = yaml.load(readFileSync(join(artifacts, 'latest.yml'), 'utf8'))
   const size = statSync(installer).size
   checkManifest(manifest, version, size, await digest(createReadStream(installer), 'sha512', 'base64'))
-  const files = ['resources/app.asar', '艾特智绘.exe']
+  const files = ['resources/app.asar', '艾特智绘.exe', 'resources/workbench-core/codex.exe', 'resources/workbench-core/NOTICE.txt']
   for (const file of files) await verifyPayload(installer, unpacked, file)
   console.log({ version, size, sha256: await digest(createReadStream(installer)), files })
 }

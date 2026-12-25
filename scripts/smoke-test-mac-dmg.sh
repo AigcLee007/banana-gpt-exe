@@ -38,6 +38,11 @@ mounted=false
 codesign --verify --deep --strict --verbose=2 "$app"
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 lipo "$app/Contents/MacOS/$executable" -verify_arch "$(uname -m)"
+core="$app/Contents/Resources/workbench-core/codex"
+test -x "$core"
+lipo "$core" -verify_arch "$(uname -m)"
+node scripts/workbench/check-packed.mjs "$app/Contents/Resources/app.asar" "darwin-$(node -p 'process.arch')"
+"$core" --version
 touch "$work_dir/launch.log"
 "$app/Contents/MacOS/$executable" --enable-logging=stderr --user-data-dir="$work_dir/profile" >"$work_dir/launch.log" 2>&1 &
 app_pid=$!

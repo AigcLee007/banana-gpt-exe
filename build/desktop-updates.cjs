@@ -1,5 +1,6 @@
 const { build } = require('../package.json')
-const target = process.env.AITTCO_CORE_TARGET
+const target = process.env.AITTCO_CORE_TARGET === 'host'
+  ? require('../electron/workbench/coreBinary.cjs').target : process.env.AITTCO_CORE_TARGET
 const extraResources = require('./workbench-binaries.cjs').forTarget(target)
 
 // Empty GitHub secrets are exported as empty strings; electron-builder treats
@@ -17,19 +18,20 @@ for (const name of [
 
 module.exports = {
   ...build,
-  ...(extraResources ? {
-    extraResources,
-    beforePack({ electronPlatformName, arch }) {
-      const { Arch } = require('electron-builder')
-      if (target !== `${electronPlatformName}-${Arch[arch]}`) throw Error('CODEX_UNAVAILABLE')
-    },
-  } : {}),
+  ...(extraResources ? { extraResources } : {}),
+  beforePack({ electronPlatformName, arch }) {
+    if (!extraResources) throw Error('CODEX_UNAVAILABLE')
+    const { Arch } = require('electron-builder')
+    if (target !== `${electronPlatformName}-${Arch[arch]}`) throw Error('CODEX_UNAVAILABLE')
+  },
   ...(process.env.RELEASE_NOTES ? { releaseInfo: { releaseNotes: process.env.RELEASE_NOTES } } : {}),
   // Public versions use -banana.N; serve them on the fixed production channel.
   detectUpdateChannel: false,
   artifactName: 'aittco-${version}-${os}-${arch}.${ext}',
   win: {
     ...build.win,
+    // Signing this third-party file again would invalidate its pinned digest.
+    signExts: ['!codex.exe'],
     forceCodeSigning: Boolean(process.env.WIN_CSC_LINK),
     publish: { provider: 'generic', url: 'https://m.aittco.com/downloads/updates/win-${arch}/', channel: 'latest' },
   },

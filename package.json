@@ -18,12 +18,12 @@
     "workbench:agent": "npm run workbench:prepare && npm run build && cross-env AITTCO_WORKBENCH=1 AITTCO_WORKBENCH_AGENT_PREVIEW=1 VITE_DEV_SERVER_URL= electron .",
     "workbench:pack": "npm run workbench:prepare -- win32-x64 && npm run build && cross-env AITTCO_CORE_TARGET=win32-x64 CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --config build/workbench-preview.cjs --win --x64 --dir --publish never",
     "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
-    "desktop:pack": "npm run build && electron-builder --config build/desktop-updates.cjs --dir",
-    "desktop:dist": "npm run build && electron-builder --config build/desktop-updates.cjs",
-    "desktop:dist:mac": "npm run build && electron-builder --config build/desktop-updates.cjs --mac dmg --publish never",
-    "desktop:dist:win": "npm run build && electron-builder --config build/desktop-updates.cjs --win nsis --publish never",
-    "desktop:dist:mac:arm64": "npm run build && electron-builder --config build/desktop-updates.cjs --mac dmg --arm64 --publish never",
-    "desktop:dist:mac:x64": "npm run build && electron-builder --config build/desktop-updates.cjs --mac dmg --x64 --publish never"
+    "desktop:pack": "npm run build && npm run workbench:prepare && cross-env AITTCO_CORE_TARGET=host electron-builder --config build/desktop-updates.cjs --dir --publish never",
+    "desktop:dist": "npm run build && npm run workbench:prepare && cross-env AITTCO_CORE_TARGET=host electron-builder --config build/desktop-updates.cjs --publish never",
+    "desktop:dist:mac": "npm run build && npm run workbench:prepare && cross-env AITTCO_CORE_TARGET=host electron-builder --config build/desktop-updates.cjs --mac dmg --publish never",
+    "desktop:dist:win": "npm run build && npm run workbench:prepare -- win32-x64 && cross-env AITTCO_CORE_TARGET=win32-x64 electron-builder --config build/desktop-updates.cjs --win nsis --x64 --publish never",
+    "desktop:dist:mac:arm64": "npm run build && npm run workbench:prepare -- darwin-arm64 && cross-env AITTCO_CORE_TARGET=darwin-arm64 electron-builder --config build/desktop-updates.cjs --mac dmg --arm64 --publish never",
+    "desktop:dist:mac:x64": "npm run build && npm run workbench:prepare -- darwin-x64 && cross-env AITTCO_CORE_TARGET=darwin-x64 electron-builder --config build/desktop-updates.cjs --mac dmg --x64 --publish never"
   },
   "dependencies": {
     "@fal-ai/client": "^1.10.0",

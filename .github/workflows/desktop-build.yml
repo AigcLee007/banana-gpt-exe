@@ -70,8 +70,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run workbench:prepare -- win32-x64
+      - run: node --test scripts/workbench/binaries.test.mjs scripts/workbench/codex-host.integration.mjs
       - name: Build NSIS installer and latest native feed (no portable)
         run: npx electron-builder --config build/desktop-updates.cjs --win nsis --x64 --publish never
+        env:
+          AITTCO_CORE_TARGET: win32-x64
+      - run: node scripts/workbench/check-packed.mjs release/win-unpacked/resources/app.asar win32-x64
+      - run: node scripts/workbench/check-nsis.mjs release release/win-unpacked
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows
@@ -106,8 +112,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run workbench:prepare -- darwin-${{ matrix.arch }}
+      - run: node --test scripts/workbench/binaries.test.mjs scripts/workbench/codex-host.integration.mjs
       - name: Build manual-install DMG without Apple signing credentials
         run: npx electron-builder --config build/desktop-updates.cjs --mac dmg --${{ matrix.arch }} --publish never
+        env:
+          AITTCO_CORE_TARGET: darwin-${{ matrix.arch }}
       - name: Verify signature and launch the app from the finished DMG
         run: bash scripts/smoke-test-mac-dmg.sh release/*.dmg
       - uses: actions/upload-artifact@v4
