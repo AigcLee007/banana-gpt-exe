@@ -1,8 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { restoreAssetMetadata } from './media/history'
+import { readProjectOriginal } from './media/original'
 
 type Asset = NonNullable<Awaited<ReturnType<typeof restoreAssetMetadata>>>
 type Page = { items: Asset[], missing: number, more: boolean }
+
+type Scope = { session: string, task: string, projectId: string }
+
+function Original({ asset, projectId, session, task, index }: Scope & { asset: Asset, index: number }) {
+  const [src, setSrc] = useState<string | null>()
+  const player = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const video = player.current
+    if (!video) return
+    return () => {
+      video.pause()
+      video.removeAttribute('src')
+      video.load()
+    }
+  }, [src])
+  useEffect(() => {
+    const controller = new AbortController()
+    let url: string | undefined
+    const list = () => window.workbench!.listProjectAssets(session, task, index)
+    readProjectOriginal({ ...asset, projectId }, list, controller.signal).then(value => {
+      if (controller.signal.aborted) return
+      if (value instanceof Blob) {
+        url = URL.createObjectURL(value)
+        setSrc(url)
+      } else setSrc(value)
+    }).catch(() => { if (!controller.signal.aborted) setSrc(null) })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [asset, projectId, session, task, index])
+  if (!src) return <span role="status">{src === null ? '原件暂不可用，请刷新素材。' : '正在读取原件…'}</span>
+  return asset.storage === 'images'
+    ? <img className="ats-original" src={src} alt="项目原图" onError={() => setSrc(null)} />
+    : <video ref={player} className="ats-original" src={src} aria-label="项目视频" controls playsInline preload="metadata" onError={() => setSrc(null)} />
+}
 
 function Cover({ preview }: Pick<Asset, 'preview'>) {
   const [url, setUrl] = useState<string>()
@@ -17,7 +54,12 @@ function Cover({ preview }: Pick<Asset, 'preview'>) {
   return src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : <span>暂无预览</span>
 }
 
-export function ProjectAssets({ session, task, projectId }: { session: string, task: string, projectId: string }) {
+export function ProjectAssets(scope: Scope) {
+  return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId])} {...scope} />
+}
+
+function AssetPage({ session, task, projectId }: Scope) {
+  const [selected, select] = useState<string>()
   const [index, setIndex] = useState(0)
   const [revision, refresh] = useState(0)
   const [page, setPage] = useState<Page | 'error'>()
@@ -38,6 +80,7 @@ export function ProjectAssets({ session, task, projectId }: { session: string, t
     return () => controller.abort()
   }, [session, task, projectId, index, revision])
   function show(next: number) {
+    select(undefined)
     setPage(undefined)
     setIndex(next)
     refresh(value => value + 1)
@@ -53,6 +96,10 @@ export function ProjectAssets({ session, task, projectId }: { session: string, t
       <Cover preview={asset.preview} />
       <figcaption>{asset.storage === 'images' ? '图片' : '视频'} · {asset.width} × {asset.height}
         {asset.durationMs != null && ` · ${asset.durationMs / 1000} 秒`}</figcaption>
+      <button aria-expanded={selected === asset.assetId} onClick={() => select(selected === asset.assetId ? undefined : asset.assetId)}>
+        {selected === asset.assetId ? '收起预览' : asset.storage === 'images' ? '查看原图' : '预览视频'}
+      </button>
+      {selected === asset.assetId && <Original asset={asset} session={session} task={task} projectId={projectId} index={index} />}
     </figure>)}
     <div className="ats-folder-buttons">
       {index > 0 && <button onClick={() => show(index - 1)}>上一组素材</button>}
