@@ -1,0 +1,30 @@
+#atstudio .ats-studio {
+  display:grid; flex:1; min-height:0; grid-template: auto minmax(0,1fr) / 1fr clamp(260px,25cqw,340px);
+  font-size:var(--sm); background:var(--bg); color:var(--text);
+  & header, & fieldset > div, & label {display:flex; align-items:center; gap:8px}
+  & header {grid-column:1/-1; padding:10px 16px; border-bottom:1px solid var(--line)}
+  & header strong {font-size:16px; margin-right:auto}
+  & button, & select, & .ats-photo {background:var(--soft); padding:7px 10px; white-space:nowrap; border-radius:8px; cursor:pointer}
+  & button:hover, & button[aria-pressed=true], & .ats-photo:hover {color:var(--ac); background:var(--lav)}
+  & button[aria-pressed=true] {outline:1px solid var(--ac)}
+  & .ats-stage {padding:var(--pad);display:grid; grid-template-rows:minmax(0,1fr) auto; justify-items:center; align-items:center; gap:20px; background:var(--side); min-height:0}
+  & canvas {width:auto; height:auto; max-width:100%; max-height:100%; box-shadow:0 10px 30px #1112; border-radius:4px}
+  & aside {overflow:auto; border-left:1px solid var(--line); padding:18px 16px; display:flex; flex-direction:column; gap:14px}
+  & fieldset, & footer {display:grid; gap:12px; border:0; margin:0; padding:0; flex:none}
+  & legend {margin-bottom:10px; font-weight:600}
+  & fieldset > div button {flex:1; padding:7px 3px; min-height:32px}
+  & button[style][aria-pressed=true] {outline-offset:2px}
+  & label {justify-content:space-between}
+  & .ats-photo {position:relative; justify-content:center; border:1px dashed var(--mute)}
+  & .ats-photo:focus-within {outline:2px solid var(--ac)}
+  & input[type=file] {position:absolute; inset:0; opacity:0; width:100%; cursor:pointer}
+  & input[type=range] {flex:3; accent-color:var(--ac)}
+  & input[type=color] {height:32px; width:36px; cursor:pointer}
+  & textarea {resize:vertical; padding:8px; width:100%; background:var(--side); border:1px solid var(--line); border-radius:8px}
+  & footer {margin-top:auto; gap:8px}
+  & small {color:var(--sub); font-size:var(--xs)}
+  & small[role=status] {color:var(--ac)}
+  & .ats-export, & .ats-export:hover {background:#644ae1; color:white; font-weight:600; padding:10px}
+  & .ats-export:hover {background:#543bc8}
+  & output {width:42px; text-align:right; font-variant-numeric:tabular-nums}
+}
