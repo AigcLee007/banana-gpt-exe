@@ -93,7 +93,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     previous?.close()
   }
   function setTask(owner, data) {
-    owner.liveTasks = new Set(data?.tasks.filter(t=>!t.archived && data.projects.some(p=>p.id===t.project && !p.archived)).map(t=>JSON.stringify([t.project,t.id])))
+    const projects = new Set(data?.projects?.filter(p => !p.archived).map(p => p.id))
+    owner.liveTasks = new Set(data?.tasks.filter(t => !t.archived && projects.has(t.project))
+      .map(t => JSON.stringify([t.project, t.id])))
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
     const previous = owner.toolScope
