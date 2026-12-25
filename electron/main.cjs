@@ -49,7 +49,8 @@ function getConnection() {
     filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
     safeStorage: require('electron').safeStorage,
   })
-  connection = createConnection({ vault, waitForProfileStorage, projectAssets: page => getRuntime().assets().page(page), revoke() {
+  connection = createConnection({ vault, waitForProfileStorage, projectAssets: page => getRuntime().assets().page(page),
+    bindAsset: verify => getRuntime().assets().bindLocal(verify), revoke() {
     runtime?.closeExamples()
     stopLocalCheck()
   }, folder: {

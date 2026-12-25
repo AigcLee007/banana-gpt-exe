@@ -1,3 +1,4 @@
+import { dbTransaction } from '../lib/db'
 import { useEffect, useRef, useState } from 'react'
 import { restoreAssetMetadata } from './media/history'
 import { readProjectOriginal } from './media/original'
@@ -54,11 +55,78 @@ function Cover({ preview }: Pick<Asset, 'preview'>) {
   return src && !failed ? <img src={src} alt="" onError={() => setFailed(true)} /> : <span>暂无预览</span>
 }
 
+type Candidate = NonNullable<Awaited<ReturnType<NonNullable<Window['workbench']>['previewLocalAsset']>>> & { id: string }
+
+function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?: number, added?: boolean) => void }) {
+  const [storage, setStorage] = useState<'images' | 'media'>('images')
+  const [history, setHistory] = useState<string[]>([])
+  const [group, setGroup] = useState<{ items: Candidate[], next?: string } | 'error'>()
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    async function load() {
+      const after = history.at(-1)
+      const keys = await dbTransaction(storage, 'readonly', store =>
+        store.getAllKeys(after ? IDBKeyRange.lowerBound(after, true) : undefined, 7))
+      const items: Candidate[] = []
+      for (const id of keys.slice(0, 6)) {
+        if (!active) return
+        if (typeof id !== 'string') continue
+        const result = await window.workbench!.previewLocalAsset(storage, id)
+        if (result) items.push({ ...result, id })
+      }
+      if (active) setGroup({ items, next: keys.length > 6 ? String(keys[5]) : undefined })
+    }
+    load().catch(() => { if (active) setGroup('error') })
+    return () => { active = false }
+  }, [storage, history])
+  function change(next: typeof storage, pages: string[]) {
+    setStorage(next)
+    setHistory(pages)
+    setGroup(undefined)
+    setFailed(false)
+  }
+  async function add(item: Candidate) {
+    setSaving(true)
+    try {
+      const result = await window.workbench!.bindProjectAsset(session, task, projectId, storage, item.id, item.digest)
+      done(result.page, result.added)
+    } catch {
+      setSaving(false)
+      setFailed(true)
+    }
+  }
+  return <div role="group" aria-label="选择本机素材">
+    <p>从客户端本机库选择，只添加引用，不上传原件。单项最多 128 MB。</p>
+    <div className="ats-folder-buttons">
+      <button disabled={saving} aria-pressed={storage === 'images'} onClick={() => change('images', [])}>本机图片</button>
+      <button disabled={saving} aria-pressed={storage === 'media'} onClick={() => change('media', [])}>本机视频</button>
+      <button disabled={saving} onClick={() => done()}>取消</button>
+    </div>
+    {failed && <div role="alert">未能添加。请确认原件仍可用，重新选择后再试。</div>}
+    {saving && <div role="status">正在核对原件…</div>}
+    {!group ? '正在读取本机素材…' : group === 'error' ? '本机库读取失败，请重新选择。' : <>
+      {!group.items.length && <p>本组没有可添加的{storage === 'images' ? '图片' : '视频'}。</p>}
+      {group.items.map(item => <figure key={item.id}>
+        <img src={item.preview} alt="本机素材缩略图" />
+        <figcaption>{item.width} × {item.height}{item.durationMs && ` · ${item.durationMs / 1000} 秒`}</figcaption>
+        <button disabled={saving} onClick={() => add(item)}>添加到项目</button>
+      </figure>)}
+      <div className="ats-folder-buttons">
+        {history.length > 0 && <button disabled={saving} onClick={() => change(storage, history.slice(0, -1))}>上一组</button>}
+        {group.next && <button disabled={saving} onClick={() => change(storage, [...history, group.next!])}>下一组</button>}
+      </div>
+    </>}
+  </div>
+}
+
 export function ProjectAssets(scope: Scope) {
   return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId])} {...scope} />
 }
 
 function AssetPage({ session, task, projectId }: Scope) {
+  const [picking, setPicking] = useState(false)
   const [selected, select] = useState<string>()
   const [index, setIndex] = useState(0)
   const [revision, refresh] = useState(0)
@@ -137,6 +205,17 @@ function AssetPage({ session, task, projectId }: Scope) {
   const result = page === 'error' ? undefined : page
   return <section className="ats-task-snippets ats-project-assets" aria-label="项目素材">
     <h3>项目素材</h3>
+    {picking ? <LocalPicker session={session} task={task} projectId={projectId} done={(target, added) => {
+      setPicking(false)
+      if (target != null) {
+        setReport(added ? '已添加到当前项目' : '当前项目已有这项素材')
+        show(target)
+      }
+    }} /> : <>
+    {window.workbench?.bindProjectAsset && <div className="ats-folder-buttons">
+      <button disabled={checking} onClick={() => { select(undefined); setPicking(true) }}>从本机添加</button>
+    </div>}
+    {report && <div role="status">{report}</div>}
     <div role="status">
       {!page ? '正在读取项目素材…' : page === 'error' ? '读取失败，请刷新重试。' :
         page.missing ? `本组有 ${page.missing} 项素材暂不可用` : !page.items.length ? (index ? '本组已清空' : '当前项目暂无绑定素材') : null}
@@ -157,6 +236,6 @@ function AssetPage({ session, task, projectId }: Scope) {
       {result && (index > 0 || result.items.length + result.missing > 0) &&
         <button onClick={checkAll}>{checking ? '停止检查' : '检查全部素材'}</button>}
     </div>
-    {report && <div role="status">{report}</div>}
+    </>}
   </section>
 }

@@ -70,6 +70,9 @@ function registerConnection(ipc, getMain, getConnection) {
     pollH3: ['pollH3', args => args.length === 1 && validH3(args[0])],
     connectionStatus: ['status', empty],
     openWorkspace: ['openWorkspace', empty],
+    bindProjectAsset: ['bindProjectAsset', args => args.length === 6 && task(args.slice(0, 2)) &&
+      validLocalId(args[2]) && ['images', 'media'].includes(args[3]) && validLocalId(args[4]) &&
+      typeof args[5] === 'string' && /^[a-f0-9]{64}$/.test(args[5])],
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&
       Number.isSafeInteger(args[2]) && args[2] >= 0],
     chooseProject: ['chooseProject', task],
@@ -99,6 +102,16 @@ function registerConnection(ipc, getMain, getConnection) {
     ipc.handle('workbench:' + channel, async (event, ...args) => {
       if (!trusted(event, getMain()) || !validate(args)) throw Error('WORKBENCH_DENIED')
       try {
+        if (method === 'bindProjectAsset') {
+          const [session, task, project, storage, id, digest] = args
+          const frame = event.senderFrame
+          return await getConnection().bindProjectAsset(session, task, project, async () => {
+            const { verifyLocal } = require('./media/verify.cjs')
+            const asset = await verifyLocal(frame, storage, id, digest)
+            if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
+            return asset
+          })
+        }
         if (method === 'submitAgentText') {
           const frame = event.senderFrame
           const [job] = args

@@ -159,6 +159,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   const api = globals.get('workbench')!
   expect(Object.keys(api).sort()).toEqual([
     'agentAccount',
+    'bindProjectAsset',
     'cancelAgentText',
     'cancelConnect',
     'cancelH3',
@@ -180,6 +181,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'onEvent',
     'openWorkspace',
     'pollH3',
+    'previewLocalAsset',
     'previewProject',
     'protectH3',
     'queryBalance',
@@ -274,6 +276,12 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
     () => ({ connect }),
   )
   const list = handlers.get('workbench:listModels')
+  const bind = handlers.get('workbench:bindProjectAsset')
+  const args = [request.runId, 'task', 'project', 'images', 'id', 'a'.repeat(64)]
+  for (const invalid of [[...args, {}], [...args.slice(0, 4), '../path', args[5]], [...args.slice(0, 5), {}]]) {
+    await expect(bind(event, ...invalid)).rejects.toThrow('WORKBENCH_DENIED')
+  }
+  await expect(bind({ ...event, senderFrame: {} }, ...args)).rejects.toThrow('WORKBENCH_DENIED')
   const assets = handlers.get('workbench:listProjectAssets')
   for (const page of [-1, 0.5, '0', { projectId: 'other' }]) {
     await expect(assets(event, request.runId, 'task', page)).rejects.toThrow('WORKBENCH_DENIED')

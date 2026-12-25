@@ -4,6 +4,88 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
     process.argv.includes(`--aittco-workbench=${location.protocol}//${location.host}`)) {
   contextBridge.exposeInMainWorld('desktopWorkbenchEnabled', true)
   if (location.href === 'app://local/index.html') {
+    // Read local bytes only in the isolated world. Verification repeats this read
+    // after the main process has acquired the deletion revision for the task.
+    async function readLocal(storage, id, preview) {
+      if (!['images', 'media'].includes(storage) || typeof id !== 'string' || !/^[\w-]{1,256}$/.test(id)) return null
+      const image = storage === 'images'
+      const ownerKey = 'aap:studio-local-owner:' + (image ? 'image:' : 'media:') + id
+      const allowed = () => location.href === 'app://local/index.html' && localStorage.getItem(ownerKey) === null
+      if (!allowed()) return null
+      const db = await new Promise((resolve, reject) => {
+        const open = indexedDB.open('gpt-image-playground')
+        open.onupgradeneeded = () => open.transaction.abort()
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => resolve(open.result)
+      })
+      let row, asset
+      try {
+        const tx = db.transaction([storage, 'videoAssets'])
+        const original = tx.objectStore(storage).get(id)
+        const index = tx.objectStore('videoAssets').get(image ? 'image:' + id : id)
+        await new Promise((resolve, reject) => {
+          tx.oncomplete = resolve
+          tx.onabort = () => reject(tx.error)
+        })
+        row = original.result
+        asset = index.result
+      } finally { db.close() }
+      if (!allowed() || row?.id !== id || row.removedAt != null || asset?.removedAt != null ||
+          (asset && (asset.type !== (image ? 'image' : 'video') || (asset.storage ?? 'media') !== storage ||
+            (asset.storageId ?? asset.id) !== id))) return null
+      let blob
+      if (image) {
+        const match = /^data:(image\/(?:png|jpeg|webp|gif|avif));base64,/i.exec(row.dataUrl)
+        if (!match || row.source === 'mask') return null
+        const raw = atob(row.dataUrl.slice(match[0].length))
+        const bytes = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
+        blob = new Blob([bytes], { type: match[1] })
+      } else {
+        blob = row.blob
+        if (!asset || !(blob instanceof Blob) || !/^video\/(webm|mp4|quicktime|ogg)$/.test(row.mime) ||
+            blob.type !== row.mime || blob.size !== row.size) return null
+      }
+      if (!blob.size || blob.size > 128 * 1024 * 1024) return null
+      const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())
+      const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
+      const source = document.createElement(image ? 'img' : 'video')
+      const url = URL.createObjectURL(blob)
+      let timer
+      try {
+        await new Promise((resolve, reject) => {
+          timer = setTimeout(reject, 12000)
+          if (image) source.onload = resolve
+          else source.onloadeddata = resolve
+          source.onerror = reject
+          source.src = url
+        })
+        const width = image ? source.naturalWidth : source.videoWidth
+        const height = image ? source.naturalHeight : source.videoHeight
+        const durationMs = image ? null : Math.round(source.duration * 1000)
+        if (!allowed() || !width || !height || (!image && !(durationMs > 0 && Number.isSafeInteger(durationMs)))) return null
+        const result = { width, height, durationMs, digest, mime: blob.type }
+        if (preview) {
+          const canvas = document.createElement('canvas')
+          const scale = Math.min(1, 240 / Math.max(width, height))
+          canvas.width = Math.max(1, Math.round(width * scale))
+          canvas.height = Math.max(1, Math.round(height * scale))
+          canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height)
+          result.preview = canvas.toDataURL('image/png')
+        }
+        return result
+      } finally {
+        clearTimeout(timer)
+        source.removeAttribute('src')
+        if (!image) source.load()
+        URL.revokeObjectURL(url)
+      }
+    }
+    ipcRenderer.on('workbench:verifyLocal', async (event, { storage, id }) => {
+      const [port] = event.ports
+      try { port.postMessage(await readLocal(storage, id, false).catch(() => null)) }
+      finally { port.close() }
+    })
     contextBridge.exposeInMainWorld('workbench', Object.freeze({
       submitH3: task => ipcRenderer.invoke('workbench:submitH3', task),
       cancelH3: id => ipcRenderer.invoke('workbench:cancelH3', id),
@@ -51,6 +133,11 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       stop: id => ipcRenderer.invoke('workbench:stop', id),
       replay: (id, after) => ipcRenderer.invoke('workbench:replay', id, after),
       decide: answer => ipcRenderer.invoke('workbench:decide', answer),
+      previewLocalAsset: (storage, id) => readLocal(storage, id, true).catch(() => null),
+      bindProjectAsset: (session, task, project, storage, id, digest) => {
+        if (!navigator.userActivation.isActive) throw Error('Select an asset first')
+        return ipcRenderer.invoke('workbench:bindProjectAsset', session, task, project, storage, id, digest)
+      },
       listProjectAssets: (session, task, page) => ipcRenderer.invoke('workbench:listProjectAssets', session, task, page),
       chooseProject: (session, task) => ipcRenderer.invoke('workbench:chooseProject', session, task),
       previewProject: (session, task) => ipcRenderer.invoke('workbench:previewProject', session, task),

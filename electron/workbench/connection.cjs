@@ -15,7 +15,7 @@ function sourceFor(task) {
 }
 
 // Never infer protocols from model names. Populate verified only after gateway qualification.
-function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), revoke, folder, projectAssets, waitForProfileStorage }) {
+function createConnection({ vault, request = globalThis.fetch, verified = require('./providers/verified.cjs'), revoke, folder, projectAssets, bindAsset, waitForProfileStorage }) {
   // Legacy video recovery is independent of the workbench login. Never substitute
   // the active login for the original task key or persist new keys on auto-resume.
   const routes = textRoutes(verified)
@@ -166,6 +166,11 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       activeStorage(session)
       if (!task || task !== workspace.task || !workspace.project) throw Error('STALE_PROFILE')
       return projectAssets(page)
+    },
+    bindProjectAsset(session, task, project, verify) {
+      activeStorage(session)
+      if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
+      return bindAsset(verify)
     },
     async chooseProject(session, task) {
       activeStorage(session)

@@ -102,6 +102,11 @@ export interface WorkbenchBridge {
   stop(runId: string): Promise<void>
   decide(answer: Decision): Promise<void>
   replay(runId: string, afterSeq: number): Promise<WorkbenchEvent[]>
+  previewLocalAsset(storage: 'images' | 'media', id: string): Promise<{
+    preview: string, width: number, height: number, digest: string, durationMs: number | null
+  } | null>
+  bindProjectAsset(session: string, task: string, project: string, storage: 'images' | 'media', id: string,
+    digest: string): Promise<{ added: boolean, page: number }>
   listProjectAssets(session: string, task: string, page: number): Promise<{
     items: import('../media/assets').AssetLink[]
     more: boolean

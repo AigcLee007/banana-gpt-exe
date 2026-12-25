@@ -66,6 +66,21 @@ function createAssetIndex(db, write, filename) {
         check()
         return select.all(projectId, owner)
       },
+      async bindLocal(verify) {
+        let id
+        const added = await this.bind(async () => {
+          const asset = await verify()
+          id = asset.assetId
+          return asset
+        })
+        check()
+        const row = db.prepare(`SELECT (SELECT count(*) FROM project_assets b WHERE b.project_id = a.project_id
+          AND b.profile_id = a.profile_id AND b.removed_at IS NULL AND b.rowid < a.rowid) AS position
+          FROM project_assets a WHERE project_id = ? AND profile_id = ? AND asset_id = ? AND removed_at IS NULL`)
+          .get(projectId, owner, id)
+        if (!row) throw Error('Unavailable asset')
+        return { added, page: Math.floor(row.position / pageSize) }
+      },
       bind(verify) {
         check()
         if (typeof verify !== 'function') throw Error('Media verification required')
