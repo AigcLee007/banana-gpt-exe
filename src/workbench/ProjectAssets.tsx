@@ -60,16 +60,16 @@ type Candidate = NonNullable<Awaited<ReturnType<NonNullable<Window['workbench']>
 
 function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?: number, added?: boolean) => void }) {
   const [storage, setStorage] = useState<'images' | 'media'>('images')
-  const [history, setHistory] = useState<string[]>([])
-  const [group, setGroup] = useState<{ items: Candidate[], skipped: number, next?: string } | 'error'>()
+  const [history, setHistory] = useState<IDBValidKey[]>([])
+  const [group, setGroup] = useState<{ items: Candidate[], skipped: number, next?: IDBValidKey } | 'error'>()
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
     async function load() {
-      const after = history.at(-1)
+      const after = history[history.length - 1]
       const keys = await dbTransaction(storage, 'readonly', store =>
-        store.getAllKeys(after ? IDBKeyRange.lowerBound(after, true) : undefined, 7))
+        store.getAllKeys(after !== undefined ? IDBKeyRange.lowerBound(after, true) : undefined, 7))
       const items: Candidate[] = []
       for (const id of keys.slice(0, 6)) {
         if (!active) return
@@ -77,12 +77,12 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
         const result = await window.workbench!.previewLocalAsset(storage, id).catch(() => null)
         if (result) items.push({ ...result, id })
       }
-      if (active) setGroup({ items, skipped: Math.min(6, keys.length) - items.length, next: keys.length > 6 ? String(keys[5]) : undefined })
+      if (active) setGroup({ items, skipped: Math.min(6, keys.length) - items.length, next: keys.length > 6 ? keys[5] : undefined })
     }
     load().catch(() => { if (active) setGroup('error') })
     return () => { active = false }
   }, [storage, history])
-  function change(next: typeof storage, pages: string[]) {
+  function change(next: typeof storage, pages: IDBValidKey[]) {
     setStorage(next)
     setHistory(pages)
     setGroup(undefined)
@@ -106,6 +106,11 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
       <button disabled={saving} aria-pressed={storage === 'media'} onClick={() => change('media', [])}>本机视频</button>
       <button disabled={saving} onClick={() => done()}>取消</button>
     </div>
+    <div className="ats-folder-buttons">
+      <span>第 {history.length + 1} 组{group && group !== 'error' ? ` · 可添加 ${group.items.length} 项` : ''}</span>
+      {history.length > 1 && <button disabled={saving} onClick={() => change(storage, [])}>返回首组</button>}
+      <button disabled={saving || !group} onClick={() => change(storage, [...history])}>刷新本组</button>
+    </div>
     {failed && <div role="alert">未能添加。请确认原件仍可用，重新选择后再试。</div>}
     {saving && <div role="status">正在核对原件…</div>}
     {!group ? '正在读取本机素材…' : group === 'error' ? '本机库读取失败，请重新选择。' : <>
@@ -118,7 +123,7 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
       </figure>)}
       <div className="ats-folder-buttons">
         {history.length > 0 && <button disabled={saving} onClick={() => change(storage, history.slice(0, -1))}>上一组</button>}
-        {group.next && <button disabled={saving} onClick={() => change(storage, [...history, group.next!])}>下一组</button>}
+        {group.next !== undefined && <button disabled={saving} onClick={() => change(storage, [...history, group.next!])}>下一组</button>}
       </div>
     </>}
   </div>

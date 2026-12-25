@@ -2,9 +2,11 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
+import { dbTransaction } from '../lib/db'
 import { ProjectAssets } from './ProjectAssets'
 import { restoreAssetMetadata } from './media/history'
 
+vi.mock('../lib/db', () => ({ dbTransaction: vi.fn() }))
 vi.mock('./media/history', () => ({ restoreAssetMetadata: vi.fn() }))
 const link = { projectId: 'p', assetId: 'private-id', storage: 'media', storageId: 'source' } as const
 const item = { ...link, width: 320, height: 180, mime: 'video/mp4', durationMs: 1250, coverId: null }
@@ -93,5 +95,25 @@ it('stops the current check without starting another group', async () => {
   expect(vi.mocked(restoreAssetMetadata).mock.calls[1][2].aborted).toBe(true)
   expect(host.textContent).toContain('已停止')
   expect(list).not.toHaveBeenCalledWith('s', 't', 1)
+  act(() => root.unmount())
+})
+
+it('refreshes the current picker page, counts failed previews and can return to page one', async () => {
+  const { host, render, click, root } = setup()
+  list.mockResolvedValue({ items: [], more: false })
+  const preview = vi.fn().mockResolvedValue(null).mockRejectedValueOnce(Error('private-id'))
+  Object.assign(window.workbench!, { previewLocalAsset: preview, bindProjectAsset: vi.fn() })
+  vi.mocked(dbTransaction).mockResolvedValueOnce(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+    .mockResolvedValueOnce(['g']).mockResolvedValueOnce([]).mockResolvedValueOnce([])
+  await render('t')
+  await click('从本机添加')
+  expect(host.textContent).toContain('本组跳过 6 项')
+  expect(host.textContent).not.toContain('private-id')
+  await click('下一组')
+  expect(host.textContent).toContain('第 2 组')
+  await click('刷新本组')
+  expect(host.textContent).toContain('第 2 组 · 可添加 0 项')
+  await click('上一组')
+  expect(host.textContent).toContain('第 1 组')
   act(() => root.unmount())
 })
