@@ -135,6 +135,14 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
 
     return {
       projectId, inspect, preview, label: path.basename(root),
+      // Main-process capability only. Never serialize the selected absolute path.
+      directory() {
+        try {
+          if (!revoked && directoryChain(root) === original) return { root, original }
+        } catch { /* root was removed or replaced */ }
+        revoked = true
+        throw Error('PROJECT_UNAVAILABLE')
+      },
       matches: (relative, version) => typeof version === 'string' && inspect(relative) === version,
       revoke: () => { revoked = true },
     }
@@ -189,7 +197,11 @@ function createProjectSelection({ dialog, userData, runSignal, accountSignal }) 
     if (active !== grant) throw Error('STALE_PROFILE')
     return result
   }
-  return { choose, close, preview }
+  function current() {
+    if (closed || !active || active.controller.signal.aborted) throw Error('PROJECT_UNAVAILABLE')
+    return { project: active.project, projectSignal: active.controller.signal }
+  }
+  return { choose, close, preview, current }
 }
 
-module.exports = { chooseProject, createProjectSelection }
+module.exports = { chooseProject, createProjectSelection, validPart }

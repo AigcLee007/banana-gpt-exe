@@ -1,0 +1,92 @@
+import { createRequire } from 'node:module'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
+  renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it, onTestFinished } from 'vitest'
+
+const load = createRequire(import.meta.url)
+const { chooseProject } = load('../../../electron/workbench/projects.cjs')
+const { projectFiles } = load('../../../electron/workbench/tools/files.cjs')
+const win = process.platform === 'win32' && process.arch === 'x64'
+
+async function fixture() {
+  const base = realpathSync.native(mkdtempSync(join(process.cwd(), 'files-test-')))
+  onTestFinished(() => rmSync(base, { recursive: true, force: true }))
+  const root = join(base, '中文项目')
+  const outside = join(base, 'private')
+  mkdirSync(join(root, 'src'), { recursive: true })
+  mkdirSync(outside)
+  writeFileSync(join(root, 'src', 'a.js'), '\ufeff// 人工\r\nreturn 1\r\n')
+  writeFileSync(join(outside, 'sibling.txt'), 'private')
+  const project = await chooseProject({ showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) }, outside)
+  return { root, outside, project, files: projectFiles(project) }
+}
+
+it('lists, searches and pages real project text without leaking absolute paths or private files', async () => {
+  const { root, outside, project, files } = await fixture()
+  for (const name of ['.env.test', '.npmrc', 'signing.key', 'credentials.json']) writeFileSync(join(root, name), 'private')
+  writeFileSync(join(root, 'binary.dat'), Buffer.from([0xc3, 0]))
+  writeFileSync(join(root, 'settings.ts'), 'const apiKey = "personal-value"')
+  writeFileSync(join(root, 'huge.md'), Buffer.alloc(1024 * 1024))
+  symlinkSync(outside, join(root, 'alias'), 'junction')
+  linkSync(join(outside, 'sibling.txt'), join(root, 'copy'))
+  const page = await files.list('', 0)
+  expect(JSON.stringify(page)).not.toContain(root)
+  expect(page.entries.map((e: {path:string}) => e.path)).toContain('src/a.js')
+  expect(JSON.stringify(page)).not.toMatch(/\.env|\.npmrc|\.key|credentials|alias|copy/)
+  expect(await files.search('人工')).toMatchObject({ matches: [{ path: 'src/a.js', line: 1 }] })
+  expect((await files.read('src/a.js', 0)).text).toBe('// 人工\r\nreturn 1\r\n')
+  for (const path of ['../private/sibling.txt', 'C:a', '/root', 'a\\b', 'a/./b', '.git/index', '.env.test',
+    'x:y', 'NUL.txt', 'alias/sibling.txt', 'copy', 'binary.dat', 'huge.md', 'settings.ts', 'a?.js']) {
+    await expect(files.read(path, 0), path).rejects.toThrow()
+  }
+  const snap = await files.snapshot()
+  expect(snap.files.map((f:{path:string}) => f.path)).toEqual(['src/a.js'])
+  project.revoke()
+  await expect(files.read('src/a.js', 0)).rejects.toThrow()
+}, 20000)
+
+it.runIf(win)('preserves BOM, CRLF and unrelated local edits, creates new files only when absent', async () => {
+  const { root, files } = await fixture()
+  const path = 'src/a.js'
+  const before = await files.read(path, 0)
+  const proposal = await files.propose({ path, version: before.version, find: 'return 1', replace: 'return 2\n// 修复' })
+  expect(proposal.before).toBe(before.text)
+  expect(readFileSync(join(root, path), 'utf8')).toContain('return 1')
+  const afterVersion = await files.apply(proposal)
+  expect(readFileSync(join(root, path), 'utf8')).toBe('\ufeff// 人工\r\nreturn 2\r\n// 修复\r\n')
+  expect((await files.read(path, 0)).version).toBe(afterVersion)
+  await expect(files.apply(proposal)).rejects.toThrow()
+  await files.restore({ ...proposal, afterVersion })
+  expect(readFileSync(join(root, path), 'utf8')).toBe('\ufeff' + before.text)
+  const create = await files.propose({ path: 'src/new.js', version: 'new', find: '', replace: 'export {}' })
+  const added = await files.apply(create)
+  await expect(files.apply(create)).rejects.toThrow()
+  await files.restore({ ...create, afterVersion: added })
+  expect(existsSync(join(root, create.path))).toBe(false)
+}, 20000)
+
+it.runIf(win)('blocks stale writes, swapped directories, changed identity and manual additions on undo', async () => {
+  const { root, files, outside } = await fixture()
+  const path = 'src/a.js'
+  async function proposed() {
+    const { version } = await files.read(path, 0)
+    return files.propose({ path, version, find: 'return 1', replace: 'return 2' })
+  }
+  const old = await proposed()
+  writeFileSync(join(root, path), 'return 1 // user')
+  await expect(files.apply(old)).rejects.toThrow()
+  const current = await proposed()
+  const afterVersion = await files.apply(current)
+  const point = { ...current, afterVersion }
+  writeFileSync(join(root, path), current.after + ' manual')
+  await expect(files.restore(point)).rejects.toThrow()
+  renameSync(join(root, path), join(root, 'old.js'))
+  writeFileSync(join(root, path), current.after)
+  await expect(files.restore(point)).rejects.toThrow()
+  renameSync(join(root, 'src'), join(root, 'original'))
+  symlinkSync(outside, join(root, 'src'), 'junction')
+  await expect(files.apply(old)).rejects.toThrow()
+  await expect(files.propose({ path: 'src/b.js', version: 'new', find: '', replace: 'oops' })).rejects.toThrow()
+  expect(existsSync(join(outside, 'b.js'))).toBe(false)
+}, 20000)
