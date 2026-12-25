@@ -2,6 +2,31 @@ import type { ModelDescriptor } from '../models/selection'
 
 export type StoredConnection = { mask: string; persistent: boolean }
 export type TextTurn = { prompt: string; answer: string; status: 'running' | 'done' | 'error'; error: string }
+export type TaskMode = 'chat' | 'general' | 'codex'
+export interface TaskSubmission {
+  localId: string
+  session: string
+  task: string
+  project: string
+  turn: number
+  model: string
+  accountId: string
+  mode: TaskMode
+  documents: boolean
+  resume: string | null
+}
+export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'mode' | 'documents'> {
+  id: string
+  protocol: ModelDescriptor['protocol']
+  previousModel?: string
+  status: 'running' | 'paused' | 'done'
+  compressed: number
+  requests: number
+  inputTokens: number
+  outputTokens: number
+  plan: { step: string; status: 'pending' | 'in_progress' | 'completed' }[]
+  activity: { name: string; detail: string; failed?: boolean }[]
+}
 export type TextTask = { id: string; project: string; draft: string; turns: TextTurn[]; title?: string; archived?: boolean; opened?: number }
 export type WorkspaceProject = { id: string; name: string; pinned?: boolean; archived?: boolean }
 export type WorkspaceData = { active: string; projects: WorkspaceProject[]; tasks: TextTask[] }
@@ -60,7 +85,15 @@ export interface WorkbenchBridge {
   saveWorkspace(session: string, data: WorkspaceData): Promise<void>
   saveDraft(session: string, id: string, draft: string): Promise<void>
   saveReply(session: string, id: string, patch: { count: number; offset: number; delta: string; status: TextTurn['status']; error: string }): Promise<void>
-  textOptions(session: string): Promise<{accountId:string; mask:string; models:string[]; options:Pick<ModelDescriptor, 'modelId' | 'displayName' | 'protocol'>[]}>
+  textOptions(session: string): Promise<{
+    accountId: string; mask: string; models: string[]
+    options: Pick<ModelDescriptor, 'modelId' | 'displayName' | 'protocol'>[]
+    agents: { modelId: string; mode: Exclude<TaskMode,'chat'>; preview: boolean }[]
+    preview: string[]
+  }>
+  taskProgress(session: string, task: string): Promise<TaskProgress | null>
+  submitTask(job: TaskSubmission, onDelta: (text: string) => void, onProgress: (progress: TaskProgress) => void):
+    Promise<{ text: string; inputTokens?: number; outputTokens?: number; toolCalls?: number }>
   submitAgentText(job: {
     localId: string
     accountId: string

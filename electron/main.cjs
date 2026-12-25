@@ -45,11 +45,18 @@ function getConnection() {
   if (connection) return connection
   const { openVault } = require('./workbench/credentials.cjs')
   const { createConnection } = require('./workbench/connection.cjs')
+  const binary = require('./workbench/coreBinary.cjs')
   const vault = openVault({
     filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
     safeStorage: require('electron').safeStorage,
   })
-  connection = createConnection({ vault, waitForProfileStorage, projectAssets: page => getRuntime().assets().page(page),
+  connection = createConnection({ vault, waitForProfileStorage,
+    preview: localWorkbench && !app.isPackaged && process.env.AITTCO_WORKBENCH_AGENT_PREVIEW === '1',
+    core: {
+      resolve: async () => binary.resolveCore(binary.coreDirectory(app.isPackaged ? process.resourcesPath : undefined)),
+      run: require('./workbench/codex.cjs').runCodex,
+    },
+    projectAssets: page => getRuntime().assets().page(page),
     bindAsset: (id, verify, origin) => getRuntime().assets(origin).bindLocal(id, verify),
     removeAsset: id => getRuntime().assets().removeLocal(id), revoke() {
     runtime?.closeExamples()

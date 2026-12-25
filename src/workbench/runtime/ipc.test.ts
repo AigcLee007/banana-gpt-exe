@@ -204,6 +204,8 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'submitAgentText',
     'submitH3',
     'submitImage',
+    'submitTask',
+    'taskProgress',
     'textOptions',
   ])
   const first = vi.fn(),
@@ -227,6 +229,45 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   ipcRenderer.invoke.mockRejectedValueOnce(Error('failed'))
   await expect(api.submitAgentText(job, delta)).rejects.toThrow('failed')
   expect(ipcRenderer.listenerCount('workbench:agentDelta')).toBe(0)
+  const progress = vi.fn()
+  const task = { ...job, session: request.runId, task: 't', project: 'p', turn: 1, mode: 'chat' as const, resume: null, documents: false }
+  const send = api.submitTask(task, delta, progress)
+  ipcRenderer.emit('workbench:taskState', {}, 'turn', { status: 'running' })
+  ipcRenderer.emit('workbench:taskState', {}, 'other', { status: 'paused' })
+  ipcRenderer.emit('workbench:taskDelta', {}, 'turn', 'task')
+  await send
+  expect(progress.mock.calls).toEqual([[{ status: 'running' }]])
+  expect(delta.mock.calls.at(-1)).toEqual(['task'])
+  ipcRenderer.invoke.mockRejectedValueOnce(Error('failed'))
+  await expect(api.submitTask(task, delta, progress)).rejects.toThrow()
+  expect(ipcRenderer.listenerCount('workbench:taskState')).toBe(0)
+  expect(ipcRenderer.listenerCount('workbench:taskDelta')).toBe(0)
+})
+it('restricts native task jobs, progress and late events to the originating frame', async () => {
+  const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')
+  const { event, main, frame } = setup()
+  const send = vi.fn()
+  Object.assign(frame, { send })
+  const handlers = new Map()
+  const taskProgress = vi.fn()
+  const submitTask = vi.fn((_job: unknown, emit: (text: string) => void, progress: (state: object) => void) => {
+    emit('first')
+    progress({ status: 'running' })
+    main.mainFrame = { url: frame.url }
+    progress({ status: 'done' })
+  })
+  registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => ({ submitTask, taskProgress }))
+  const job = { localId: 'turn', session: request.runId, project: 'project', task: 'task', accountId: 'account',
+    turn: 1, mode: 'general', model: 'model', documents: false, resume: null }
+  const submit = handlers.get('workbench:submitTask')
+  for (const extra of [{ tools: [] }, { url: 'test' }, { input: [] }, { resume: '../bad' }, { documents: 1 }, { session: 'bad' }])
+    await expect(submit(event, { ...job, ...extra })).rejects.toThrow('WORKBENCH_DENIED')
+  expect(submitTask).not.toHaveBeenCalled()
+  await expect(handlers.get('workbench:taskProgress')(event, request.runId, '../bad')).rejects.toThrow('WORKBENCH_DENIED')
+  await handlers.get('workbench:taskProgress')(event, request.runId, 'task')
+  expect(taskProgress).toHaveBeenCalledWith(request.runId, 'task')
+  await expect(submit(event, job)).rejects.toThrow('STALE_PROFILE')
+  expect(send.mock.calls).toEqual([['workbench:taskDelta', 'turn', 'first'], ['workbench:taskState', 'turn', { status: 'running' }]])
 })
 it('routes text only to the requesting frame while it remains trusted', async () => {
   const { registerConnection } = requireModule('../../../electron/workbench/ipc.cjs')

@@ -107,6 +107,23 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       cancelH3: id => ipcRenderer.invoke('workbench:cancelH3', id),
       imageAccount: () => ipcRenderer.invoke('workbench:imageAccount'),
       agentAccount: () => ipcRenderer.invoke('workbench:agentAccount'),
+      taskProgress: (session, task) => ipcRenderer.invoke('workbench:taskProgress', session, task),
+      submitTask: async (job, onDelta, onProgress) => {
+        const delta = (_event, id, text) => {
+          if (id === job.localId && typeof text === 'string') onDelta(text)
+        }
+        const progress = (_event, id, state) => {
+          if (id === job.localId) onProgress(state)
+        }
+        if (typeof onDelta === 'function') ipcRenderer.on('workbench:taskDelta', delta)
+        if (typeof onProgress === 'function') ipcRenderer.on('workbench:taskState', progress)
+        try {
+          return await ipcRenderer.invoke('workbench:submitTask', job)
+        } finally {
+          ipcRenderer.removeListener('workbench:taskDelta', delta)
+          ipcRenderer.removeListener('workbench:taskState', progress)
+        }
+      },
       submitAgentText: async (job, onDelta) => {
         const handler = (_event, id, text) => {
           if (id === job.localId && typeof text === 'string') onDelta(text)

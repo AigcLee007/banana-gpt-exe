@@ -1,6 +1,7 @@
 const { validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { validLookup, validLocalId } = require('./h3Submit.cjs')
 const { examples } = require('./simulations.cjs')
+const { valid: validTask } = require('./taskAgent.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
     event.senderFrame && event.senderFrame === main.mainFrame &&
@@ -44,7 +45,9 @@ function register(ipc, getMain, getRuntime) {
 }
 const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','AGENT_INTERRUPTED','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE','CONNECTION_CANCELLED',
-  'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_SERVICE_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE'])
+  'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_SERVICE_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE',
+  'CODEX_UNAVAILABLE','TOOL_USAGE_UNKNOWN','TOOL_BUDGET','BAD_TOOL_ARGUMENTS','BAD_TOOL_RESULT','TOOL_FAILED',
+  'CHECKPOINT_FAILED','TASK_CHANGED','CONTEXT_LIMIT'])
 
 function registerConnection(ipc, getMain, getConnection) {
   const streams = new Map()
@@ -56,6 +59,8 @@ function registerConnection(ipc, getMain, getConnection) {
     cancelH3: ['cancelH3', args => args.length === 1 && validLocalId(args[0])],
     imageAccount: ['imageAccount', empty],
     agentAccount: ['agentAccount', empty],
+    taskProgress: ['taskProgress', task],
+    submitTask: ['submitTask', args => args.length === 1 && validTask(args[0]) && validId(args[0].session)],
     submitAgentText: ['submitAgentText', args => args.length === 1 && validLocalId(args[0]?.localId)],
     cancelAgentText: ['cancelAgentText', args => args.length === 1 && validLocalId(args[0])],
     submitImage: ['submitImage', args => args.length === 1 && validLocalId(args[0]?.localId)],
@@ -124,13 +129,15 @@ function registerConnection(ipc, getMain, getConnection) {
             return asset
           }, granted)
         }
-        if (method === 'submitAgentText') {
+        if (method === 'submitTask' || method === 'submitAgentText') {
           const frame = event.senderFrame
           const [job] = args
-          return await getConnection().submitAgentText(job, text => {
+          const emit = channel => value => {
             if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
-            frame.send('workbench:agentDelta', job.localId, text)
-          })
+            frame.send('workbench:' + channel, job.localId, value)
+          }
+          if (method === 'submitTask') return await getConnection().submitTask(job, emit('taskDelta'), emit('taskState'))
+          return await getConnection().submitAgentText(job, emit('agentDelta'))
         }
         if (['submitImage','nextImage','downloadH3'].includes(method)) {
           const connection = getConnection()
