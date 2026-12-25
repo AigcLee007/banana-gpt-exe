@@ -22,6 +22,7 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   status: 'running' | 'paused' | 'done'
   compressed: number
   requests: number
+  receipts?: { index: number; at: number; model: string; http?: number; digest?: string; input?: number; output?: number }[]
   priorRequests?: number
   priorTokens?: number
   inputTokens: number

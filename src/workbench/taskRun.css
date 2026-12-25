@@ -27,6 +27,11 @@
 #atstudio .ats-agent-run li[data-failed='true'] { color: var(--red); }
 #atstudio .ats-agent-run details, #atstudio .ats-agent-run footer { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 8px; }
 #atstudio .ats-agent-run summary { cursor: pointer; color: var(--sub); }
+#atstudio .ats-agent-receipts :is(ol, small) { color: var(--sub); font-size: var(--xs); }
+#atstudio .ats-agent-receipts li > div { min-width: 0; }
+#atstudio .ats-agent-receipts li > div > div:first-child { color: var(--body); }
+#atstudio .ats-agent-receipts code { user-select: all; }
+#atstudio .ats-agent-receipts small { display: block; margin-top: 8px; }
 #atstudio .ats-past-run > summary {
   font-size: var(--xs);
   color: var(--sub);

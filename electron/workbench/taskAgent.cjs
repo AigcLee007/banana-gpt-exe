@@ -78,6 +78,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       const state = {
         id: randomUUID(), turn, model, mode, protocol: route.protocol, compressed, status: 'running',
         requests: 0, inputTokens: 0, outputTokens: 0, plan: previous?.plan ?? [], activity: previous?.activity ?? [],
+        receipts: previous?.receipts ?? [],
         documents: job.documents, ...(previous ? {
           previousModel: previous.model, partial: excerpt(priorText, 2000),
           priorRequests: (previous.priorRequests ?? 0) + previous.requests,
@@ -98,9 +99,18 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         onRequest() {
           if (state.requests >= limits.maxRounds + 1) throw Error('TOOL_BUDGET')
           state.requests++
+          const index = (state.priorRequests ?? 0) + state.requests
+          state.receipts = [...state.receipts.slice(-31), { index, at: Date.now(), model }]
+          save()
+        },
+        onResponse(receipt) {
+          Object.assign(state.receipts.at(-1), receipt)
           save()
         },
         onUsage({ inputTokens, outputTokens }) {
+          const entry = state.receipts.at(-1)
+          entry.input = inputTokens - state.inputTokens
+          entry.output = outputTokens - state.outputTokens
           state.inputTokens = inputTokens
           state.outputTokens = outputTokens
           save()

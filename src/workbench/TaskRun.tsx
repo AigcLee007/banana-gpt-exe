@@ -51,6 +51,20 @@ export function TaskRun({ progress: state, resumeLabel, onResume, historical }: 
       <ol aria-label="工具记录">{activity.map(({ name, detail, failed }, index) =>
         <li key={index} data-failed={failed}><span>{actions[name]}</span>{detail}</li>)}</ol>
     </details>}
+    {!!state.receipts?.length && <details className="ats-agent-receipts">
+      <summary>模型请求明细 · 最近 {state.receipts.length} 次</summary>
+      <ol aria-label="模型请求明细">{state.receipts.map(({ index, model, at, http, digest, input, output }) =>
+        <li key={index}>
+          <span>#{index}</span>
+          <div>
+            <div>{model} · {new Date(at).toLocaleString('zh-CN', { hour12: false })}</div>
+            <div>{http ? `HTTP ${http}` : '未收到响应头'}{digest && <> · 编号摘要 <code>{digest}</code></>}</div>
+            {input !== undefined && output !== undefined && <div>输入 {input} · 输出 {output} token</div>}
+          </div>
+        </li>)}
+      </ol>
+      <small>用量只统计模型已报告的数字。HTTP 状态仅表示网关响应，费用请以本站账单为准。</small>
+    </details>}
     {paused && !historical && <footer>
       <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
         继续会发起新请求，可能计费。请先核对本站记录。</p>

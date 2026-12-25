@@ -1,6 +1,7 @@
 // npm run workbench:prepare && npm run build && node --test scripts/workbench/phase-one.integration.mjs
 // Native Electron and the pinned Codex child, with only the site replaced.
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { join, resolve } from 'node:path'
 import { mkdir, mkdtemp } from 'node:fs/promises'
@@ -42,7 +43,7 @@ async function launch(profile) {
         }, { once: true }))
         const id = 'call_' + gateway.posts.length
         const stream = (...frames) => new Response(frames.map(data => `data: ${JSON.stringify(data)}\n\n`).join(''),
-          { headers: { 'content-type': 'text/event-stream' } })
+          { headers: { 'content-type': 'text/event-stream', 'x-oneapi-request-id': `gateway-${id}` } })
         const usage = { input_tokens: 13, output_tokens: 7 }
         if (route.pathname === '/v1/messages') return stream(
           { type: 'message_start', message: { role: 'assistant', content: [], usage } },
@@ -158,7 +159,7 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
       calculate, plan('completed'), { text: '建议以松绿色礼盒呈现，合计 42 元。' })
     await send('请查看资料中的配色，并计算 6 盒春茶每盒 7 元的总价。')
     await answer('建议以松绿色礼盒呈现')
-    await progress.locator('summary').click()
+    await progress.locator('summary').filter({ hasText: '工具记录' }).click()
     assert.match(await progress.innerText(), /6 × 7 = 42/)
     assert.match(await progress.innerText(), /100 token/)
     assert.equal(await grant.isChecked(), false)
@@ -180,11 +181,17 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     assert.match(JSON.stringify(second.body.contents), /建议以松绿色礼盒呈现/)
     assert.match(JSON.stringify(second.body.contents), /functionResponse/)
     assert.doesNotMatch(JSON.stringify(second.body), /search_documents|样品采用松绿配色/)
+    await progress.locator('summary').filter({ hasText: '请求明细' }).click()
+    const receipts = progress.getByRole('list', { name: '模型请求明细' })
+    assert.equal(await receipts.getByRole('listitem').count(), 2)
+    assert.match(await receipts.innerText(), /输入 13 · 输出 7 token/)
+    assert.doesNotMatch(await receipts.innerText(), /gateway-call_/)
+    await page.screenshot({ path: join(out, 'gemini.png') })
     await select(gpt)
     await queue(plan('in_progress'), calculate, plan('completed'), { text: '复核无误，6 盒的总价是 42 元。' })
     await send('再独立复核一下总价。')
     await answer('复核无误')
-    await progress.locator('summary').click()
+    await progress.locator('summary').filter({ hasText: '工具记录' }).click()
     const posts = (await inspect()).posts
     const codex = posts.at(-1)
     assert.equal(codex.path, '/v1/responses')
@@ -192,6 +199,9 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     assert.match(JSON.stringify(codex.body.input), /function_call_output/)
     assert.match(JSON.stringify(codex.body.input), /春茶共 2 个字符/)
     assert.doesNotMatch(JSON.stringify(codex.body), /opaque-test|thoughtSignature|search_documents/)
+    const digest = createHash('sha256').update('gateway-call_' + posts.length).digest('hex').slice(0, 16)
+    assert.ok((await progress.textContent()).includes(digest))
+    assert.doesNotMatch(JSON.stringify(codex.body), /gateway-call_/)
     assert.equal(new Set(posts.map(p => p.checks)).size, posts.length)
     assert.match(await progress.innerText(), /Codex App Server/)
     await page.screenshot({ path: join(out, 'codex.png') })
@@ -258,6 +268,8 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     assert.equal(posts.length, 1)
     await progress.getByText(/本轮累计 4 次请求/).waitFor()
     await progress.getByText('未确认完成').waitFor()
+    assert.equal(await progress.locator('[aria-label="模型请求明细"] li').count(), 4)
+    assert.match(await progress.textContent(), /未收到响应头/)
     assert.match(JSON.stringify(posts[0].body.input), /已压缩.*6 × 7 = 42/)
     assert.doesNotMatch(JSON.stringify(posts[0].body), /search_documents|稍后再发的草稿/)
     assert.equal(await page.locator('.ats-turn').count(), 6)

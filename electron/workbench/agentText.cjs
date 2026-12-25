@@ -1,4 +1,5 @@
 const { origin, fetchModels, readJson } = require('./transport.cjs')
+const { createHash } = require('node:crypto')
 const { validLocalId } = require('./h3Submit.cjs')
 const classicTools = require('./providers/classicTools.cjs')
 const { runTools } = require('./general.cjs')
@@ -29,6 +30,19 @@ function holdSuffix(text, key) {
   let split = text.indexOf(key[0], Math.max(0, text.length - key.length + 1))
   while (split >= 0 && !key.startsWith(text.slice(split))) split = text.indexOf(key[0], split + 1)
   return split < 0 ? 0 : text.length - split
+}
+
+// Only the short digest can cross the main-process boundary. A status code
+// means that headers arrived, not that the generation finished or was billed.
+function receipt(response, key) {
+  const result = { http: response.status }
+  for (const header of ['x-oneapi-request-id', 'x-request-id']) {
+    const id = response.headers.get(header)
+    if (!id || id.includes(key) || !/^[a-zA-Z0-9._:-]{8,160}$/.test(id)) continue
+    result.digest = createHash('sha256').update(id).digest('hex').slice(0, 16)
+    break
+  }
+  return result
 }
 
 async function readStream(response, key, signal, publish, provider) {
@@ -132,7 +146,13 @@ function createAgentText(request, selection) {
             body,
           })
         } catch { throw Error('AGENT_RESULT_UNKNOWN') }
-        check()
+        try {
+          check()
+          if (toolConfig?.onResponse) toolConfig.onResponse(receipt(response, key))
+        } catch (error) {
+          void response.body?.cancel().catch(() => {})
+          throw error
+        }
         if (!response.ok || response.redirected) {
           await response.body?.cancel().catch(() => {})
           const codes = { 401: 'UNAUTHORIZED', 402: 'INSUFFICIENT_BALANCE', 403: 'FORBIDDEN',

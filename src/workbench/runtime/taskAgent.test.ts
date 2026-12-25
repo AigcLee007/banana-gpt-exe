@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished, vi } from 'vitest'
 const load = createRequire(import.meta.url)
@@ -11,6 +12,8 @@ const stream = (...frames: object[]) => new Response(frames.map(f => `data: ${JS
 const usage = { input_tokens: 11, output_tokens: 4 }
 const calculate = { operation: 'multiply', values: [6, 7] }
 const plan = { steps: [{ step: '核对结果', status: 'in_progress' }] }
+const receiptId = 'site-request-20261225-A'
+const receiptDigest = createHash('sha256').update(receiptId).digest('hex').slice(0, 16)
 
 function messages(name?: string, args = {}, start = usage) {
   const block = name ? { type: 'tool_use', id: `id-${name}`, name, input: {} } : { type: 'text', text: '答案 42' }
@@ -89,6 +92,31 @@ it('allows a verified Codex-only model only through its engine and checks the co
 })
 
 for (const [index, make] of [[1, messages], [2, gemini]] as const) {
+  it(`retains bounded local request references for ${models[index]} without forwarding them on handoff`, async () => {
+    const { conn, job, replies, posts, store } = await setup()
+    job.model = models[index]
+    const first = make('calculate', calculate)
+    first.headers.set('x-oneapi-request-id', receiptId)
+    first.headers.set('x-request-id', 'unrelated-second-id')
+    replies.push(first, new Response('private error', { status: 503,
+      headers: { 'x-request-id': key, 'set-cookie': 'sensitive-cookie' } }))
+    const progress = vi.fn()
+    await expect(conn.submitTask(job, undefined, progress)).rejects.toThrow('AGENT_SERVICE_UNAVAILABLE')
+    const saved = store().checkpoint('p', 't')
+    expect(saved.receipts).toEqual([
+      { index: 1, at: expect.any(Number), model: job.model, http: 200, digest: receiptDigest, input: 11, output: 4 },
+      { index: 2, at: expect.any(Number), model: job.model, http: 503 },
+    ])
+    expect(JSON.stringify([saved, progress.mock.calls])).not.toMatch(/site-request|unrelated-second|test-only-workbench-login|private error|sensitive-cookie/)
+    const reply = messages()
+    reply.headers.set('x-request-id', receiptId)
+    replies.push(reply)
+    await conn.submitTask({ ...job, resume: saved.id, model: models[1] })
+    const again = store().checkpoint('p', 't')
+    expect(again.receipts).toHaveLength(3)
+    expect(again.receipts[2]).toMatchObject({ index: 3, digest: receiptDigest, model: models[1], input: 11, output: 4 })
+    expect(JSON.stringify(posts())).not.toContain(receiptDigest)
+  })
   it(`executes a real plan and arithmetic through ${models[index]}, with fresh authorization and recognized native results`, async () => {
     const { conn, job, replies, request, posts, store } = await setup()
     job.model = models[index]
@@ -164,11 +192,14 @@ it('uses the dedicated Codex host only with a verified resource and forwards onl
   const core = { resolve: vi.fn(async () => 'verified'), run }
   const { conn, job, options, replies, posts } = await setup(true, core)
   expect(options.agents).toContainEqual(expect.objectContaining({ modelId: models[3], mode: 'codex' }))
-  replies.push(stream({}))
+  const response = stream({})
+  response.headers.set('x-request-id', receiptId)
+  replies.push(response)
   await conn.submitTask({ ...job, model: models[3], mode: 'codex', documents: true })
   expect(run).toHaveBeenCalledOnce()
   expect(JSON.stringify(run.mock.calls)).not.toContain(key)
   expect(posts()[0][0]).toBe('https://vip.aittco.com/v1/responses')
+  expect(conn.taskProgress(job.session, job.task).receipts[0]).toMatchObject({ digest: receiptDigest, http: 200 })
 })
 
 it('keeps plain chat running across task switches, without tools or permission to access project data', async () => {

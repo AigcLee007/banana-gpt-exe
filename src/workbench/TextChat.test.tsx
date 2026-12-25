@@ -76,6 +76,8 @@ it('distinguishes a missing core, an agent-only route and account denial from a 
 it('shows only actual progress on the matching turn and resumes with explicit confirmation', async () => {
   const progress: TaskProgress = { id: 'run', turn: 2, model: 'new', previousModel: 'old', mode: 'codex', documents: false,
     protocol: 'responses', status: 'paused', requests: 2, inputTokens: 20, outputTokens: 4, compressed: 1,
+    receipts: [{ index: 1, at: 1000, model: 'new', http: 200, digest: 'c0dec0dec0dec0de', input: 20, output: 4 },
+      { index: 2, at: 2000, model: 'new' }],
     plan: [{ step: '核算', status: 'in_progress' }], activity: [{ name: 'calculate', detail: '6 × 7 = 42' }] }
   const resume = vi.fn()
   const paused: TextTask = { ...conversation, turns: [conversation.turns[0], { ...conversation.turns[1], status: 'error' }] }
@@ -86,6 +88,10 @@ it('shows only actual progress on the matching turn and resumes with explicit co
   for (const text of ['核算', '已暂停', 'old → new', '6 × 7 = 42', '已压缩 1 轮', '2 次请求', '24 token', '新模型', '计费'])
     expect(turns[1].textContent).toContain(text)
   expect(turns[1].textContent).not.toContain('进行中')
+  const receipts = turns[1].querySelector('[aria-label="模型请求明细"]')!
+  expect(receipts.textContent).toContain('c0dec0dec0dec0de')
+  expect(receipts.textContent).toContain('输入 20 · 输出 4')
+  expect(receipts.textContent).toContain('未收到响应头')
   expect(resume).not.toHaveBeenCalled()
   act(() => button('继续本轮').click())
   expect(resume).toHaveBeenCalledWith('run')
