@@ -1,3 +1,4 @@
+import { saveDownload } from './saveDownload'
 import { expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
 import { launchOffline } from './offline'
@@ -67,9 +68,7 @@ test('native H3 confirms one image submission, resumes after restart, plays, dow
         await expect(video).toBeVisible()
         await video.evaluate(async (v: HTMLVideoElement) => { v.muted = true; await v.play() })
         await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
-        const download = page.waitForEvent('download')
-        await editor.getByText('下载视频').click()
-        await (await download).saveAs(info.outputPath('result.webm'))
+        await saveDownload(app, editor.getByText('下载视频'), info.outputPath('result.webm'))
         await editor.screenshot({ path: info.outputPath('native-video.png') })
         await button('已加入项目素材 · 查看').click()
         await button('预览视频').click()

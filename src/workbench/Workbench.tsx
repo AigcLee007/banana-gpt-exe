@@ -32,10 +32,11 @@ type Props = {
     label?: string
     status: string
     running: boolean
+    actions?: ReactNode
     picker: ReactNode
     onStop: () => void
   }
-  editor?: ReactNode
+  editor?: ReactNode | ((open: (panel: Panel) => void) => ReactNode)
   mode?: 'image' | 'video'
   navigate?: (mode?: 'image' | 'video') => void
   onNew?: () => void
@@ -197,12 +198,13 @@ export function Workbench(props: Props) {
             </button>
             {props.decorations}
           </header>
-          {props.editor}
+          {typeof props.editor === 'function' ? props.editor(open) : props.editor}
           <div className="ats-work" hidden={!!props.mode} data-wb="work">
             <main className="ats-chat" data-wb="chat">
               <div className="ats-timeline" data-wb="timeline" ref={timeline}>
                 {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}
               </div>
+              {props.text?.actions}
               <div className="ats-compose" data-wb="compose" ref={compose}>
                 <textarea
                   ref={input}
@@ -222,9 +224,9 @@ export function Workbench(props: Props) {
                   }
                 />
                 <div className="ats-options">
-                  <button className="ats-icon" disabled aria-label="添加内容" title="请在经典 Agent 中添加附件">
+                  {!props.text?.actions && <button className="ats-icon" disabled aria-label="添加内容" title="请在经典 Agent 中添加附件">
                     <Icon name="plus" />
-                  </button>
+                  </button>}
                   <button
                     className="ats-mode"
                     data-wb="mode"

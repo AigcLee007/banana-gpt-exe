@@ -1,0 +1,6 @@
+#atstudio [hidden] {display:none!important}
+#atstudio .ats-generator {display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+#atstudio .ats-generator-nav {display:flex;align-items:center;gap:12px;padding:10px 18px;flex-wrap:wrap;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+#atstudio .ats-generator-nav strong {flex:1}
+#atstudio .ats-generator-nav button {border-radius:8px;padding:6px 10px;font-size:13px;background:color-mix(in srgb,currentColor 5%,transparent)}
+#atstudio .ats-generator-nav button:hover {background:color-mix(in srgb,currentColor 12%,transparent)}

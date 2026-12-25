@@ -16,10 +16,11 @@ type Props = {
   ref?: Ref<StudioHandle>
   mode?: Mode
   navigate: (next?: Mode) => void
+  generate?: (mode: Mode) => void
   classic: (mode: Mode) => void
   draft: string
 }
-export function Studio({ ref, mode, navigate, classic, draft }: Props) {
+export function Studio({ ref, mode, navigate, classic, generate, draft }: Props) {
   const [scene, setScene] = useState(initial)
   const [format, setFormat] = useState<'png'|'jpeg'>('png')
   const [motion, setMotion] = useState<Motion>('推进')
@@ -125,6 +126,7 @@ export function Studio({ ref, mode, navigate, classic, draft }: Props) {
     <header>
       <button onClick={() => navigate()}>← 返回工作台</button>
       <strong>{kind}创作</strong>
+      {generate && <button onClick={() => generate(mode)}>AI {kind}生成</button>}
       <button onClick={() => navigate(video?'image':'video')}>{video?'编辑封面':'制作短片'} →</button>
     </header>
     <div className="ats-stage">
@@ -168,7 +170,7 @@ export function Studio({ ref, mode, navigate, classic, draft }: Props) {
           }
         })}>将导出的短片存入本机库</button>}
         {notice && <small role="status">{notice}</small>}
-        <small>切换任务或离开新版前请先导出。AI 生成请使用经典编辑器。</small>
+        <small>切换任务或离开新版前请先导出。</small>
         <button onClick={() => classic(mode)}>经典{kind}编辑器</button>
       </footer>
     </aside>

@@ -1,3 +1,10 @@
+import { ProjectDocuments } from './ProjectDocuments'
+import { DialogueActions, type CreateFromText } from './DialogueActions'
+import { decodePhoto } from './creation/photo'
+import { ImageCreator } from './generation/ImageCreator'
+import { VideoCreator } from './generation/VideoCreator'
+import type { Launch } from './generation/types'
+import './generation/hub.css'
 import { Studio, type StudioHandle, type Mode } from './creation/Studio'
 import { useRef, useMemo, useState } from 'react'
 import { toolSessions } from './toolSessions'
@@ -63,7 +70,7 @@ function FolderEntries({ preview, previous }: ReturnType<typeof useTextWorkspace
 
 export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setPrompt }: Props) {
   const studio = useRef<StudioHandle>(null)
-  const [mode, navigate] = useState<Mode>()
+  const [mode, setMode] = useState<Mode>()
   const theme = useStore((s) => s.settings.theme)
   const [connecting, setConnecting] = useState(false)
   const [generation, setGeneration] = useState(0)
@@ -85,6 +92,41 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   }, [active?.turns])
   const codeKey = JSON.stringify([profileId, generation, session, replayTask, revision])
   const connect = () => { setChoice(undefined); setConnecting(true) }
+  const scope = JSON.stringify([profileId, generation, session, replayTask])
+  const [local, setLocal] = useState(false)
+  const [pages, setPages] = useState<{scope:string; image?:Launch; video?:Launch}>({scope})
+  const current = pages.scope === scope ? pages : { scope }
+  const identity = active && session && workspace.mediaPartition ? {
+    owner: workspace.mediaPartition, project: active.project, task: active.id, session,
+  } : undefined
+  const classic = (kind: Mode) => onLegacy(kind === 'image' ? 'gallery' : 'video')
+  const transfer: CreateFromText = (kind, text, image) => {
+    if (!identity) return connect()
+    setPages({ ...current, [kind]: { prompt: text, image, nonce: crypto.randomUUID() } })
+    setLocal(false)
+    setMode(kind)
+  }
+  function navigate(next?: Mode) {
+    if (next && identity && !current[next]) return transfer(next, active?.draft ?? '')
+    setLocal(!identity)
+    setMode(next)
+  }
+  function edit(next?: Mode) { setLocal(true); setMode(next) }
+  const ai = identity && !local ? mode : undefined
+  const latestScope = useRef(scope)
+  latestScope.current = scope
+  async function editResult(file: File) {
+    try {
+      const bitmap = await decodePhoto(file)
+      if (latestScope.current === scope && studio.current) studio.current.openPhoto(bitmap)
+      else bitmap.close()
+    } catch { useStore.getState().showToast('无法打开原图，请检查图片格式和大小。') }
+  }
+  function append(text: string) {
+    if (!active) return
+    workspace.draft(active.draft ? `${active.draft}\n${text}` : text)
+    document.querySelector<HTMLTextAreaElement>('#atstudio [data-wb="compose"] textarea')?.focus()
+  }
   function create(project: string, name?: string) {
     setChoice(undefined)
     navigate(undefined)
@@ -127,11 +169,30 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       <Workbench
         mode={mode}
         navigate={navigate}
-        editor={<Studio ref={studio} key={JSON.stringify([profileId,generation,session,replayTask])} mode={mode} navigate={navigate}
-          draft={active?.draft ?? prompt} classic={kind => onLegacy(kind === 'image' ? 'gallery' : 'video')} />}
+        editor={open => {
+          const shared = { onEdit: editResult, onVideo: (file:File, text:string) => transfer('video',text,file), onLibrary: () => open('library') }
+          return <>
+            <Studio ref={studio} key={scope} mode={ai ? undefined : mode} navigate={edit} generate={kind => identity ? navigate(kind) : connect()}
+              draft={active?.draft ?? prompt} classic={classic} />
+            {ai && <header className="ats-generator-nav">
+              <button onClick={() => navigate()}>← 返回工作台</button>
+              <strong>AI {ai === 'image' ? '图片' : '视频'}创作</strong>
+              <button onClick={() => navigate(ai === 'image' ? 'video' : 'image')}>{ai === 'image' ? '转到视频' : '转到图片'}</button>
+              <button onClick={() => edit(ai)}>本机编辑</button>
+              <button onClick={() => classic(ai)}>经典{ai === 'image' ? '图片' : '视频'}编辑器</button>
+            </header>}
+            {identity && current.image && <div className="ats-generator" hidden={ai !== 'image'}>
+              <ImageCreator key={current.image.nonce} {...identity} {...shared} launch={current.image} />
+            </div>}
+            {identity && current.video && <div className="ats-generator" hidden={ai !== 'video'}>
+              <VideoCreator key={current.video.nonce} {...identity} {...shared} launch={current.video} />
+            </div>}
+          </>
+        }}
         onConnection={window.workbench ? connect : undefined}
         onNew={active ? () => create(active.project) : undefined}
         text={login?.persistent ? {
+          actions: identity && <DialogueActions key={scope} draft={active?.draft ?? ''} append={append} create={transfer} />,
           label: choice?.label,
           running,
           status: choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '仅文本 · 请选择账户和模型',
@@ -182,10 +243,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           {workspace.waitBeforeDowngrade && <p className="ats-version-note" role="status">
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
           </p>}
-          {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onReuse={text => {
-            workspace.draft(active.draft ? `${active.draft}\n${text}` : text)
-            document.querySelector<HTMLTextAreaElement>('#atstudio [data-wb="compose"] textarea')?.focus()
-          }} /> : <div className="ats-empty">
+          {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onCreate={transfer} onReuse={append} /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>
             <p>{login?.persistent ? '选择文本模型，在工作台开始对话。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
             <button onClick={() => navigate('image')}>
@@ -229,7 +287,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>,
           library: (locate, visible) => (
             <div className="ats-empty ats-library">
-              {visible && session && active && window.workbench && <ProjectAssets editPhoto={image => {
+              {visible && session && active && window.workbench && <ProjectDocuments key={'docs'+scope} session={session} task={active.id} project={active.project} append={append} create={transfer} />}
+              {visible && session && active && window.workbench && <ProjectAssets create={transfer} editPhoto={image => {
                 if (studio.current) studio.current.openPhoto(image)
                 else image.close()
               }} key={JSON.stringify([profileId, generation, session, replayTask])}
