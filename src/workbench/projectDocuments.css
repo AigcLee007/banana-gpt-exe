@@ -1,0 +1,6 @@
+#atstudio .ats-documents {border-top:1px solid var(--line); padding-top:14px; overflow-wrap:anywhere}
+#atstudio .ats-documents p {font-size:var(--xs);color:var(--sub);margin:6px 0 10px}
+#atstudio .ats-documents .ats-doc-row {justify-content:space-between; width:100%; margin:3px 0; padding:8px 10px}
+#atstudio .ats-documents .ats-doc-row small {flex:none}
+#atstudio .ats-documents pre {white-space:pre-wrap; max-height:24vh; overflow:auto; color:var(--text); background:var(--soft); padding:10px; border-radius:8px; margin:8px 0}
+#atstudio .ats-documents [role=alert] {color:var(--red)}
