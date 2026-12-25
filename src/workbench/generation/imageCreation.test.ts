@@ -53,12 +53,30 @@ it('rejects stale accounts before submission and forwards cancellation without r
 })
 it('restores interrupted metadata only under the same owner and project and retains original IDs', () => {
   const key = imageKey(scope)
-  const row = { ...plan, id: 'i', refs: ['ref'], outputs: ['out'], unbound: [], status: 'running', completed: 0 }
+  const row = { ...plan, id: 'i', refs: ['ref'], maskId: 'mask', outputs: ['out'], unbound: [], status: 'running', completed: 0 }
   vi.stubGlobal('localStorage', { length: 1, key: () => key, getItem: (k: string) => k === key ? JSON.stringify([row]) : null })
   expect(imageHistory(key)).toEqual([{ ...row, status: 'interrupted' }])
   expect(imageHistory(imageKey({ ...scope, owner: 'b' }))).toEqual([])
   expect(imageHistory(imageKey({ ...scope, project: 'other' }))).toEqual([])
   const retained = new Set<string>()
   expect(retainCreationImages(retained)).toBe(true)
-  expect([...retained]).toEqual(['ref','out'])
+  expect([...retained]).toEqual(['ref','out','mask'])
+})
+
+it('records the originating step and time without storing launch data', async () => {
+  const launch = { prompt: 'original private text', nonce: 'n', stepId: 'step-5' }
+  await createImages({ ...scope, launch }, plan, [], 'test-id', controller.signal, save, vi.fn())
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ stepId: 'step-5', createdAt: expect.any(Number) }))
+  expect(JSON.stringify(save.mock.calls)).not.toContain(launch.prompt)
+})
+
+it('passes only supported quality values and rejects masks without a compatible primary reference', async () => {
+  await submit({ quality: 'high' })
+  expect(bridge.submitImage.mock.calls[0][0].fields).toMatchObject({ quality: 'high', output_format: 'png' })
+  await expect(submit({ model: 'nano-banana-pro', quality: 'medium' })).rejects.toThrow('请核对')
+  for (const [model, refs] of [['gpt-image-2', []], ['nano-banana-pro', ['data:image/png;base64,YQ==']]] as const) {
+    await expect(createImages(scope, { ...plan, model }, [...refs], 'test-id', controller.signal, save, vi.fn(),
+      'data:image/png;base64,YQ==')).rejects.toThrow('请核对')
+  }
+  expect(bridge.submitImage).toHaveBeenCalledOnce()
 })

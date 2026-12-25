@@ -18,11 +18,18 @@
   & select, & textarea { width: 100%; margin-top: 6px; border-radius: 9px; padding: 9px; border: 1px solid var(--line); color: var(--text); background: var(--bg); font: inherit; }
   & textarea { display: block; min-height: 105px; resize: vertical; }
   & :focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
-  & .ic-refs, & .ic-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  & .ic-refs, & .ic-actions, & .ic-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  & .ic-actions select, & .ic-filters select { width: auto; margin: 0; }
+  & .ic-filters { margin-bottom: 14px; }
+  & .ic-filters input[type=search] { min-width: 130px; flex: 1; padding: 9px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; }
+  & input { accent-color: var(--ac); vertical-align: middle; }
+  & button[aria-pressed=true] { background: var(--lav); }
   & .ic-refs { margin-top: -10px; }
   & .ic-refs button { height: 54px; padding: 0; overflow: hidden; }
   & .ic-refs img { width: 54px; height: 54px; object-fit: cover; }
-  & .ic-refs button i[data-i=close] { position: absolute; right: 2px; top: 2px; background: var(--bg); border-radius: 50%; }
+  & .ic-ref { position: relative; cursor: grab; border-radius: 8px; overflow: hidden; background: var(--soft); }
+  & .ic-ref button { position: absolute; top: 1px; right: 1px; height: 20px; width: 20px; background: var(--bg); border-radius: 50%; }
+  & .ic-ref button + button { top: auto; right: auto; left: 1px; bottom: 1px; }
   & .ic-refs .ic-add { flex: 1; min-width: 112px; border: 1px dashed var(--line); background: var(--soft); }
   & .ic-sizes { display: grid; grid-template-columns: repeat(3,1fr); gap: 9px; }
   & .ic-primary { width: 100%; color: white; background: #6951e5; padding: 11px; font-weight: 600; }
@@ -44,6 +51,10 @@
   & dialog { padding: 12px; background: var(--bg); border: 0; border-radius: 14px; margin: auto; }
   & dialog::backdrop { background: #070918aa; }
   & dialog img { display: block; width: 85vw; height: 78vh; object-fit: contain; }
+  & .ic-mask { color: var(--body); max-width: 90vw; padding: 18px; }
+  & .ic-paint { position: relative; width: fit-content; margin: auto; }
+  & .ic-paint img { width: auto; height: auto; max-width: 80vw; max-height: 60vh; user-select: none; }
+  & .ic-paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; opacity: .72; touch-action: none; }
 }
 @container studio (max-width: 760px) {
   #atstudio .ats-image-creator { grid-template-columns: 1fr; overflow-y: auto; }

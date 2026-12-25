@@ -1,9 +1,13 @@
 import type { GeminiAspectRatio, GeminiImageSize } from '../../lib/geminiImageSizing'
 import type { CreationProps } from './types'
 
-export type ImagePlan = { prompt: string, model: string, ratio: GeminiAspectRatio, tier: GeminiImageSize, count: number }
+export type ImagePlan = {
+  prompt: string, model: string, ratio: GeminiAspectRatio, tier: GeminiImageSize, count: number,
+  quality?: 'auto' | 'low' | 'medium' | 'high'
+}
 export type ImageRun = ImagePlan & {
-  id: string, refs: string[], outputs: string[], completed: number,
+  id: string, refs: string[], outputs: string[], completed: number, maskId?: string,
+  stepId?: string, createdAt?: number,
   status: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted', unbound: string[]
 }
 const prefix = 'atstudio.image.history.v1:'
@@ -23,7 +27,10 @@ export function retainCreationImages(ids: Set<string>) {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)
       if (key?.startsWith(prefix)) {
-        for (const run of imageHistory(key)) for (const id of [...run.refs, ...run.outputs]) ids.add(id)
+        for (const run of imageHistory(key)) {
+          for (const id of [...run.refs, ...run.outputs]) ids.add(id)
+          if (run.maskId) ids.add(run.maskId)
+        }
       }
     }
     return true

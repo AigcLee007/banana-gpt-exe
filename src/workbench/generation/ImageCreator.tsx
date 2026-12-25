@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
 import { getBananaModelById, getBananaModelCreditsPerImage } from '../../lib/bananaModels'
 import { getImageThumbnail } from '../../lib/db'
 import { withDesktopWork } from '../../lib/desktopWorkActivity'
@@ -8,13 +9,95 @@ import { useStore } from '../../store'
 import { Icon } from '../Icon'
 import { canPersistDraft } from '../workspaceStore'
 import { decodePhoto } from '../creation/photo'
-import { bindImage, createImages, imageAccount, imageFile, imageModels, originalImage, tiers } from './imageCreation'
+import { bindImage, createImages, downloadSelection, gptImage, imageAccount, imageFile, imageModels, originalImage, safeImagePlan, tiers } from './imageCreation'
+import { useCreationDraft } from './drafts'
 import { imageHistory, imageKey, type ImagePlan, type ImageRun } from './imageHistory'
 import type { CreationProps } from './types'
 import './imageCreator.css'
 
 const label = (model: string) => (model === 'gemini-3-pro-image-preview' ? 'Gemini · ' : '') + (getBananaModelById(model)?.displayName || model)
 const states = { done: '已完成', cancelled: '已取消', failed: '生成失败', interrupted: '上次生成已中断', running: '生成中' }
+const qualities = { auto: '自动', low: '低', medium: '中', high: '高' }
+
+function MaskEditor({ src, mask, apply, close }: {
+  src: string, mask: string, apply: (data: string) => void, close: () => void
+}) {
+  const modal = useRef<HTMLDialogElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const last = useRef<number[] | null>(null)
+  const [size, setSize] = useState(6)
+  const [erase, setErase] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    modal.current?.showModal()
+    let active = true
+    void Promise.all([loadImage(src), mask ? loadImage(mask) : null]).then(([base, prev]) => {
+      if (!active) return
+      const c = canvas.current!
+      c.width = base.naturalWidth
+      c.height = base.naturalHeight
+      const ctx = c.getContext('2d')!
+      ctx.fillStyle = '#ff427a'
+      if (prev) {
+        ctx.fillRect(0, 0, c.width, c.height)
+        ctx.globalCompositeOperation = 'destination-out'
+        ctx.drawImage(prev, 0, 0)
+      }
+      setReady(true)
+    }).catch(() => setError('无法加载主图或遮罩。'))
+    return () => { active = false }
+  }, [src, mask])
+  function paint(e: PointerEvent<HTMLCanvasElement>) {
+    const c = e.currentTarget
+    if (!ready || !e.isPrimary) return
+    if (e.type === 'pointerdown') c.setPointerCapture(e.pointerId)
+    else if (!c.hasPointerCapture(e.pointerId)) return
+    const bounds = c.getBoundingClientRect()
+    const x = (e.clientX - bounds.left) * c.width / bounds.width
+    const y = (e.clientY - bounds.top) * c.height / bounds.height
+    const ctx = c.getContext('2d')!
+    ctx.globalCompositeOperation = erase ? 'destination-out' : 'source-over'
+    ctx.strokeStyle = '#ff427a'
+    ctx.lineWidth = Math.max(1, Math.min(c.width, c.height) * size / 100)
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    const [px, py] = last.current ?? [x, y]
+    ctx.moveTo(px, py)
+    ctx.lineTo(x, y)
+    ctx.stroke()
+    last.current = [x, y]
+  }
+  async function save() {
+    const overlay = canvas.current!
+    const out = document.createElement('canvas')
+    out.width = overlay.width
+    out.height = overlay.height
+    const ctx = out.getContext('2d')!
+    ctx.fillRect(0, 0, out.width, out.height)
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.drawImage(overlay, 0, 0)
+    const data = out.toDataURL()
+    out.width = 0
+    try {
+      await validateMaskMatchesImage(data, src)
+      if (canvas.current) apply(data)
+    } catch { setError('请在主图上涂抹需要修改的区域。') }
+  }
+  return <dialog className="ic-mask" aria-label="编辑遮罩" ref={modal} onCancel={close}>
+    <header><strong>局部编辑 · 参考图 1</strong><button onClick={close}>取消</button></header>
+    <div className="ic-paint"><img src={src} alt="编辑主图" /><canvas ref={canvas} onPointerDown={paint}
+      onPointerMove={paint} onLostPointerCapture={() => { last.current = null }} /></div>
+    <p>红色区域将交给模型修改。请在提示词中描述改动。</p>
+    <div className="ic-actions">
+      <label>笔刷 <input type="range" min={1} max={40} value={size} onChange={e => setSize(Number(e.target.value))} /> {size}%</label>
+      <button aria-pressed={erase} onClick={() => setErase(!erase)}>{erase ? '切换到画笔' : '切换到橡皮擦'}</button>
+      <button onClick={() => { const c = canvas.current!; c.getContext('2d')!.clearRect(0, 0, c.width, c.height) }}>清空重画</button>
+      <button disabled={!ready} onClick={save}>应用遮罩</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+  </dialog>
+}
 async function readFile(file: File) {
   const bitmap = await decodePhoto(file)
   bitmap.close()
@@ -45,8 +128,18 @@ export function ImageCreator(props: ImageProps) {
 function ImageEditor(props: ImageProps) {
   const key = imageKey(props)
   const [plan, setPlan] = useState<ImagePlan>({ model: imageModels[0], ratio: '1:1', tier: '1K', prompt: props.launch?.prompt || '', count: 1 })
+  useCreationDraft(props, 'image', plan, saved => setPlan(safeImagePlan(saved)))
   const { model, ratio, tier, prompt, count } = plan
   const [refs, setRefs] = useState<string[]>([])
+  const [mask, setMask] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [search, setSearch] = useState('')
+  const [starred, setStarred] = useState(false)
+  const [favorites, setFavorites] = useState<string[]>([])
+  const favoriteKey = key.replace('image.history.', 'image.favorites.')
+  const [selected, setSelected] = useState<string[]>([])
+  const [format, setFormat] = useState('original')
+  const [quality, setQuality] = useState(90)
   const [rows, setRows] = useState<ImageRun[]>([])
   const [shown, setShown] = useState(12)
   const [account, setAccount] = useState<Awaited<ReturnType<typeof imageAccount>>>()
@@ -63,11 +156,17 @@ function ImageEditor(props: ImageProps) {
   const input = useRef<HTMLInputElement>(null)
   const limit = getImageReferenceLimit(model)
   const credits = getBananaModelCreditsPerImage(model, tier)
-  const locked = busy || loading || !!account
+  const locked = busy || loading || !!account || editing
+  const filtered = rows.filter(row => (!starred || row.outputs.some(id => favorites.includes(id))) &&
+    `${row.prompt} ${row.model} ${label(row.model)} ${states[row.status]}`.toLowerCase().includes(search.trim().toLowerCase()))
   useEffect(() => {
     const alive = new AbortController()
     lifetime.current = alive
     try { setRows(imageHistory(key)) } catch { setError('读取图片历史失败，请检查本机存储。') }
+    try {
+      const saved = JSON.parse(localStorage.getItem(favoriteKey) || '[]')
+      if (Array.isArray(saved)) setFavorites(saved.filter(id => typeof id === 'string'))
+    } catch { setError('读取收藏失败，请检查本机存储。') }
     if (props.launch?.image) void readFile(props.launch.image).then(url => {
       if (!alive.signal.aborted) setRefs([url])
     }).catch(() => { if (!alive.signal.aborted) setError('无法读取传入图片，请重新上传。') })
@@ -76,6 +175,26 @@ function ImageEditor(props: ImageProps) {
   }, [key, props.launch?.nonce])
 
   const patch = (update: Partial<ImagePlan>) => setPlan(prev => ({ ...prev, ...update }))
+  function updateRefs(next: string[]) {
+    if (refs[0] !== next[0] && mask) {
+      setMask('')
+      setError('主图已更换，请重新绘制遮罩。')
+    }
+    setRefs(next)
+  }
+  function move(from: number, to: number) {
+    if (locked || !refs[from] || !refs[to] || from === to) return
+    const next = [...refs]
+    next.splice(to, 0, ...next.splice(from, 1))
+    updateRefs(next)
+  }
+  function favorite(id: string) {
+    const next = favorites.includes(id) ? favorites.filter(item => item !== id) : [...favorites, id]
+    try {
+      localStorage.setItem(favoriteKey, JSON.stringify(next))
+      setFavorites(next)
+    } catch { setError('保存收藏失败，请检查本机存储。') }
+  }
   function save(row: ImageRun) {
     const next = [row, ...imageHistory(key).filter(old => old.id !== row.id)]
     setRows(next)
@@ -108,10 +227,12 @@ function ImageEditor(props: ImageProps) {
     props.running(true)
     controller.current = run
     setBusy(true)
+    setSearch('')
+    setStarred(false)
     setAccount(undefined)
     if (results.current) results.current.scrollTop = 0
     try {
-      await withDesktopWork(() => createImages(props, plan, refs, account.accountId, run.signal, save, setPartial))
+      await withDesktopWork(() => createImages(props, plan, refs, account.accountId, run.signal, save, setPartial, mask || undefined))
     } catch (e) {
       const message = e instanceof Error ? e.message : ''
       setError(run.signal.aborted ? '已取消，已提交的请求仍可能计费。' : /^(本站|工作台|图片请求|请核对|没有收到)/.test(message)
@@ -126,8 +247,11 @@ function ImageEditor(props: ImageProps) {
   function reuse(row: ImageRun) {
     void action(async () => {
       const images = await Promise.all(row.refs.map(originalImage))
+      const restored = safeImagePlan(row)
+      const prevMask = row.maskId ? await originalImage(row.maskId) : ''
+      setMask(prevMask)
       setRefs(images)
-      setPlan({ prompt: row.prompt, model: row.model, tier: row.tier, ratio: row.ratio,
+      setPlan({ ...restored,
         count: row.status === 'done' ? row.count : Math.max(1, row.count - row.completed) })
       panel.current?.scrollTo(0, 0)
       if (row.status !== 'done') setError('已恢复剩余数量，请先核对本站记录，避免重复扣费。')
@@ -139,24 +263,47 @@ function ImageEditor(props: ImageProps) {
       if (!lifetime.current?.signal.aborted) use(url)
     }, '无法读取原图，请检查本机素材库。')
   }
-  return <div className="ats-image-creator">
+  return <div className="ats-image-creator" onPaste={e => {
+    if (e.clipboardData.files.length) {
+      e.preventDefault()
+      upload(Array.from(e.clipboardData.files))
+    }
+  }} onDragOver={e => e.preventDefault()} onDrop={e => {
+    e.preventDefault()
+    upload(Array.from(e.dataTransfer.files))
+  }}>
     <div className="ic-panel" ref={panel}>
       <header><strong>{refs.length ? '图生图' : '文生图'}</strong><button onClick={props.onLibrary}><Icon name="gallery" />素材库</button></header>
       <fieldset disabled={locked}>
         <label>图片模型<select value={model} onChange={e => {
           const model = e.target.value
-          patch({ model, tier: tiers(model).includes(tier) ? tier : tiers(model)[0] })
+          if (!gptImage(model) && mask) { setMask(''); setError('该模型不支持局部编辑，已移除遮罩。') }
+          patch({ model, quality: gptImage(model) ? plan.quality : 'auto', tier: tiers(model).includes(tier) ? tier : tiers(model)[0] })
         }}>{imageModels.map(item => <option value={item} key={item}>{label(item)}</option>)}</select></label>
         <label>图片提示词<textarea aria-label="图片提示词" rows={5} value={prompt} maxLength={65536} placeholder="描述主体、环境、光线和画面风格…" onChange={e => patch({ prompt: e.target.value })} /></label>
-        <div className="ic-bar">参考图 <small>{refs.length} / {limit}</small></div>
+        <div className="ic-bar">参考图 <small>拖入、粘贴或拖动排序 · {refs.length} / {limit}</small></div>
         <div className="ic-refs">
-          {refs.map((src, i) => <button key={i} aria-label={`移除参考图 ${i+1}`} onClick={() => setRefs(refs.filter((_, n) => n !== i))}>
-            <img src={src} alt={`参考图 ${i+1}`} /><Icon name="close" /></button>)}
+          {refs.map((src, i) => <div key={i} draggable={!locked} className="ic-ref"
+            onDragStart={e => e.dataTransfer.setData('application/x-image-index', String(i))}
+            onDrop={e => {
+              const index = e.dataTransfer.getData('application/x-image-index')
+              if (index) move(Number(index), i)
+            }}>
+            <img draggable={false} src={src} alt={`参考图 ${i+1}`} />
+            <button aria-label={`移除参考图 ${i+1}`} onClick={() => updateRefs(refs.filter((_, n) => n !== i))}><Icon name="close" /></button>
+            {i > 0 && <button aria-label={`前移参考图 ${i+1}`} onClick={() => move(i, i - 1)}>←</button>}
+          </div>)}
           <button className="ic-add" disabled={refs.length >= limit} onClick={() => input.current?.click()}><Icon name="plus" />上传参考图</button>
           <input hidden ref={input} type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e => {
             upload(Array.from(e.target.files || [])); e.target.value = ''
           }} />
         </div>
+        {gptImage(model) && <div className="ic-actions">
+          <label>生成画质 <select value={plan.quality ?? 'auto'} onChange={e => patch({ quality: e.target.value as ImagePlan['quality'] })}>
+            {Object.entries(qualities).map(([v,text]) => <option key={v} value={v}>{text}</option>)}</select></label>
+          {!!refs.length && <button onClick={() => setEditing(true)}>{mask ? '修改遮罩' : '局部编辑首图'}</button>}
+          {mask && <button onClick={() => setMask('')}>移除遮罩</button>}
+        </div>}
         <div className="ic-sizes">
           <label>画面比例<select value={ratio} onChange={e => patch({ ratio: e.target.value as GeminiAspectRatio })}>{GEMINI_ASPECT_RATIOS.map(r => <option key={r}>{r}</option>)}</select></label>
           <label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as GeminiImageSize })}>{tiers(model).map(t => <option key={t}>{t}</option>)}</select></label>
@@ -165,7 +312,7 @@ function ImageEditor(props: ImageProps) {
       </fieldset>
       {refs.length > limit && <p role="alert">请移除多余参考图，此模型最多支持 {limit} 张。</p>}
       {error && <p role="alert">{error}</p>}
-      {account ? <div className="ic-confirm"><p>本站账户 {account.mask} · {count} 次请求 · {refs.length} 张参考图</p>
+      {account ? <div className="ic-confirm"><p>本站账户 {account.mask} · {count} 次请求 · {refs.length} 张参考图{mask && ' · 上传首图遮罩'}</p>
         <small>{credits == null ? '价格待确认' : `本机估算 ${Number((credits * count).toFixed(3))} 积分`}，以本站实际扣费为准。确认后将上传提示词和参考图。</small>
         <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" onClick={start}>确认生成</button></div></div>
         : busy ? <><progress aria-label="图片生成中" /><small>切换任务或账号会取消生成，已提交的请求可能计费。</small>
@@ -174,17 +321,35 @@ function ImageEditor(props: ImageProps) {
     </div>
     <div className="ic-results" ref={results}>
       <header><strong>项目图片</strong><small>{rows.length} 次创作</small></header>
+      {!!rows.length && <div className="ic-filters">
+        <input type="search" aria-label="搜索图片" placeholder="搜索提示词、模型或状态" value={search} onChange={e => setSearch(e.target.value)} />
+        <button aria-pressed={starred} onClick={() => setStarred(!starred)}>只看收藏</button>
+        {!!selected.length && <>
+          <select aria-label="批量下载格式" value={format} onChange={e => setFormat(e.target.value)}>
+            <option value="original">原始格式</option><option value="jpeg">JPEG 白底</option><option value="webp">WebP</option>
+          </select>
+          {format !== 'original' && <label>导出质量 {quality}% <input type="range" min="1" max="100" value={quality} onChange={e => setQuality(Number(e.target.value))} /></label>}
+          <button disabled={locked} onClick={() => action(() => downloadSelection(selected, format, quality, lifetime.current!.signal),
+            '无法打包，请检查原图并将每批控制在 128 MB 内。')}>批量下载 ({selected.length})</button>
+          <button onClick={() => setSelected([])}>取消选择</button>
+        </>}
+      </div>}
+      {!!rows.length && !filtered.length && <p>没有符合条件的图片</p>}
       {partial && <img className="ic-partial" alt="生成预览" src={partial} />}
       {!rows.length && <div className="ic-empty"><Icon name="image" /><strong>在这里预览生成结果</strong><span>输入提示词，或添加参考图继续创作</span></div>}
-      {rows.slice(0, shown).map(row => <article key={row.id}>
+      {filtered.slice(0, shown).map(row => <article key={row.id}>
         <div className="ic-bar"><strong>{states[row.status]} · {row.completed}/{row.count}</strong>
           <button disabled={locked} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : '重试'}</button></div>
         <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {row.tier} · {row.refs.length} 张参考图</small>
-        <div className="ic-grid">{row.outputs.map((id, i) => <div key={id+i}>
+        {gptImage(row.model) && <small> · 画质{qualities[row.quality ?? 'auto']}{row.maskId && ' · 局部编辑'}</small>}
+        <div className="ic-grid">{row.outputs.filter(id => !starred || favorites.includes(id)).map((id, i) => <div key={id+i}>
           <button className="ic-thumb" aria-label="放大图片" disabled={locked} onClick={() => useOutput(id, url => { setZoom(url); dialog.current?.showModal() })}><Thumbnail id={id} /></button>
           <div className="ic-actions">
+            <label><input type="checkbox" checked={selected.includes(id)} onChange={e => setSelected(e.target.checked ?
+              [...selected, id] : selected.filter(value => value !== id))} /> 选择</label>
+            <button aria-pressed={favorites.includes(id)} onClick={() => favorite(id)}>{favorites.includes(id) ? '取消收藏' : '收藏'}</button>
             <button disabled={locked} onClick={() => useOutput(id, url => { const a = document.createElement('a'); a.href = url; a.download = imageFile(url).name; a.click() })}>下载原图</button>
-            <button disabled={locked} onClick={() => useOutput(id, url => setRefs([url]))}>作为参考图</button>
+            <button disabled={locked} onClick={() => useOutput(id, url => updateRefs([url]))}>作为参考图</button>
             <button disabled={locked} onClick={() => useOutput(id, url => props.onEdit(imageFile(url)))}>编辑图片</button>
             <button disabled={locked} onClick={() => useOutput(id, url => props.onVideo(imageFile(url), row.prompt))}>图生视频</button>
           </div>
@@ -195,10 +360,11 @@ function ImageEditor(props: ImageProps) {
         </div>)}</div>
         {row.status === 'done' && !row.unbound.length && <small>已保存到本机库并加入项目素材</small>}
       </article>)}
-      {rows.length > shown && <button onClick={() => setShown(shown + 12)}>加载更多创作</button>}
+      {filtered.length > shown && <button onClick={() => setShown(shown + 12)}>加载更多创作</button>}
     </div>
     <dialog ref={dialog} onClose={() => setZoom('')} aria-label="查看原图">
       <button onClick={() => dialog.current?.close()}>关闭预览</button>{zoom && <img alt="生成原图" src={zoom} />}
     </dialog>
+    {editing && <MaskEditor src={refs[0]} mask={mask} close={() => setEditing(false)} apply={data => { setMask(data); setEditing(false) }} />}
   </div>
 }

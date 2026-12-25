@@ -38,3 +38,20 @@ it('requires confirmation for each project, blocks sensitive prompts and never a
   expect(vi.mocked(createImages).mock.calls[0][0].project).toBe('two')
   await act(async () => root.unmount())
 })
+
+it('restores only whitelisted image parameters and never an account or approval', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.createElement('div')
+  const root = createRoot(host)
+  const params = { model: 'gpt-image-2', prompt: '草稿', count: 3, tier: '2K', ratio: '16:9', quality: 'high' }
+  const creationDraft = vi.fn(async (..._args: string[]) => JSON.stringify({ ...params, account: 'unsafe', refs: ['private'], approved: true }))
+  vi.stubGlobal('workbench', { creationDraft })
+  await act(async () => root.render(<ImageCreator running={vi.fn()} project="one" owner="a" session="s" task="t"
+    onVideo={vi.fn()} onEdit={vi.fn()} onLibrary={vi.fn()} />))
+  expect(host.querySelector('textarea')?.value).toBe('草稿')
+  expect(host.textContent).not.toContain('确认生成')
+  expect(createImages).not.toHaveBeenCalled()
+  expect(imageAccount).not.toHaveBeenCalled()
+  expect(JSON.parse(creationDraft.mock.calls[creationDraft.mock.calls.length - 1][4])).toEqual(params)
+  await act(async () => root.unmount())
+})
