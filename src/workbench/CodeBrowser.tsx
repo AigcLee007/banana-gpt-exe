@@ -3,9 +3,9 @@ import type { CodeFile, CodeList, CodeSearch } from './runtime/contracts'
 import { Icon } from './Icon'
 import { displayedText } from './CodeApproval'
 
-type Props = { session: string; task: string; selection: string }
+type Props = { session: string; task: string; selection: string; revision?: string }
 type Match = CodeSearch['matches'][number]
-type Page = CodeFile & { offsets: number[]; match?: Match }
+type Page = CodeFile & { offsets: number[]; match?: Match; revision?: string }
 
 function PageText({ page }: { page: Page }) {
   const { match, offsets, text } = page
@@ -15,7 +15,7 @@ function PageText({ page }: { page: Page }) {
     {displayedText(text.slice(start + match.length))}</>
 }
 
-export function CodeBrowser({ session, task, selection }: Props) {
+export function CodeBrowser({ session, task, selection, revision }: Props) {
   const [directory, setDirectory] = useState<CodeList & { folder: string; offset: number }>()
   const [page, setPage] = useState<Page>()
   const [query, setQuery] = useState('')
@@ -50,7 +50,7 @@ export function CodeBrowser({ session, task, selection }: Props) {
     if (version && version !== data.version) throw Error('CODE_WRITE_CONFLICT')
     const next = match?.offsets[offsets.length] ?? data.next
     const text = next === null ? data.text : data.text.slice(0, next - offset)
-    return () => setPage({ ...data, offsets, match, next, text })
+    return () => setPage({ ...data, offsets, match, next, text, revision })
   })
   const find = () => request(async () => {
     const data = await bridge.codeView(session, task, { selection, kind: 'search', query: query.trim() })
@@ -82,6 +82,8 @@ export function CodeBrowser({ session, task, selection }: Props) {
         <button aria-label="重新打开文件" disabled={busy} onClick={() => void readFile(page.path)}><Icon name="refresh" /></button>
         <button aria-label="关闭文件" onClick={() => { ticket.current++; setBusy(false); setPage(undefined) }}><Icon name="close" /></button>
       </div>
+      {page.revision !== undefined && revision !== undefined && page.revision !== revision &&
+        <p role="status" className="ats-code-warn">项目有变更。当前显示上次读取的内容，请重新打开文件核对。</p>}
       <pre dir="ltr" tabIndex={0}><PageText page={page} /></pre>
       <div className="ats-code-row">
         <small>UTF-8 · 第 {page.offsets.length} 页{page.match?.offsets.length === page.offsets.length &&

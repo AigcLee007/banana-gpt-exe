@@ -76,6 +76,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
     </footer>}
     {paused && !historical && <footer>
       <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
+        {state.code && '如需继续使用项目工具，请重新核对目录并授权本轮权限。'}
         继续会发起新请求，可能计费。请先核对本站记录。</p>
       <button type="button" disabled={!onResume || !resumeLabel} onClick={() => onResume?.(state.id)}>继续本轮</button>
     </footer>}

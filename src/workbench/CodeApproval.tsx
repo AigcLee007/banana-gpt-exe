@@ -9,7 +9,7 @@ export const displayedText = (text: string) => text.replace(/[\u200b-\u200f\u202
 
 export function commandText({ program, args }: { program: string; args: string[] }) {
   const actual = args[0] === '--test' ? ['--test', '--test-isolation=none', ...args.slice(1)] : args
-  return [program, ...actual.map(a => /^[\w./-]+$/.test(a) ? a : JSON.stringify(a))].join(' ')
+  return [program, ...actual.map(a => /^[\w./=-]+$/.test(a) ? a : JSON.stringify(a))].join(' ')
 }
 
 export function Counts({ change }: { change: CodeDiff }) {
@@ -27,8 +27,8 @@ export function DiffLines({ change }: { change: CodeDiff }) {
   </>
 }
 
-export function ApprovalDialog({ session, task, action, stop }: {
-  session: string; task: string; action: CodeApproval; stop: () => void
+export function ApprovalDialog({ session, task, action, stop, step }: {
+  session: string; task: string; action: CodeApproval; stop: () => void; step?: string
 }) {
   const modal = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
@@ -36,9 +36,12 @@ export function ApprovalDialog({ session, task, action, stop }: {
   const count = () => Math.max(0, Math.ceil((action.expires - Date.now()) / 1000))
   const [seconds, setSeconds] = useState(count)
   const sent = useRef(false)
+  const purpose = action.kind === 'edit' ? (action.created ? '在项目中新建文件' : '按下方差异修改项目文件') :
+    action.args[0] === '--test' ? '运行项目测试' : action.args[0] === '--check' ? '检查脚本语法' : '运行项目脚本'
   useEffect(() => {
     const node = modal.current!
     node.showModal()
+    node.querySelector('h2')?.focus()
     const timer = setInterval(() => setSeconds(count()), 250)
     return () => { clearInterval(timer); node.close() }
   }, [action.approvalId])
@@ -60,12 +63,14 @@ export function ApprovalDialog({ session, task, action, stop }: {
     <header>
       <i><Icon name={action.kind === 'edit' ? 'diff' : 'term'} /></i>
       <div>
-        <h2 id="ats-approval-title">{action.kind === 'command' ? '确认运行命令' : action.created ? '确认新建文件' : '确认修改文件'}</h2>
+        <h2 id="ats-approval-title" tabIndex={-1}>{action.kind === 'command' ? '确认运行命令' : action.created ? '确认新建文件' : '确认修改文件'}</h2>
         <small>项目 <bdi>{displayedText(action.label)}</bdi> · 仅限这次操作</small>
       </div>
       <span>{seconds > 0 ? `${seconds} 秒内有效` : '已过期'}</span>
     </header>
     <div className="ats-approval-body">
+      <p className="ats-approval-step"><strong>{step ? '模型当前计划' : '这一步将'}</strong>
+        <bdi>{step ? displayedText(step) : purpose}</bdi></p>
       {action.kind === 'edit' ? <>
         <div className="ats-code-row"><Icon name="file" /><bdi>{action.path}</bdi><Counts change={action} /></div>
         <DiffLines change={action} />
@@ -74,10 +79,12 @@ export function ApprovalDialog({ session, task, action, stop }: {
         <pre className="ats-command-line" dir="ltr">{commandText(action)}</pre>
         <p>将在 Windows 隔离环境的项目副本里执行代码。复制 {action.files} 个文件
           {action.skipped ? `，另跳过 ${action.skipped} 个不可读文件` : ''}，限时 {action.timeoutMs / 1000} 秒。</p>
-        <p>无网络授权，不复制 node_modules，不写回原目录。{action.args[0] === '--test' && '测试文件在同一个进程内运行。'}
-          仅运行你信任的项目。</p>
+        <p>副本排除隐藏文件、链接、node_modules 和部分敏感文件。无网络授权，不写回原目录。
+          {action.args[0] === '--test' && '测试文件在同一个进程内运行。'}仅运行你信任的项目。</p>
+        <small>固定 Node 参数 <code dir="ltr">--preserve-symlinks --preserve-symlinks-main</code>，输出上限 64 KiB。</small>
       </>}
-      <p>模型将收到操作结果{action.kind === 'command' ? '和命令输出' : ''}。后续请求按本站规则计费。拒绝后模型可继续分析。</p>
+      <p>模型将收到操作结果{action.kind === 'command' ? '和命令输出' : ''}。拒绝后模型可继续分析。
+        后续请求价格未知，请以本站账单为准。</p>
       {message && <p role="alert">{message}</p>}
     </div>
     <footer>

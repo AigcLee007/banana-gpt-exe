@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CodeChange, CodeCommand, CodeDiff, CodeReview, GitChange, SelectedProject, TaskProgress } from './runtime/contracts'
+import type { CodeChange, CodeCommand, CodeDiff, CodeGrant, CodeReview, GitChange, SelectedProject, TaskProgress } from './runtime/contracts'
 import { Icon } from './Icon'
 import { commandText, Counts, DiffLines, displayedText } from './CodeApproval'
 import { CodeBrowser } from './CodeBrowser'
 
 export type CodeScope = SelectedProject & { session: string; task: string }
+const repairIntro = '请查看项目目录、测试和已有 Git 改动。先解释计划，再运行 node --test'
+export const repairTemplate = repairIntro + '，定位失败原因并做最小修复。用原命令复测，核对实际差异和退出码，保留我已有的修改。'
+
+// Drafts survive reloads. Capabilities and grants are intentionally transient.
+export function allowRepair(prompt: string, scope?: CodeScope, grant?: CodeGrant) {
+  return !prompt.includes(repairIntro) || Boolean(scope?.terminal && scope.writable &&
+    grant?.access === 'edit' && grant.selection === scope.selection)
+}
+
 type ReviewState = { selection: string; data?: CodeReview; busy?: boolean; error?: string }
 const timestamp = (at: number) => new Date(at).toLocaleString('zh-CN', { hour12: false })
 
@@ -95,8 +104,11 @@ function GitReview({ git }: Pick<CodeReview, 'git'>) {
   </section>
 }
 
-export function CodeWorkspace({ scope, review, progress, running, timeline }: Shared & { timeline?: TaskProgress[] }) {
-  const [files, setFiles] = useState(false)
+export function CodeWorkspace({ scope, review, progress, running, timeline, reviewNonce = 0 }: Shared & {
+  timeline?: TaskProgress[]; reviewNonce?: number
+}) {
+  const [browsing, setBrowsing] = useState<number>()
+  const files = browsing === reviewNonce
   const [restoring, setRestoring] = useState(false)
   const [notice, setNotice] = useState('')
   const [warning, setWarning] = useState('')
@@ -126,12 +138,12 @@ export function CodeWorkspace({ scope, review, progress, running, timeline }: Sh
   }
   return <div className="ats-code-workspace">
     <div className="ats-code-row ats-code-tabs">
-      <button aria-pressed={!files} onClick={() => setFiles(false)}><Icon name="diff" />审阅变更</button>
-      <button aria-pressed={files} onClick={() => setFiles(true)}><Icon name="folder" />浏览文件</button>
+      <button aria-pressed={!files} onClick={() => { setBrowsing(undefined); void review.refresh() }}><Icon name="diff" />审阅变更</button>
+      <button aria-pressed={files} onClick={() => setBrowsing(reviewNonce)}><Icon name="folder" />浏览文件</button>
       {!files && <button aria-label="刷新变更" title="刷新变更" disabled={review.busy || restoring}
         onClick={() => { setNotice(''); setWarning(''); void review.refresh() }}><Icon name="refresh" /></button>}
     </div>
-    {files ? <CodeBrowser {...scope} /> : <>
+    {files ? <CodeBrowser {...scope} revision={review.data?.changes.map(c => c.id + c.status).join()} /> : <>
       {review.error && <p role="alert">{review.error}</p>}
       {review.busy && !review.data && <p role="status">正在核对本机变更…</p>}
       <section aria-label="工作台修改" aria-busy={!!review.busy}>
@@ -217,8 +229,10 @@ export function CodeTerminal({ scope, review, progress, running, stop, draft }: 
       <button aria-label="刷新终端" disabled={review.busy} onClick={() => void review.refresh()}><Icon name="refresh" /></button></h3>
     <p>{scope.terminal ? '可运行 Node 脚本、语法检查和测试。每次需确认，副本不含依赖目录，不回写项目。'
       : '当前环境不能启动 Windows 隔离终端。'}</p>
-    {draft && !running && scope.writable && scope.terminal &&
-      <button className="ats-code-template" onClick={draft}><Icon name="plus" />填入测试修复任务</button>}
+    {draft && !running && scope.writable && scope.terminal && <>
+      <button className="ats-code-template" onClick={draft}><Icon name="plus" />填入测试修复任务</button>
+      <p>仅填入草稿。发送前请选择支持工具的模型，并为本轮开启「编程执行 · 逐次确认」。</p>
+    </>}
     {review.error && <p role="alert">{review.error}</p>}
     {live && <Command key={live.id} item={live} first stop={stop} />}
     {logs.map((item, index) => <Command key={item.id} item={item} first={!live && index === 0} stop={stop} />)}

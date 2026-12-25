@@ -26,7 +26,7 @@ import { ProjectTree } from './ProjectTree'
 import { directoryChanges } from './directoryChanges'
 import { CodeChanges } from './CodeChanges'
 import { ApprovalDialog } from './CodeApproval'
-import { CodeTerminal, CodeWorkspace, useCodeReview, type CodeScope } from './CodeWorkspace'
+import { allowRepair, CodeTerminal, CodeWorkspace, repairTemplate, useCodeReview, type CodeScope } from './CodeWorkspace'
 import type { CodeGrant } from './runtime/contracts'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
@@ -117,15 +117,19 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     writable: !!folder.writable, terminal: !!folder.terminal,
   } : undefined
   const review = useCodeReview(codeScope, workspace.progress, running)
+  const [reviewNonce, setReviewNonce] = useState(0)
   const code = agent && permission?.grant === grant && permission.code.selection === folder.selection ? permission.code : undefined
   const ready = !!choice && (agent ? !!choice.engine : !choice.agentOnly)
-  const canSend = ready && !(code && (folder.busy || !!warning))
+  const permitted = ready && !(code && (folder.busy || !!warning))
+  const repairBlocked = !allowRepair(active?.draft ?? '', codeScope, code)
+  const canSend = permitted && !repairBlocked
+  const canResume = permitted && allowRepair(active?.turns.at(-1)?.prompt ?? '', codeScope, code)
   const chatChoice = choice?.agentOnly ? undefined : choice
   useEffect(() => { setAgentScope(undefined) }, [scope])
   useEffect(() => { setConsent(undefined) }, [grant, mode])
   useEffect(() => { setPermission(undefined) }, [grant, mode, folder.selection])
   function submit(resume?: string) {
-    if (!canSend || !choice || running) return
+    if (!(resume ? canResume : canSend) || !choice || running) return
     setConsent(undefined)
     setPermission(undefined)
     void workspace.send(choice, { agent, documents, resume, code,
@@ -136,7 +140,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     setAgentScope(scope)
     setPermission(undefined)
     setConsent(undefined)
-    append('请查看项目目录、测试和已有 Git 改动。先解释计划，再运行 node --test，定位失败原因并做最小修复。用原命令复测，核对实际差异和退出码，保留我已有的修改。')
+    append(repairTemplate)
   }
   const [local, setLocal] = useState(false)
   const [pages, setPages] = useState<{scope:string; image?:Launch; video?:Launch}>({scope})
@@ -232,6 +236,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       <Workbench
         modal={session && active && running && workspace.progress?.approval && <ApprovalDialog
           key={workspace.progress.approval.approvalId} session={session} task={active.id}
+          step={workspace.progress.plan.find(item => item.status === 'in_progress')?.step}
           action={workspace.progress.approval} stop={workspace.stop} />}
         layoutKey={identity && 'atstudio.layout.v1:' + JSON.stringify([identity.owner, identity.project])}
         resumeKey={identity && 'atstudio.recent.v1:' + JSON.stringify([identity.owner, identity.project, identity.task])}
@@ -272,8 +277,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           running,
           agent, ready: canSend,
           onMode: enabled => setAgentScope(enabled ? scope : undefined),
-          consent: (agent || choice?.agentOnly) && !running && <div className="ats-tool-consent">
-            {!ready ? <strong role="status">{choice?.agentOnly ? '该模型仅支持智能体，请切换模式。'
+          consent: (agent || choice?.agentOnly || repairBlocked) && !running && <div className="ats-tool-consent">
+            {!agent && repairBlocked ? null : !ready ? <strong role="status">{choice?.agentOnly ? '该模型仅支持智能体，请切换模式。'
               : choice?.coreUnavailable ? 'Codex 核心未就绪，请检查安装或选择其他模型。'
               : choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
               <strong>{toolLabel(choice!.protocol, choice!.engine)}{choice!.preview ? ' · 预览' : ''}</strong>
@@ -281,6 +286,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               <label><input type="checkbox" checked={documents}
                 onChange={e => setConsent(e.target.checked ? grant : undefined)} />仅本轮允许向模型发送本项目文字资料</label>
             </>}
+            {repairBlocked && <strong role="status">测试修复草稿尚未授权。请在智能体中选择目录和「编程执行 · 逐次确认」，或改写草稿。</strong>}
             {agent && <div className="ats-code-access">
               <Icon name="code" />
               {codeScope ? <>
@@ -354,9 +360,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
           </p>}
           {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onCreate={transfer} onReuse={append}
-            progress={workspace.progress} timeline={workspace.timeline} onResume={canSend && !running ? submit : undefined}
-            openCode={open}
-            resumeLabel={canSend ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}${
+            progress={workspace.progress} timeline={workspace.timeline} onResume={canResume && !running ? submit : undefined}
+            openCode={panel => {
+              open(panel)
+              if (panel === 'changes') setReviewNonce(n => n + 1)
+              void review.refresh()
+            }}
+            resumeLabel={canResume ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}${
               code ? ` · ${folder.label} ${code.access === 'read' ? '只读分析' : '编程执行'}` : ''}` : undefined}
           /> : <div className="ats-empty">
             <h2>{connectFirst ? '开始使用工作台智能体' : '今天想做什么？'}</h2>
@@ -407,7 +417,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             {folder.preview && <FolderEntries {...folder} />}
           </section>
           {codeScope && <CodeWorkspace key={codeScope.selection} scope={codeScope} review={review}
-            progress={workspace.progress} running={running} timeline={workspace.timeline} />}
+            progress={workspace.progress} running={running} timeline={workspace.timeline} reviewNonce={reviewNonce} />}
           {!!previous.length && !!latest.length &&
             <CodeChanges key={codeKey} previous={previous} latest={latest} />}
           </> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
