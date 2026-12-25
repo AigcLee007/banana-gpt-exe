@@ -11,6 +11,7 @@ test('only selected text reaches chat and native creation receives drafts, answe
     env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
   })
   try {
+    await app.firstWindow()
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(1568, 986)
       const calls: unknown[] = []
@@ -42,6 +43,8 @@ test('only selected text reaches chat and native creation receives drafts, answe
     await draft.fill('提炼主题')
     await file.setInputFiles({ name: 'brief.md', mimeType: 'text/markdown', buffer: Buffer.from('备注\n春茶\n尾注') })
     const preview = page.getByLabel('附件正文')
+    await button('全选正文').click()
+    await expect(button('加入选段到草稿')).toBeEnabled()
     await preview.click()
     await preview.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3,5))
     await preview.press('Shift')

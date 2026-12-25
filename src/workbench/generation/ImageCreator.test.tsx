@@ -16,7 +16,7 @@ it('requires confirmation for each project, blocks sensitive prompts and never a
   const host = document.createElement('div')
   const root = createRoot(host)
   const render = (project: string, prompt: string) => act(async () => root.render(
-    <ImageCreator project={project} owner="a" session="s" task="t" launch={{ prompt, nonce: prompt }}
+    <ImageCreator running={vi.fn()} project={project} owner="a" session="s" task="t" launch={{ prompt, nonce: prompt }}
       onVideo={vi.fn()} onEdit={vi.fn()} onLibrary={vi.fn()} />))
   const click = (label: string) => act(async () => Array.from(host.querySelectorAll('button')).find(el => el.textContent === label)!.click())
   for (const prompt of ['sk-sensitive1234','test-private']) {

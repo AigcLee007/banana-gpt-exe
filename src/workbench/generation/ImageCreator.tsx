@@ -36,11 +36,13 @@ function Thumbnail({ id }: { id: string }) {
   return src ? <img src={src} alt="生成图片" /> : <span>查看原图</span>
 }
 
-export function ImageCreator(props: CreationProps) {
+type ImageProps = CreationProps & { running: (value: boolean) => void }
+
+export function ImageCreator(props: ImageProps) {
   return <ImageEditor key={JSON.stringify([props.owner, props.project, props.task, props.session, props.launch?.nonce])} {...props} />
 }
 
-function ImageEditor(props: CreationProps) {
+function ImageEditor(props: ImageProps) {
   const key = imageKey(props)
   const [plan, setPlan] = useState<ImagePlan>({ model: imageModels[0], ratio: '1:1', tier: '1K', prompt: props.launch?.prompt || '', count: 1 })
   const { model, ratio, tier, prompt, count } = plan
@@ -103,6 +105,7 @@ function ImageEditor(props: CreationProps) {
   async function start() {
     if (!account || controller.current) return
     const run = new AbortController()
+    props.running(true)
     controller.current = run
     setBusy(true)
     setAccount(undefined)
@@ -115,6 +118,7 @@ function ImageEditor(props: CreationProps) {
         ? message : '生成或保存失败，请核对本站记录和本机存储后再试。')
     } finally {
       setPartial('')
+      props.running(false)
       controller.current = null
       setBusy(false)
     }

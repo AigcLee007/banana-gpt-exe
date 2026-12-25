@@ -23,7 +23,7 @@
 }
 #atstudio .ats-attachment::backdrop { background: #0e0a214d; }
 #atstudio .ats-attachment p { margin: 10px 0; color: var(--sub); }
-#atstudio .ats-attachment textarea { background: var(--soft); padding: 12px; border-radius: 8px; margin: 0; }
+#atstudio .ats-attachment textarea { width: 100%; user-select:text; background: var(--soft); padding: 12px; border-radius: 8px; margin: 0; }
 #atstudio .ats-attachment img { margin: auto; max-height: 45vh; max-width: 100%; object-fit: contain; }
 #atstudio .ats-attachment footer { margin: 16px 0 0; justify-content: flex-end; font-size: inherit; }
 #atstudio .ats-attachment button { padding: 7px 12px; }

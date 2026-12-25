@@ -77,7 +77,7 @@ test('native image generation, two references, project persistence and handoffs 
     await expect(done).toHaveCount(2)
     await button('复用参数').click()
     await expect(editor.getByAltText('参考图 2')).toBeVisible()
-    await editor.screenshot({ path: info.outputPath('native-image.png') })
+    await page.screenshot({ path: info.outputPath('native-image.png') })
     await button('编辑图片').click()
     await expect(button('移除照片')).toBeVisible()
     await button('← 返回工作台').click()
@@ -86,5 +86,75 @@ test('native image generation, two references, project persistence and handoffs 
     await expect(page.getByAltText('视频首帧', { exact: true })).toBeVisible()
     await expect(page.getByLabel('视频提示词')).toHaveValue('晨雾中的茶山')
     expect(await calls()).toEqual(['/v1/images/generations','/v1/images/edits'])
+  } finally { await app.close() }
+})
+
+test('Gemini and Banana keep successes, require retry confirmation, allow cancel and isolate project originals', async ({}, info) => {
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
+  const app = await launchOffline({ executablePath, args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
+    env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' } })
+  try {
+    await app.firstWindow()
+    await app.evaluate(() => {
+      const posts:string[] = []
+      Reflect.set(globalThis,'posts',posts)
+      globalThis.fetch = async (url,init) => {
+        const path = new URL(String(url)).pathname
+        if (path === '/v1/models') return Response.json({data:[{id:'gemini-3-pro-image-preview'},{id:'nano-banana-pro-better'}]})
+        if (init?.method !== 'POST') throw Error('unexpected')
+        posts.push(path)
+        const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        if (posts.length === 2) return new Response(null,{status:429})
+        if (posts.length === 4) return new Promise<Response>((_,reject) => init.signal!.addEventListener('abort',()=>reject(Error('cancelled'))))
+        if (path.includes('gemini-3-pro-image-preview:generateContent')) return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data}}]}}]})
+        if (path === '/v1/images/generations' && JSON.parse(String(init.body)).model === 'nano-banana-pro-better') return Response.json({data:[{b64_json:data}]})
+        throw Error('unexpected model')
+      }
+    })
+    const page = await app.firstWindow()
+    await page.route(/^https?:/,route=>route.abort())
+    await expect(page.locator('[data-wb="frame"]')).toBeVisible()
+    await page.evaluate(()=>window.workbench!.connect('offline-image-1234'))
+    await page.reload()
+    const button = (name:string) => page.getByRole('button',{name,exact:true}).first()
+    const count = () => app.evaluate(()=>Reflect.get(globalThis,'posts').length)
+    await expect(button('添加附件')).toBeVisible()
+    await button('图片创作').click()
+    const editor = page.locator('.ats-image-creator')
+    const model = editor.getByLabel('图片模型')
+    await model.selectOption('gemini-3-pro-image-preview')
+    await editor.getByLabel('数量').selectOption('2')
+    await editor.getByLabel('图片提示词').fill('灯塔')
+    const submit = async () => { await button('生成图片').click(); await button('确认生成').click() }
+    await submit()
+    await expect(editor.getByText('生成失败 · 1/2')).toBeVisible()
+    await expect(button('放大图片')).toBeVisible()
+    await button('重试').click()
+    await expect(editor.getByLabel('数量')).toHaveValue('1')
+    expect(await count()).toBe(2)
+    await model.selectOption('nano-banana-pro-better')
+    await submit()
+    await expect(editor.getByText('已完成 · 1/1')).toBeVisible()
+    await submit()
+    await expect.poll(count).toBe(4)
+    await button('← 返回工作台').click()
+    await page.getByLabel('任务输入').fill('不要替换生成中任务')
+    await button('草稿转图片').click()
+    await expect(editor.getByLabel('图片提示词')).toHaveValue('灯塔')
+    await button('取消生成').click()
+    await expect(editor.getByText('已取消 · 0/1')).toBeVisible()
+    await button('← 返回工作台').click()
+    const id = await page.evaluate(()=>{
+      const key = Object.keys(localStorage).find(k=>k.startsWith('atstudio.image.history.v1:'))!
+      return JSON.parse(localStorage[key])[1].outputs[0]
+    })
+    await button('新建项目').click()
+    await page.getByLabel('项目名称').fill('隔离检查')
+    await button('创建').click()
+    await expect(page.getByLabel('任务输入')).toHaveValue('')
+    await button('图片创作').click()
+    await expect(editor.getByText('在这里预览生成结果')).toBeVisible()
+    expect(await page.evaluate(id=>window.workbench!.previewLocalAsset('images',id),id)).toBeNull()
+    expect(await count()).toBe(4)
   } finally { await app.close() }
 })

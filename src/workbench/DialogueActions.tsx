@@ -35,6 +35,7 @@ function Attachment({ file, close, draft, append, create }: Props & { file: File
   const dialog = useRef<HTMLDialogElement>(null)
   const [error, fail] = useState('')
   const [text, showText] = useState('')
+  const area = useRef<HTMLTextAreaElement>(null)
   const [excerpt, select] = useState('')
   const [url, showImage] = useState('')
   const [ready, setReady] = useState(false)
@@ -68,13 +69,18 @@ function Attachment({ file, close, draft, append, create }: Props & { file: File
       <img src={url} alt="附件图片" onLoad={() => setReady(true)} onError={() => fail('图片无法打开，请更换文件。')} />
     </> : text ? <>
       <p>选中文字后加入草稿。草稿会在本机保存，发送前请检查敏感信息。</p>
-      <textarea aria-label="附件正文" readOnly value={text} rows={10} onSelect={event => {
+      <textarea ref={area} aria-label="附件正文" readOnly value={text} rows={10} onSelect={event => {
         const { selectionStart, selectionEnd } = event.currentTarget
         select(text.slice(selectionStart, selectionEnd))
       }} />
     </> : <p role="status">正在读取…</p>}
     <footer>
       <button type="button" onClick={close}>取消</button>
+      {text && <button type="button" onClick={() => {
+        area.current?.focus()
+        area.current?.select()
+        select(text)
+      }}>全选正文</button>}
       {text && <button type="button" disabled={!excerpt.trim()} onClick={() => {
         dialog.current?.close()
         close()

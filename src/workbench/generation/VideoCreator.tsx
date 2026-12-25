@@ -1,3 +1,5 @@
+import { useStore } from '../../store'
+import { canPersistDraft } from '../workspaceStore'
 import { useEffect, useRef, useState } from 'react'
 import { withDesktopWork } from '../../lib/desktopWorkActivity'
 import { getMedia, uploadMediaFile } from '../../lib/videoDb'
@@ -170,6 +172,7 @@ function Editor(scope: CreationProps) {
     finally { setBusy(false) }
   }
   async function review() {
+    if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
     setBusy(true)
     setError('')
     try {

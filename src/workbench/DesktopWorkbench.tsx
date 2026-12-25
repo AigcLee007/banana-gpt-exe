@@ -100,8 +100,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     owner: workspace.mediaPartition, project: active.project, task: active.id, session,
   } : undefined
   const classic = (kind: Mode) => onLegacy(kind === 'image' ? 'gallery' : 'video')
+  const imageJob = useRef<string | null>(null)
   const transfer: CreateFromText = (kind, text, image) => {
     if (!identity) return connect()
+    if (kind === 'image' && imageJob.current === scope) {
+      setLocal(false)
+      setMode(kind)
+      return useStore.getState().showToast('图片仍在生成。请等待完成或取消后再转入新内容。')
+    }
     setPages({ ...current, [kind]: { prompt: text, image, nonce: crypto.randomUUID() } })
     setLocal(false)
     setMode(kind)
@@ -182,7 +188,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               <button onClick={() => classic(ai)}>经典{ai === 'image' ? '图片' : '视频'}编辑器</button>
             </header>}
             {identity && current.image && <div className="ats-generator" hidden={ai !== 'image'}>
-              <ImageCreator key={current.image.nonce} {...identity} {...shared} launch={current.image} />
+              <ImageCreator key={current.image.nonce} running={value => {
+                if (value) imageJob.current = scope
+                else if (imageJob.current === scope) imageJob.current = null
+              }} {...identity} {...shared} launch={current.image} />
             </div>}
             {identity && current.video && <div className="ats-generator" hidden={ai !== 'video'}>
               <VideoCreator key={current.video.nonce} {...identity} {...shared} launch={current.video} />
@@ -299,8 +308,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
                 <p>当前任务的离线示例，未写入图库。</p>
               </figure> : <p>暂无示例素材。在终端完成工具回放后，可在这里查看构图。</p>}
               <TaskSnippets key={codeKey} entries={entries} locate={locate} />
-              <button title="打开经典图片编辑器，可从左上角返回工作台" onClick={() => onLegacy('gallery')}>打开图库</button>
-              <button title="打开经典视频编辑器，可从左上角返回工作台" onClick={() => onLegacy('video')}>查看视频</button>
+              <button onClick={() => navigate('image')}>进入图片创作</button>
+              <button onClick={() => navigate('video')}>进入视频创作</button>
             </div>
           ),
         }}

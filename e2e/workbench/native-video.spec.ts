@@ -17,6 +17,7 @@ test('native H3 confirms one image submission, resumes after restart, plays, dow
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
     })
     try {
+      await app.firstWindow()
       await app.evaluate((_, { restart, clip }) => {
         const calls: string[] = []
         Reflect.set(globalThis, 'nativeVideoCalls', calls)
@@ -69,7 +70,7 @@ test('native H3 confirms one image submission, resumes after restart, plays, dow
         await video.evaluate(async (v: HTMLVideoElement) => { v.muted = true; await v.play() })
         await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0)
         await saveDownload(app, editor.getByText('下载视频'), info.outputPath('result.webm'))
-        await editor.screenshot({ path: info.outputPath('native-video.png') })
+        await page.screenshot({ path: info.outputPath('native-video.png') })
         await button('已加入项目素材 · 查看').click()
         await button('预览视频').click()
         await expect(button('移出项目')).toBeVisible()
@@ -78,4 +79,54 @@ test('native H3 confirms one image submission, resumes after restart, plays, dow
       }
     } finally { await app.close() }
   }
+})
+
+test('H3 text and first/last frames support pausing, checking and resuming without repost', async ({},info) => {
+  const executablePath = process.env.WORKBENCH_PACKED_EXE
+  const app = await launchOffline({executablePath,args:['--user-data-dir='+info.outputPath('profile'),...(executablePath?[]:['.'])],
+    env:{...process.env,VITE_DEV_SERVER_URL:'',AITTCO_WORKBENCH:'1'}})
+  try {
+    const page = await app.firstWindow()
+    await app.evaluate(()=>{
+      const roles:string[][] = []
+      Reflect.set(globalThis,'roles',roles)
+      globalThis.fetch = async (url,init)=>{
+        const path = new URL(String(url)).pathname
+        if (path === '/v1/models') return Response.json({data:[{id:'MiniMax-H3'}]})
+        if (path === '/v1/videos' && init?.method === 'POST') {
+          const { metadata } = JSON.parse(String(init.body))
+          roles.push(metadata.content?.slice(1).map((item:{role:string})=>item.role) ?? [])
+          return Response.json({id:'film-'+roles.length,status:'queued'})
+        }
+        if (path.startsWith('/v1/videos/film-')) return Response.json({id:path.split('/').pop(),status:'in_progress',progress:35})
+        throw Error('offline')
+      }
+    })
+    await expect(page.locator('[data-wb="frame"]')).toBeVisible()
+    await page.evaluate(()=>window.workbench!.connect('offline-video-1234'))
+    await page.reload()
+    const button = (name:string)=>page.getByRole('button',{name,exact:true}).first()
+    await expect(button('添加附件')).toBeVisible()
+    await button('视频创作').click()
+    const editor = page.locator('.av-creator')
+    const prompt = editor.getByLabel('视频提示词')
+    const generate = editor.getByRole('button',{name:/生成视频 · 预计/})
+    await prompt.fill('sk-sensitive1234')
+    await generate.click()
+    await expect(editor.getByRole('alert')).toContainText('疑似密钥')
+    await prompt.fill('海浪轻轻拍岸')
+    await generate.click()
+    await button('确认扣费并生成').click()
+    await expect(editor.getByText('生成中 35%')).toBeVisible()
+    await button('暂停查询（服务端继续生成）').click()
+    await button('恢复查询').click()
+    await button('查询进度').click()
+    const png = await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])
+    for (const field of ['上传首帧','上传尾帧']) await editor.getByLabel(field).setInputFiles({name:field+'.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+    await prompt.fill('日落')
+    await generate.click()
+    await button('确认扣费并生成').click()
+    await expect(editor.getByText('生成中 35%')).toHaveCount(2,{timeout:15000})
+    expect(await app.evaluate(()=>Reflect.get(globalThis,'roles'))).toEqual([[],['first_frame','last_frame']])
+  } finally {await app.close()}
 })

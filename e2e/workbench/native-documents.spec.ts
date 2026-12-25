@@ -14,6 +14,7 @@ test('project files survive restart, transfer only on demand and stay in their p
       env: { ...process.env, VITE_DEV_SERVER_URL: '', AITTCO_WORKBENCH: '1' },
     })
     try {
+      await app.firstWindow()
       await app.evaluate(({ BrowserWindow }) => {
         BrowserWindow.getAllWindows()[0]?.setContentSize(1500,920)
         globalThis.fetch = async url => {
