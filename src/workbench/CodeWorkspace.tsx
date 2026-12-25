@@ -122,15 +122,16 @@ export function CodeWorkspace({ scope, review, progress, running, timeline }: Sh
         {warning && <p role="alert">{warning}</p>}
         {review.data && !groups.size && <p>暂无工作台修改。发送前选择「编程执行」，每次写入都要单独确认。</p>}
         {Array.from(groups).map(([id, items], index) => {
-          const current = progress?.id === id
-          const row = current ? progress : timeline?.find(t => t.id === id)
-          const ready = items.filter(c => c.status === 'ready')
+          const current = (progress?.codeGroup ?? progress?.id) === id
+          const row = current ? progress : timeline?.find(t => (t.codeGroup ?? t.id) === id)
+          const available = items.filter(c => c.status === 'ready')
+          const ready = available.slice(0, 32)
           return <div key={id} className="ats-change-group">
             <div className="ats-code-row">
               <strong>{current ? '本轮' : row ? `第 ${row.turn} 轮` : '历史执行'} · {items.length} 项</strong>
               <small>{timestamp(items[0].at)}</small>
               {items.length > 1 && ready.length > 0 && <button disabled={blocked}
-                onClick={() => void undo(id, ready)}>撤销此轮可撤销项（{ready.length}）</button>}
+                onClick={() => void undo(id, ready)}>{available.length > 32 ? '撤销此轮最近 32 项' : `撤销此轮可撤销项（${ready.length}）`}</button>}
             </div>
             {items.map(item => <div key={item.id}>
               <PatchCard item={item} expanded={!index && item === items[0]} />

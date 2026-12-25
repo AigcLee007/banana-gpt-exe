@@ -144,7 +144,7 @@ function commandReport(result, range, testing) {
   return { ...result, ...range, ...(testing ? { tests } : {}), incomplete, summary: details.join(' · ') }
 }
 
-function createCodeSession({ context, access, accountId, runId, frame, check, authorize, budget, notify }) {
+function createCodeSession({ context, access, accountId, runId, groupId, frame, check, authorize, budget, notify }) {
   const { project, files, journal, key } = context
   const queue = createApprovals()
   const rejected = new Set()
@@ -239,7 +239,7 @@ function createCodeSession({ context, access, accountId, runId, frame, check, au
         const latest = await files.propose(args)
         if (proposal.parent !== latest.parent || proposal.after !== latest.after) throw Error('CODE_WRITE_CONFLICT')
         current(signal)
-        const version = await journal.apply(runId, id, proposal)
+        const version = await journal.apply(runId, id, proposal, groupId)
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
       }

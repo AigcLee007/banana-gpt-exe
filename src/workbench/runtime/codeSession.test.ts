@@ -213,6 +213,78 @@ it.runIf(win)('never executes after rejection or retries the same action, and re
   expect(existsSync(join(root, 'fix.js'))).toBe(false)
 })
 
+it.runIf(win).each([false, true])('groups resumed edits while protecting intervening manual changes (%s)', async manual => {
+  const { root, job, conn, steps, submit, decide, view, session, frame } = await setup()
+  const file = join(root, path)
+  const read = () => reply(job.model, 'read_file', { path, offset: 0 })
+  const edit = (find: string, replace: string) => (r: {version:string}) =>
+    reply(job.model, 'edit_file', { path, version: r.version, find, replace })
+  steps.push(read, edit('a - b', 'a + b'), () => reply(job.model, 'edit_file', proposal))
+  const approved: Pending[] = []
+  await expect(submit(p => {
+    approved.push(p)
+    if (approved.length === 1) decide(p)
+    else conn.cancelAgentText(job.localId)
+  })).rejects.toThrow()
+  const paused = conn.taskProgress(session, 't')
+  expect(paused.status).toBe('paused')
+  const mid = before.replace('a - b', 'a + b')
+  expect(readFileSync(file, 'utf8')).toBe(mid)
+  if (manual) writeFileSync(file, mid + '// 保留人工追加\n')
+  steps.push(read, edit('a + b', 'Number(a) + b'), () => reply(job.model, 'edit_file', proposal))
+  await conn.submitTask({ ...job, resume: paused.id }, undefined, (event: {approval?:Pending}) => {
+    if (!event.approval) return
+    expect(event.approval.runId).not.toEqual(paused.id)
+    expect(decide(approved[1])).toBe(false)
+    expect(decide(event.approval)).toBe(true)
+  }, frame)
+  const { changes } = await view({ kind: 'review' })
+  const ready = changes.filter((c: { status:string }) => c.status === 'ready')
+  expect(ready).toHaveLength(2)
+  expect(changes).toHaveLength(manual ? 3 : 2)
+  expect(ready.every((c: {runId:string}) => c.runId === paused.id)).toBe(true)
+  const undo = { selection: job.code.selection, runId: paused.id, ids: ready.map((c: {id:string}) => c.id) }
+  expect(await conn.undoCode(session, 't', undo, frame)).toMatchObject([{ status: 'undone' }, { status: 'undone' }])
+  expect(readFileSync(file, 'utf8')).toBe(manual ? mid + '// 保留人工追加\n' : before)
+  expect(existsSync(join(root, proposal.path))).toBe(false)
+}, 40000)
+
+it.runIf(win).each(['some', 'all', 'after', 'expired'])('rechecks %s conflicts even without an intervening refresh', async timing => {
+  const { root, job, conn, steps, submit, decide, view, session, frame, confirmUndo } = await setup()
+  const second = { ...proposal, path: 'other.js' }
+  steps.push(() => reply(job.model, 'edit_file', proposal), () => reply(job.model, 'edit_file', second))
+  await submit(p => { decide(p) })
+  const { changes } = await view({ kind: 'review' })
+  const undo = { selection: job.code.selection, runId: changes[0].runId, ids: changes.map((c: {id:string}) => c.id) }
+  if (timing === 'some' || timing === 'all') writeFileSync(join(root, proposal.path), 'manual')
+  if (timing === 'all') writeFileSync(join(root, second.path), 'second')
+  if (timing === 'after') confirmUndo.mockImplementationOnce(async () => { writeFileSync(join(root, proposal.path), 'manual'); return true })
+  if (timing === 'expired') confirmUndo.mockImplementationOnce(async () => {
+    vi.spyOn(performance, 'now').mockReturnValueOnce(performance.now() + 61000)
+    return true
+  })
+  onTestFinished(() => vi.restoreAllMocks())
+  const result = await conn.undoCode(session, 't', undo, frame)
+  if (timing === 'expired') {
+    expect(result).toEqual([])
+    expect(readFileSync(join(root, proposal.path), 'utf8')).toBe(proposal.replace)
+    expect(readFileSync(join(root, second.path), 'utf8')).toBe(second.replace)
+    return
+  }
+  expect(result).toMatchObject([{ path: second.path, status: timing === 'all' ? 'conflict' : 'undone' },
+    { path: proposal.path, status: 'conflict' }])
+  expect(readFileSync(join(root, proposal.path), 'utf8')).toBe('manual')
+  if (timing === 'all') {
+    expect(confirmUndo).not.toHaveBeenCalled()
+    expect(readFileSync(join(root, second.path), 'utf8')).toBe('second')
+  } else {
+    expect(existsSync(join(root, second.path))).toBe(false)
+    if (timing === 'some') expect(confirmUndo).toHaveBeenCalledWith(expect.objectContaining({
+      files: [{ path: second.path, created: true }],
+    }))
+  }
+}, 30000)
+
 it.runIf(win).each(['scope', 'stop', 'task', 'account', 'model', 'window', 'file'])('invalidates pending effects on %s change', async reason => {
   const { steps, job, submit, decide, root, data, session, conn, frame, bodies, allowed } = await setup()
   steps.push(() => reply(job.model, 'edit_file', proposal))

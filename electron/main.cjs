@@ -74,12 +74,13 @@ function getConnection() {
     stopLocalCheck()
   }, folder: {
     userData: app.getPath('userData'),
-    async confirmUndo({ label, files }) {
+    async confirmUndo({ label, files, conflicts }) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
       const { response } = await dialog.showMessageBox(mainWindow, {
         type: 'warning', title: '撤销工作台变更', buttons: ['取消', '确认撤销'], defaultId: 0, cancelId: 0,
         message: `撤销「${label}」中 ${files.length} 个文件的改动？`,
         detail: [...files.map(file => `${file.created ? '删除新建文件' : '恢复修改前的内容'}　${file.path}`),
+          ...(conflicts ? [`另有 ${conflicts} 个文件已变化，将保留当前内容。`] : []),
           '', '将逐个核对文件，跳过之后改动过的文件。Git 暂存区保持不变。确认有效期为 60 秒。'].join('\n'),
       })
       return response === 1

@@ -90,18 +90,23 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       restoring.add(files.rootId)
       activeTasks++
       try {
-        const { changes } = await journal.review()
-        const targets = ids.map(id => changes.find(c => c.id === id && c.runId === runId && c.status === 'ready'))
-        if (targets.some(item => !item)) throw Error('TASK_CHANGED')
+        const targets = await journal.inspectUndo(runId, ids)
+        const ready = targets.filter(item => item.status === 'ready')
+        const conflicts = targets.filter(item => item.status === 'conflict')
+        const merge = results => {
+          const byId = new Map(results.map(row => [row.id, row]))
+          return targets.map(({ id, path }) => byId.get(id) ?? { id, path, status: 'conflict' })
+        }
         current()
+        if (!ready.length) return merge([])
         const start = performance.now()
-        const approved = await confirmUndo({ label: context.project.label,
-          files: targets.map(({ path, created }) => ({ path, created })) })
+        const approved = await confirmUndo({ label: context.project.label, conflicts: conflicts.length,
+          files: ready.map(({ path, created }) => ({ path, created })) })
         current()
         if (approved !== true || performance.now() - start >= 60000) return []
-        const result = await journal.undo(runId, ids, current)
+        const result = await journal.undo(runId, ready.map(item => item.id), current)
         current()
-        return result
+        return merge(result)
       } finally {
         activeTasks--
         restoring.delete(files.rootId)
@@ -144,6 +149,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           priorTokens: (previous.priorTokens ?? 0) + previous.inputTokens + previous.outputTokens,
         } : {}),
       }
+      if (context || previous?.code || previous?.codeGroup) state.codeGroup = previous?.codeGroup ?? previous?.id ?? state.id
       const check = () => {
         if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key ||
             (context && !frame.current())) throw Error('STALE_PROFILE')
@@ -181,7 +187,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         },
       }
       if (context) execution.code = createCodeSession({
-        context, access: job.code.access, accountId, runId: state.id, frame, check,
+        context, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
         budget: () => state.requests <= allowed.maxRounds && state.inputTokens + state.outputTokens < allowed.maxTokens,
         authorize: signal => authorize(accountId, model, signal),
         notify(data) { check(); execution.transient = data; emit() },

@@ -23,10 +23,10 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     return item
   }
   const get = id => unpack(db.prepare('SELECT * FROM workspace_code WHERE ref=? AND id=?').get(ref, id))
-  function begin(runId, callId, action) {
+  function begin(runId, callId, action, executionId = runId) {
     files.verify()
     if (!runId || !callId) throw Error('BAD_REQUEST')
-    const id = randomUUID(), token = createHmac('sha256', ref).update(JSON.stringify([runId, callId])).digest('hex')
+    const id = randomUUID(), token = createHmac('sha256', ref).update(JSON.stringify([executionId, callId])).digest('hex')
     const item = { ref, id, runId, revision: 1, at: Date.now(), status: 'unknown', ...action }
     const bytes = encode(item)
     const saved = db.prepare(`INSERT OR IGNORE INTO workspace_code SELECT ?,?,?,1,? WHERE
@@ -45,12 +45,14 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
   function recent() {
     return db.prepare('SELECT * FROM workspace_code WHERE ref=? ORDER BY rowid DESC LIMIT 129').all(ref).map(unpack)
   }
-  async function apply(runId, callId, proposal) {
+  async function apply(runId, callId, proposal, groupId = runId) {
     // Fold edits only across an exact version chain. An intervening manual
     // change starts a new undo point and is never folded into our own patch.
     const previous = recent().find(item => item.kind === 'edit' && item.path === proposal.path)
-    const chained = previous?.status === 'ready' && canUndo(previous, runId, proposal.version)
-    const item = begin(runId, callId, { kind: 'edit', ...proposal })
+    const chained = previous?.status === 'ready' && canUndo(previous, groupId, proposal.version)
+    // The edit belongs to the first run in this turn, but tool-call IDs
+    // and approvals are unique to the current (possibly resumed) execution.
+    const item = begin(groupId, callId, { kind: 'edit', ...proposal }, runId)
     const afterVersion = await files.apply(proposal)
     update(item, { status: 'ready', afterVersion, ...(chained ? {
       before: previous.before, version: previous.version, replaces: previous.id,
@@ -93,10 +95,23 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     files.verify()
     return { changes, commands, truncated }
   }
-  async function undo(runId, ids, check = () => {}) {
+  function targets(runId, ids) {
     if (!ids.length || ids.length > 32 || new Set(ids).size !== ids.length) throw Error('BAD_REQUEST')
     const items = ids.map(get)
     if (items.some(item => item.kind !== 'edit' || item.runId !== runId || item.status !== 'ready')) throw Error('BAD_REQUEST')
+    return items
+  }
+  async function inspectUndo(runId, ids) {
+    files.verify()
+    const rows = []
+    for (const item of targets(runId, ids)) {
+      rows.push({ id: item.id, path: item.path, created: item.version === 'new',
+        status: await matches(item) ? 'ready' : 'conflict' })
+    }
+    return rows
+  }
+  async function undo(runId, ids, check = () => {}) {
+    const items = targets(runId, ids)
     const results = []
     for (const [index, item] of items.entries()) {
       const { id, path } = item
@@ -120,7 +135,7 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     }
     return results
   }
-  return { apply, review, undo, beginCommand, finishCommand }
+  return { apply, review, inspectUndo, undo, beginCommand, finishCommand }
 }
 
 module.exports = { canUndo, createJournal }
