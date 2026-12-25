@@ -2,8 +2,8 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { conversationMarkdown, TextTimeline } from './TextChat'
-import type { TextTask } from './runtime/contracts'
+import { conversationMarkdown, TextPicker, TextTimeline } from './TextChat'
+import type { TaskProgress, TextTask, WorkbenchBridge } from './runtime/contracts'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const answer = '开头\n```ts\nconst value = 1\n```\n结尾\n'
@@ -23,7 +23,51 @@ function renderTimeline(onReuse?: (text: string) => void) {
 }
 afterEach(() => {
   act(() => root.unmount())
+  delete window.workbench
   vi.restoreAllMocks()
+})
+
+it('labels model capabilities supplied by the main process and clears a choice when tools are removed', async () => {
+  const choice = { model: 'a', label: '甲', protocol: 'responses' as const, engine: 'codex' as const, accountId: 'user', mask: '***' }
+  const select = vi.fn()
+  const options = {
+    accountId: 'user', mask: '***', models: ['a', 'b', 'c', 'd'], preview: ['a'],
+    options: ['responses', 'messages', 'gemini', 'responses'].map((protocol, i) =>
+      ({ modelId: 'abcd'[i], displayName: '甲乙丙丁'[i], protocol })),
+    agents: [{ modelId: 'a', mode: 'codex' }, { modelId: 'b', mode: 'general' }, { modelId: 'c', mode: 'general' }],
+  }
+  window.workbench = { textOptions: vi.fn().mockResolvedValue(options) } as unknown as WorkbenchBridge
+  root = createRoot(host)
+  act(() => root.render(<TextPicker running={false} choice={{...choice, preview: true}} session="session" select={select} connect={vi.fn()} />))
+  const toggle = () => host.querySelector<HTMLButtonElement>('[data-wb="model"]')!.click()
+  await act(async () => toggle())
+  for (const label of ['Codex App Server', 'Claude 原生工具', 'Gemini 原生工具', '仅对话', '预览'])
+    expect(host.textContent).toContain(label)
+  expect(select).not.toHaveBeenCalled()
+  await act(async () => toggle())
+  options.agents.shift()
+  await act(async () => toggle())
+  expect(select).toHaveBeenCalledWith(undefined)
+})
+
+it('shows only actual progress on the matching turn and resumes with explicit confirmation', async () => {
+  const progress: TaskProgress = { id: 'run', turn: 2, model: 'new', previousModel: 'old', mode: 'codex', documents: false,
+    protocol: 'responses', status: 'paused', requests: 2, inputTokens: 20, outputTokens: 4, compressed: 1,
+    plan: [{ step: '核算', status: 'in_progress' }], activity: [{ name: 'calculate', detail: '6 × 7 = 42' }] }
+  const resume = vi.fn()
+  const paused: TextTask = { ...conversation, turns: [conversation.turns[0], { ...conversation.turns[1], status: 'error' }] }
+  root = createRoot(host)
+  act(() => root.render(<TextTimeline conversation={paused} progress={progress} resumeLabel="新模型 · 智能体" onResume={resume} />))
+  const turns = host.querySelectorAll('.ats-turn')
+  expect(turns[0].textContent).not.toContain('核算')
+  for (const text of ['核算', '进行中', 'old → new', '6 × 7 = 42', '已压缩 1 轮', '2 次请求', '24 token', '新模型', '计费'])
+    expect(turns[1].textContent).toContain(text)
+  expect(resume).not.toHaveBeenCalled()
+  act(() => button('继续本轮').click())
+  expect(resume).toHaveBeenCalledWith('run')
+  act(() => root.render(<TextTimeline conversation={paused} progress={{ ...progress, status: 'done' }} onResume={resume} />))
+  expect(button('继续本轮')).toBeUndefined()
+  expect(host.textContent).not.toContain('已完成 1')
 })
 
 it('copies the complete original reply including folded code and skips streaming replies', async () => {

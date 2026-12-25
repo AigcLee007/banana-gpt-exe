@@ -1,0 +1,54 @@
+import type { TaskMode, TaskProgress } from './runtime/contracts'
+import './taskRun.css'
+
+const actions: Record<string, string> = {
+  update_plan: '更新计划', calculate: '计算', inspect_text: '检查文字', search_history: '查询历史',
+  list_documents: '列出资料', search_documents: '检索资料', read_document: '阅读资料',
+}
+const labels = { in_progress: '进行中', pending: '待处理', completed: '已完成' }
+export function toolLabel(protocol: TaskProgress['protocol'], mode?: TaskMode) {
+  if (!mode || mode === 'chat') return '仅对话'
+  if (mode === 'codex') return 'Codex App Server'
+  return { messages: 'Claude 原生工具', gemini: 'Gemini 原生工具', responses: 'Responses 工具' }[protocol]
+}
+
+export type RunProps = {
+  progress?: TaskProgress | null
+  resumeLabel?: string
+  onResume?: (id: string) => void
+}
+
+export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
+  if (!state || (state.mode === 'chat' && !state.compressed && !state.previousModel && state.status === 'done')) return null
+  const { activity, plan, requests, inputTokens, outputTokens, compressed, model, previousModel, status } = state
+  const paused = status === 'paused'
+  const tokens = inputTokens + outputTokens
+  const last = activity.at(-1)
+  const completed = plan.filter(item => item.status === 'completed').length
+  return <section className="ats-run" aria-label="本轮执行进度" data-state={status}>
+    <header>
+      <strong>{state.mode === 'chat' ? '对话' : toolLabel(state.protocol, state.mode)}</strong>
+      <span role="status">{paused ? '已暂停' : status === 'done' ? '已回复' : requests ? '执行中' : '正在准备'}</span>
+      {plan.length > 0 && <span>计划 {completed}/{plan.length}</span>}
+    </header>
+    <div className="ats-run-info">
+      <span>{previousModel && previousModel !== model ? `${previousModel} → ` : ''}{model}</span>
+      <span>本次 {requests} 次请求</span>
+      {tokens > 0 && <span title={`已报告输入 ${inputTokens}，输出 ${outputTokens}`}>{tokens.toLocaleString()} token</span>}
+      {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
+      {state.documents && <span>本次允许查阅项目资料</span>}
+    </div>
+    {plan.length > 0 && <ol aria-label="模型计划">{plan.map(({ step, status }, index) =>
+      <li key={index} data-step={status}><span>{labels[status]}</span>{step}</li>)}</ol>}
+    {last && <details>
+      <summary>{activity.length} 条工具记录 · {actions[last.name]}　{last.detail}</summary>
+      <ol aria-label="工具记录">{activity.map(({ name, detail, failed }, index) =>
+        <li key={index} data-failed={failed}><span>{actions[name]}</span>{detail}</li>)}</ol>
+    </details>}
+    {paused && <footer>
+      <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
+        继续会发起新请求，可能计费。请先核对本站记录。</p>
+      <button type="button" disabled={!onResume || !resumeLabel} onClick={() => onResume?.(state.id)}>继续本轮</button>
+    </footer>}
+  </section>
+}

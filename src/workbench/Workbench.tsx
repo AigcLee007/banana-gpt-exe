@@ -32,6 +32,10 @@ type Props = {
     label?: string
     status: string
     running: boolean
+    agent?: boolean
+    ready?: boolean
+    onMode?: (agent: boolean) => void
+    consent?: ReactNode
     actions?: ReactNode
     picker: ReactNode
     onStop: () => void
@@ -136,7 +140,7 @@ export function Workbench(props: Props) {
     if (view === 'chat') setView('both')
   }
   function proceed() {
-    if (props.text && (!props.text.label || props.text.running)) return
+    if (props.text && (!props.text.label || props.text.ready === false || props.text.running)) return
     if (prompt.trim()) props.onContinue(prompt)
   }
   return (
@@ -259,6 +263,7 @@ export function Workbench(props: Props) {
                 {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}
               </div>
               {props.text?.actions}
+              {props.text?.consent}
               <div className="ats-compose" data-wb="compose" ref={compose}>
                 <textarea
                   ref={input}
@@ -284,15 +289,17 @@ export function Workbench(props: Props) {
                   <button
                     className="ats-mode"
                     data-wb="mode"
+                    aria-pressed={props.text?.agent}
+                    disabled={props.text?.running}
                     aria-expanded={menu === 'modes'}
                     onClick={() => setMenu(menu === 'modes' ? null : 'modes')}
                   >
                     <Icon name="agent" />
-                    <span>{props.text ? '对话' : 'Agent'}</span>
+                    <span>{props.text ? props.text.agent ? '智能体' : '对话' : 'Agent'}</span>
                     <Icon name="down" />
                   </button>
                   <span className="ats-gap" />
-                  {props.text?.picker ?? <button
+                  {props.text ? <div style={{ display: 'contents' }} onClickCapture={() => setMenu(null)}>{props.text.picker}</div> : <button
                     className="ats-model"
                     data-wb="model"
                     aria-expanded={menu === 'models'}
@@ -308,7 +315,7 @@ export function Workbench(props: Props) {
                   <button
                     className="ats-send"
                     data-wb="send"
-                    disabled={!props.text?.running && (!prompt.trim() || Boolean(props.text && !props.text.label))}
+                    disabled={!props.text?.running && (!prompt.trim() || Boolean(props.text && (!props.text.label || props.text.ready === false)))}
                     onClick={props.text?.running ? props.text.onStop : proceed}
                     aria-label={props.text ? props.text.running ? '停止生成' : '发送消息' : '转至经典 Agent 确认'}
                   >
@@ -331,7 +338,20 @@ export function Workbench(props: Props) {
                         </button>
                       ))
                     ) : (
-                      <button onClick={() => props.onLegacy('agent')}>打开经典 Agent</button>
+                      <>
+                        {props.text?.onMode && <>
+                          <button aria-pressed={!props.text.agent} onClick={() => {
+                            props.text?.onMode?.(false)
+                            setMenu(null)
+                          }}>对话</button>
+                          <button aria-pressed={props.text.agent} onClick={() => {
+                            props.text?.onMode?.(true)
+                            setMenu(null)
+                          }}>智能体</button>
+                          <p>智能体可规划步骤、计算、检查文字、查找本任务历史。多次请求按本站规则计费。</p>
+                        </>}
+                        <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>
+                      </>
                     )}
                   </div>
                 )}

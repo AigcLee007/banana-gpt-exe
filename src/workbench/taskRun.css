@@ -1,0 +1,52 @@
+#atstudio .ats-run {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--body);
+  font-size: var(--sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#atstudio .ats-run :is(header, footer, .ats-run-info) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+#atstudio .ats-run header { color: var(--text); }
+#atstudio .ats-run header span { font-size: var(--xs); color: var(--ac); }
+#atstudio .ats-run header strong { margin-right: auto; }
+#atstudio .ats-run .ats-run-info { color: var(--sub); font-size: var(--xs); margin-top: 3px; }
+#atstudio .ats-run ol { padding: 0; margin: 8px 0 0; }
+#atstudio .ats-run li { display: flex; gap: 12px; margin-top: 4px; }
+#atstudio .ats-run li span { flex: none; min-width: 3em; color: var(--sub); }
+#atstudio .ats-run li[data-step='completed'] span { color: var(--green); }
+#atstudio .ats-run li[data-step='in_progress'] span { color: var(--ac); }
+#atstudio .ats-run li[data-failed='true'] { color: var(--red); }
+#atstudio .ats-run details, #atstudio .ats-run footer { margin-top: 9px; border-top: 1px solid var(--line); padding-top: 8px; }
+#atstudio .ats-run summary { cursor: pointer; color: var(--sub); }
+#atstudio .ats-run footer p { font-size: var(--xs); flex: 1 1 14em; color: var(--body); margin: 0; }
+#atstudio .ats-run footer button { padding: 6px 12px; background: var(--lav); color: var(--ac); }
+#atstudio .ats-run footer button:disabled { color: var(--sub); background: var(--soft); }
+#atstudio .ats-tool-consent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 0 4px 8px;
+  color: var(--sub);
+  font-size: var(--xs);
+  line-height: 1.55;
+}
+#atstudio .ats-tool-consent strong { color: var(--ac); }
+#atstudio .ats-tool-consent label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text); }
+#atstudio .ats-tool-consent input { accent-color: var(--ac); }
+#atstudio .ats-mode[aria-pressed='true'] { color: var(--ac); background: var(--lav); }
+#atstudio .ats-menu.left p { max-width: 19em; font-size: var(--xs); color: var(--sub); margin: 6px 12px 10px; line-height: 1.6; }
+#atstudio .ats-picker .ats-menu small b { color: var(--ac); font-weight: 500; }
+#atstudio .ats-picker .ats-menu small { display: grid; text-align: right; line-height: 1.55; }
+#atstudio .ats-picker .ats-model { max-width: 100%; }
+#atstudio .ats-chat .ats-picker { max-width: min(47%, 200px); }
+#atstudio .ats-options > :is(.ats-mode, .ats-send) { flex: none; }

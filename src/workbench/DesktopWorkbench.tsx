@@ -16,6 +16,7 @@ import { toolSessions } from './toolSessions'
 import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
 import { CodePreview, TextPicker, TextTimeline, type TextChoice } from './TextChat'
+import { toolLabel } from './TaskRun'
 import { completedBlocks, taskAssets } from './taskAssets'
 import { ProjectAssets } from './ProjectAssets'
 import { TaskSnippets } from './TaskSnippets'
@@ -98,6 +99,19 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const codeKey = JSON.stringify([profileId, generation, session, replayTask, revision])
   const connect = () => { setChoice(undefined); setConnecting(true) }
   const scope = JSON.stringify([profileId, generation, session, replayTask])
+  const [agentScope, setAgentScope] = useState<string>()
+  const [consent, setConsent] = useState<string>()
+  const agent = agentScope === scope
+  const grant = JSON.stringify([scope, choice?.accountId, choice?.model, agent])
+  const documents = agent && consent === grant
+  const ready = !!choice && (!agent || !!choice.engine)
+  useEffect(() => { setAgentScope(undefined) }, [scope])
+  useEffect(() => { setConsent(undefined) }, [grant, mode])
+  function submit(resume?: string) {
+    if (!ready || !choice || running) return
+    setConsent(undefined)
+    void workspace.send(choice, { agent, documents, resume })
+  }
   const [local, setLocal] = useState(false)
   const [pages, setPages] = useState<{scope:string; image?:Launch; video?:Launch}>({scope})
   const current = pages.scope === scope ? pages : { scope }
@@ -226,7 +240,17 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           actions: identity && <DialogueActions key={scope} draft={active?.draft ?? ''} append={append} create={transfer} />,
           label: choice?.label,
           running,
-          status: choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '仅文本 · 请选择账户和模型',
+          agent, ready,
+          onMode: enabled => setAgentScope(enabled ? scope : undefined),
+          consent: agent && !running && <div className="ats-tool-consent">
+            {!ready ? <strong role="status">{choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
+              <strong>{toolLabel(choice!.protocol, choice!.engine)}{choice!.preview ? ' · 预览' : ''}</strong>
+              <span>最多 9 次模型请求，按次计费。切换任务将暂停。</span>
+              <label><input type="checkbox" checked={documents}
+                onChange={e => setConsent(e.target.checked ? grant : undefined)} />仅本轮允许向模型发送本项目文字资料</label>
+            </>}
+          </div>,
+          status: choice ? `${choice.mask} 扣费 · 发送本任务文字历史` : '请选择账户和模型',
           picker: session
             ? <TextPicker running={running} key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
             : <button className="ats-model" onClick={connect}>检查连接</button>,
@@ -237,7 +261,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         theme={theme === 'dark' ? 'dark' : 'light'}
         onLegacy={onLegacy}
         onSettings={onSettings}
-        onContinue={login?.persistent ? () => { if (choice) void workspace.send(choice) } : openAgent}
+        onContinue={login?.persistent ? () => submit() : openAgent}
         title={active ? taskTitle(active) : '新建任务'}
         project={project?.name ?? '本地工作区'}
         folder={active ? folder.label : undefined}
@@ -274,9 +298,12 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           {workspace.waitBeforeDowngrade && <p className="ats-version-note" role="status">
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
           </p>}
-          {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onCreate={transfer} onReuse={append} /> : <div className="ats-empty">
+          {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onCreate={transfer} onReuse={append}
+            progress={workspace.progress} onResume={ready && !running ? submit : undefined}
+            resumeLabel={ready ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}` : undefined}
+          /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>
-            <p>{login?.persistent ? '选择文本模型，在工作台开始对话。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
+            <p>{login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
             <button onClick={() => navigate('image')}>
               <Icon name="image" />
               图片创作

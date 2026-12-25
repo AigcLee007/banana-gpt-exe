@@ -7,6 +7,7 @@ import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
 import { completedBlocks } from './taskAssets'
 import type { CreateFromText } from './DialogueActions'
+import { TaskRun, toolLabel, type RunProps } from './TaskRun'
 import './textTimeline.css'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string
@@ -38,13 +39,15 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
       if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
-    void window.workbench!.textOptions(session).then(({ accountId, mask, options }) => {
+    void window.workbench!.textOptions(session).then(({ accountId, mask, options, agents = [], preview = [] }) => {
       if (!active) return
       const next = options.map(({ modelId, displayName, protocol }) => ({
-        model: modelId, label: displayName, protocol, accountId, mask,
+        model: modelId, label: displayName, protocol, accountId, mask, preview: preview.includes(modelId),
+        engine: agents.find(agent => agent.modelId === modelId)?.mode,
       }))
       setRows(next)
-      if (choice && !next.some(item => item.model === choice.model && item.accountId === choice.accountId)) select(undefined)
+      if (choice && !next.some(item => item.model === choice.model && item.accountId === choice.accountId &&
+        item.engine === choice.engine && item.protocol === choice.protocol && item.preview === !!choice.preview)) select(undefined)
       setNotice(next.length ? '' : '当前账户暂无可用文本模型')
     }, () => {
       if (!active) return
@@ -69,14 +72,18 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
       setRows([])
       setNotice('正在查询模型…')
       setOpen(!open)
-    }}>{choice?.label ?? '选择模型'}<Icon name="down" /></button>
+    }}><span className="truncate">{choice?.label ?? '选择模型'}</span><Icon name="down" /></button>
     {open && <div ref={menu} className="ats-menu" data-wb="menu" onBlur={event => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setOpen(false)
     }}>
       {notice && <p role="status">{notice}</p>}
-      {rows.length > 0 && <p>账户 {rows[0].mask} · 仅文本</p>}
+      {rows.length > 0 && <p>账户 {rows[0].mask} · 按本次授权显示</p>}
       {rows.map(item => <button title={item.model} key={item.model} aria-pressed={choice?.model === item.model}
-        onClick={() => { select(item); close() }}>{item.label}<small aria-hidden="true">{protocols[item.protocol]}</small></button>)}
+        aria-description={`${protocols[item.protocol]} · ${toolLabel(item.protocol, item.engine)}${item.preview ? ' · 预览' : ''}`}
+        onClick={() => { select(item); close() }}>{item.label}<small aria-hidden="true">
+          {protocols[item.protocol]}{item.preview ? ' · 预览' : ''}
+          <b>{toolLabel(item.protocol, item.engine)}</b>
+        </small></button>)}
       <button className="ats-manage" onClick={() => { close(); connect() }}>管理连接</button>
     </div>}
   </div>
@@ -101,7 +108,7 @@ function exportConversation(conversation: TextTask) {
   }
 }
 
-export function TextTimeline({ conversation, onReuse, onCreate }: {
+export function TextTimeline({ conversation, onReuse, onCreate, progress, onResume, resumeLabel }: RunProps & {
   conversation: TextTask
   onReuse?: (text: string) => void
   onCreate?: CreateFromText
@@ -148,7 +155,7 @@ export function TextTimeline({ conversation, onReuse, onCreate }: {
   }, [])
   useEffect(() => {
     if (!needle && follow.current) end.current?.scrollIntoView({ block: 'nearest' })
-  }, [conversation, needle])
+  }, [conversation, needle, progress])
   return <>
     <div className="ats-chat-tools">
       <input type="search" aria-label="搜索当前对话" placeholder="搜索当前对话" value={query}
@@ -178,8 +185,10 @@ export function TextTimeline({ conversation, onReuse, onCreate }: {
       return <section className="ats-turn" key={index} data-match={index === current || undefined}>
         <div className="ats-prompt">{round.prompt}</div>
         <div className="ats-assistant"><img className="ats-mark" src={brand} alt="" /><strong>艾特智绘</strong>
-          {round.status === 'running' && <span role="status">正在回复…</span>}
+          {round.status === 'running' && (!progress || progress.mode === 'chat') && <span role="status">正在回复…</span>}
         </div>
+        {progress?.turn === index + 1 && index === conversation.turns.length - 1 &&
+          <TaskRun progress={progress} resumeLabel={resumeLabel} onResume={round.status === 'error' ? onResume : undefined} />}
         {blocks.length ? <>
           {blocks.map((code, i) => <div key={code.start}>
             <div className="ats-text">{answer.slice(blocks[i - 1]?.end ?? 0, code.start).trim()}</div>
