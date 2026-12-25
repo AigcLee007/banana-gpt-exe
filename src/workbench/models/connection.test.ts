@@ -181,3 +181,17 @@ it('a revoked credential cannot reuse a cached menu', async () => {
   await expect(conn.refresh()).rejects.toThrow('UNAUTHORIZED')
   await expect(conn.listModels({ profileId: 'workbench' })).rejects.toThrow('UNAUTHORIZED')
 })
+
+it('lists only authorized preview names separately from verified routes and removes them on refresh', async () => {
+  const { vault, revoke } = setup()
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ data: [
+    { id: 'claude-sonnet-5-6', displayName: key }, { id: 'gpt-6.3-astra' }, { id: 'other' },
+  ] })).mockResolvedValueOnce(Response.json({ data: [{ id: 'other' }] }))
+  const conn = createConnection({ vault, revoke, request, preview: true })
+  const result = await conn.connect(key)
+  expect(result).toMatchObject({ authorized: 3, models: [], previewNames: ['Claude Sonnet 5.6', 'GPT-6.3 Astra'] })
+  expect(JSON.stringify(result)).not.toContain(key)
+  expect(request).toHaveBeenCalledOnce()
+  expect(await conn.refresh()).toMatchObject({ models: [], previewNames: [] })
+  expect(await setup().conn.connect(key)).not.toHaveProperty('previewNames')
+})

@@ -58,3 +58,35 @@
 #atstudio .ats-picker .ats-model { max-width: 100%; }
 #atstudio .ats-chat .ats-picker { max-width: min(47%, 200px); }
 #atstudio .ats-options > :is(.ats-mode, .ats-send) { flex: none; }
+#atstudio .ats-empty .ats-agent-start {
+  margin: 20px 0 12px;
+  padding: 10px 18px;
+  background: #6651df;
+  color: white;
+  border-radius: 10px;
+}
+#atstudio .ats-empty .ats-agent-start:hover { background: #5944d6; }
+#atstudio .ats-agent-guide {
+  margin: auto;
+  width: min(100%, 560px);
+  padding: clamp(18px, 3cqw, 42px);
+  color: var(--body);
+  font-size: var(--sm);
+  line-height: 1.7;
+}
+#atstudio .ats-agent-guide header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ac);
+  font-weight: 600;
+}
+#atstudio .ats-agent-guide h2 { font-size: 1.6em; color: var(--text); font-weight: 650; margin: 9px 0 20px; }
+#atstudio .ats-agent-guide ol { padding: 0 0 0 1.55em; list-style: decimal; }
+#atstudio .ats-agent-guide li { padding-left: 5px; margin: 0 0 16px; }
+#atstudio .ats-agent-guide li::marker { color: var(--ac); font-weight: 600; }
+#atstudio .ats-agent-guide li p { color: var(--sub); margin-top: 3px; }
+#atstudio .ats-agent-guide div { padding: 14px 16px; border-radius: 11px; background: var(--side); margin: 16px 0; }
+#atstudio .ats-agent-guide button { gap: 4px; padding: 6px 9px; margin: 10px 0 6px; background: var(--lav); color: var(--ac); }
+#atstudio .ats-agent-guide button:disabled { color: var(--mute); background: var(--soft); }
+#atstudio .ats-agent-guide small { display: block; color: var(--sub); font-size: var(--xs); }

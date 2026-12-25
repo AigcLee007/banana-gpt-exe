@@ -17,6 +17,7 @@ import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
 import { CodePreview, TextPicker, TextTimeline, type TextChoice } from './TextChat'
 import { toolLabel } from './TaskRun'
+import { AgentGuide, sampleTask } from './AgentGuide'
 import { completedBlocks, taskAssets } from './taskAssets'
 import { ProjectAssets } from './ProjectAssets'
 import { TaskSnippets } from './TaskSnippets'
@@ -85,6 +86,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const [choice, setChoice] = useState<TextChoice>()
   const workspace = useTextWorkspace(generation, prompt, setPrompt)
   const { active, login, snapshot, session, warning, folder } = workspace
+  const preview = window.desktopWorkbenchPreview === true
+  const connectFirst = preview && !login?.persistent
+  const guide = preview && !active?.turns.length
   const openReplay = useMemo(() => window.workbench
     ? desktopExamples(window.workbench, profileId) : toolSessions(), [profileId, generation, session])
   const replayTask = JSON.stringify([active?.project, active?.id])
@@ -237,6 +241,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </>
         }}
         onConnection={window.workbench ? connect : undefined}
+        connectFirst={connectFirst}
         onNew={active ? () => create(active.project) : undefined}
         text={login?.persistent ? {
           actions: identity && <DialogueActions key={scope} draft={active?.draft ?? ''} append={append} create={transfer} />,
@@ -265,7 +270,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         theme={theme === 'dark' ? 'dark' : 'light'}
         onLegacy={onLegacy}
         onSettings={onSettings}
-        onContinue={login?.persistent ? () => submit() : openAgent}
+        onContinue={login?.persistent ? () => submit() : connectFirst ? connect : openAgent}
         title={active ? taskTitle(active) : '新建任务'}
         project={project?.name ?? '本地工作区'}
         folder={active ? folder.label : undefined}
@@ -306,8 +311,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             progress={workspace.progress} timeline={workspace.timeline} onResume={ready && !running ? submit : undefined}
             resumeLabel={ready ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}` : undefined}
           /> : <div className="ats-empty">
-            <h2>今天想做什么？</h2>
-            <p>{login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。' : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
+            <h2>{connectFirst ? '开始使用工作台智能体' : '今天想做什么？'}</h2>
+            <p>{login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。'
+              : connectFirst ? '用一个本站 API Key 连接已授权的模型。'
+              : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
+            {connectFirst && <div><button className="ats-agent-start" onClick={connect}>
+              <Icon name="agent" />连接本站 API Key
+            </button></div>}
             <button onClick={() => navigate('image')}>
               <Icon name="image" />
               图片创作
@@ -319,7 +329,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>}
         </>}
         panels={{
-          browser: latest.length ? <CodePreview key={codeKey} blocks={latest} /> :
+          browser: latest.length ? <CodePreview key={codeKey} blocks={latest} /> : guide
+            ? <AgentGuide connected={!!active} hasDraft={!!active?.draft} useExample={() => {
+              if (!active || active.draft) return
+              setAgentScope(scope)
+              setConsent(undefined)
+              append(sampleTask)
+            }} /> :
             <div className="ats-empty">回复中的代码块会在这里预览。</div>,
           changes: active ? <>
           {!!previous.length && !!latest.length &&
@@ -368,7 +384,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             </div>
           ),
         }}
-        status={{ browser: latest.length ? '代码预览 · 未写入文件，未执行' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
+        status={{ browser: latest.length ? '代码预览 · 未写入文件，未执行' : guide ? '智能体体验版 · 数据保存在独立目录' : '暂无预览', changes: folder.label ? '目录已绑定 · 文件读写未开放' : '未绑定目录', terminal: '本地自检与离线回放', library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
       />
     </>
   )

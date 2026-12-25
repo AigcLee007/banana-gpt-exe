@@ -44,6 +44,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   let account = new AbortController()
   let seed = null
   let authorized = 0
+  let previewNames = []
   const current = () => vault.latest(scope)
   const directory = createDirectory(
     id => id === scope.profileId && current()?.credentialRef,
@@ -53,6 +54,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         await fetchModels(vault.resolve({ ...scope, credentialRef: revision }), request, signal)
       if (signal.aborted) throw Error('STALE_PROFILE')
       authorized = allowed.length
+      if (preview) {
+        const ids = new Set(allowed.map(row => row.id))
+        previewNames = candidates.filter(row => ids.has(row.modelId)).map(row => row.displayName)
+      }
       return { allowed, verified }
     },
   )
@@ -83,6 +88,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     controller = new AbortController()
     seed = null
     authorized = 0
+    previewNames = []
     directory.clear(scope.profileId)
   }
 
@@ -142,7 +148,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     const signal = controller.signal
     const models = await directory.listModels({ profileId: scope.profileId, refresh: true })
     if (signal.aborted) throw Error('STALE_PROFILE')
-    return { ...display(current()), authorized, models }
+    return { ...display(current()), authorized, models, ...(preview && { previewNames: [...previewNames] }) }
   }
 
   const { agentsFor, ...agent } = createTaskAgent({

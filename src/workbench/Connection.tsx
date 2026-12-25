@@ -170,7 +170,9 @@ export function Connection({ bridge, onChange, onClose }: Props) {
           关闭
         </button>
       </header>
-      <p>可向 vip.aittco.com 查询模型权限、账户积分和 H3 视频进度。</p>
+      <p>{window.desktopWorkbenchPreview
+        ? '只需一个本站 API Key。工作台向 vip.aittco.com 验证权限，发送任务时按本站规则计费。'
+        : '可向 vip.aittco.com 查询模型权限、账户积分和 H3 视频进度。'}</p>
       {saved && (
         <p>
           已保存 {saved.mask} · {saved.persistent ? '系统加密存储' : '仅本次运行有效'}
@@ -206,7 +208,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
         />
         <small>
           {saved || locked
-            ? '更换或移除密钥会停止本地自检。已保存的项目和草稿仅在重新连接原密钥后恢复。'
+            ? '换号或断开会中止对话、智能体和本地自检。已发请求仍可能计费。项目和草稿可用原密钥恢复。'
             : '首次连接成功后会停止正在运行的本地自检。'}
         </small>
         <footer>
@@ -234,9 +236,12 @@ export function Connection({ bridge, onChange, onClose }: Props) {
                 <li key={m.modelId}>{m.displayName}</li>
               ))}
             </ul>
-          ) : (
+          ) : !report.previewNames && (
             <p>{report.authorized ? '请在工作台输入框选择可用文本模型。其他原生线路尚未核验。' : '当前密钥没有可用模型。'}</p>
           )}
+          {report.previewNames && <p>{report.previewNames.length
+            ? `已授权的预览线路有 ${report.previewNames.join('、')}。请关闭此面板，在输入框下方选择模型并切换到智能体。`
+            : '账户没有授权的智能体预览线路。可在输入框下方查看对话模型。'}</p>}
         </section>
       )}
       {(saved || locked) && (

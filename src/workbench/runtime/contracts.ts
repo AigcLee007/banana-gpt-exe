@@ -36,6 +36,7 @@ export type AccountBalance = { total: number; used: number; remaining: number }
 export type ConnectionResult = StoredConnection & {
   authorized: number
   models: ModelDescriptor[]
+  previewNames?: string[]
   unchanged?: true
 }
 export interface WorkbenchEvent {

@@ -50,6 +50,7 @@ type Props = {
   ready?: boolean
   onSettings: () => void
   onConnection?: () => void
+  connectFirst?: boolean
   onLegacy: (mode: AppMode) => void
   onContinue: (prompt: string) => void
 }
@@ -279,11 +280,12 @@ export function Workbench(props: Props) {
                   }}
                   placeholder={
                     props.text ? '输入需求，按 Enter 发送，Shift + Enter 换行…' :
+                    props.connectFirst ? '先写下任务，连接本站账户后再发送…' :
                     props.models ? '继续输入需求，或用 @ 引用文件…' : '输入需求，在经典 Agent 中确认发送…'
                   }
                 />
                 <div className="ats-options">
-                  {!props.text?.actions && <button className="ats-icon" disabled aria-label="添加内容" title="请在经典 Agent 中添加附件">
+                  {!props.text?.actions && !props.connectFirst && <button className="ats-icon" disabled aria-label="添加内容" title="请在经典 Agent 中添加附件">
                     <Icon name="plus" />
                   </button>}
                   <button
@@ -292,10 +294,10 @@ export function Workbench(props: Props) {
                     aria-pressed={props.text?.agent}
                     disabled={props.text?.running}
                     aria-expanded={menu === 'modes'}
-                    onClick={() => setMenu(menu === 'modes' ? null : 'modes')}
+                    onClick={() => props.connectFirst ? props.onConnection?.() : setMenu(menu === 'modes' ? null : 'modes')}
                   >
                     <Icon name="agent" />
-                    <span>{props.text ? props.text.agent ? '智能体' : '对话' : 'Agent'}</span>
+                    <span>{props.text ? props.text.agent ? '智能体' : '对话' : props.connectFirst ? '智能体' : 'Agent'}</span>
                     <Icon name="down" />
                   </button>
                   <span className="ats-gap" />
@@ -317,7 +319,7 @@ export function Workbench(props: Props) {
                     data-wb="send"
                     disabled={!props.text?.running && (!prompt.trim() || Boolean(props.text && (!props.text.label || props.text.ready === false)))}
                     onClick={props.text?.running ? props.text.onStop : proceed}
-                    aria-label={props.text ? props.text.running ? '停止生成' : '发送消息' : '转至经典 Agent 确认'}
+                    aria-label={props.text ? props.text.running ? '停止生成' : '发送消息' : props.connectFirst ? '保留草稿并连接' : '转至经典 Agent 确认'}
                   >
                     {props.text?.running ? <span className="ats-stop" /> : <Icon name="send" />}
                   </button>
@@ -340,11 +342,11 @@ export function Workbench(props: Props) {
                     ) : (
                       <>
                         {props.text?.onMode && <>
-                          <button aria-pressed={!props.text.agent} onClick={() => {
+                          <button aria-label="对话" aria-pressed={!props.text.agent} onClick={() => {
                             props.text?.onMode?.(false)
                             setMenu(null)
                           }}>对话</button>
-                          <button aria-pressed={props.text.agent} onClick={() => {
+                          <button aria-label="智能体" aria-pressed={props.text.agent} onClick={() => {
                             props.text?.onMode?.(true)
                             setMenu(null)
                           }}>智能体</button>
@@ -359,7 +361,7 @@ export function Workbench(props: Props) {
               <div className="ats-context" data-wb="context">
                 <button disabled>
                   <Icon name="shield" />
-                  <span>{props.text?.status ?? (props.branch ? '默认权限' : '仅转交草稿')}</span>
+                  <span>{props.text?.status ?? (props.connectFirst ? '草稿保留在本机' : props.branch ? '默认权限' : '仅转交草稿')}</span>
                   <Icon name="down" />
                 </button>
                 <span className="ats-gap" />
