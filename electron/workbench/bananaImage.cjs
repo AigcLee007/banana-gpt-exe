@@ -17,7 +17,36 @@ const sizes = new Map([
 const scale = new Map([['1K',1],['2K',2],['4K',4]])
 const dataImage = /^data:image\/(png|jpeg|webp);base64,([a-zA-Z0-9+/]+={0,2})$/
 
+function seedreamRequest(fields, limit) {
+  const special = fields.model === 'seedream-5.5'
+  const {prompt, size, n} = fields
+  const key = special ? 'images' : 'image'
+  const allowed = ['model', 'prompt', 'size', 'n', key, 'response_format', ...(special ? ['resolution','quality'] : [])]
+  const refs = Object.hasOwn(fields,key) ? fields[key] : []
+  if (Object.keys(fields).some(k => !allowed.includes(k)) || n !== 1 ||
+      ![undefined,'b64_json'].includes(fields.response_format) || typeof size !== 'string' ||
+      typeof prompt !== 'string' || !prompt.trim() || prompt.length > (special ? 32768 : 65536) ||
+      !Array.isArray(refs) || refs.length > (special ? 9 : 10)) throw Error('BAD_REQUEST')
+  if (special) {
+    if (!['1K','2K'].includes(fields.resolution) || fields.quality !== 'auto' ||
+        !['auto','1:1','16:9','9:16','4:3','3:4','3:2','2:3','21:9'].includes(size)) throw Error('BAD_REQUEST')
+  } else if (!['1K','1.5K','2K'].includes(size)) {
+    if (!/^[1-9]\d{0,4}x[1-9]\d{0,4}$/.test(size)) throw Error('BAD_REQUEST')
+    const [w,h] = size.split('x').map(Number)
+    if (w*h < 921600 || w*h > 4624220 || w/h > 16 || h/w > 16) throw Error('BAD_REQUEST')
+  }
+  let total = 0
+  for (const ref of refs) {
+    if (typeof ref !== 'string' || (total += ref.length) > limit) throw Error('BAD_REQUEST')
+    const b64 = dataImage.exec(ref)?.[2]
+    if (!b64 || (special && Buffer.from(b64,'base64').length > 20*1024*1024)) throw Error('BAD_REQUEST')
+  }
+  return {path: special && refs.length ? '/v1/images/edits' : '/v1/images/generations',
+    body: {...fields, response_format:'b64_json'}}
+}
+
 function bananaRequest(fields, limit) {
+  if (['seedream-5.5','seedream-v5.5'].includes(fields?.model)) return seedreamRequest(fields, limit)
   const line = lines.get(fields?.model)
   if (!line) return null
   const {ratio,tier,prompt,images} = fields

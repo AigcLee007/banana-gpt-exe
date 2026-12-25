@@ -1,3 +1,4 @@
+import { isSeedream55Model, estimateSeedream55Credits } from '../../lib/seedream55'
 import { MIDJOURNEY_MODEL, isMidjourneyModel, getMidjourneyVersionOptions } from '../../lib/midjourneyVersions'
 import { PromptAssistant } from './PromptAssistant'
 import { compressReferenceImage } from '../../lib/referenceImageCompression'
@@ -6,13 +7,12 @@ import { loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
 import { getBananaModelById, getBananaModelCreditsPerImage, getBananaQualityOptions, isNanoBanana3Model } from '../../lib/bananaModels'
 import { getImageThumbnail } from '../../lib/db'
 import { ImageQueue, useJobs } from './queue'
-import { GEMINI_ASPECT_RATIOS, type GeminiAspectRatio, type GeminiImageSize } from '../../lib/geminiImageSizing'
-import { getImageReferenceLimit, isMidjourneyRatio } from '../../lib/midjourneyModels'
+import { getImageReferenceLimit } from '../../lib/midjourneyModels'
 import { useStore } from '../../store'
 import { Icon } from '../Icon'
 import { canPersistDraft } from '../workspaceStore'
 import { decodePhoto } from '../creation/photo'
-import { bindImage, createImages, downloadSelection, gptImage, imageAccount, imageFile, imageModels, originalImage, prepareImage, outputOptions, safeImagePlan, tiers } from './imageCreation'
+import { bindImage, createImages, downloadSelection, gptImage, imageAccount, imageFile, imageModels, originalImage, prepareImage, outputOptions, safeImagePlan, ratios, tiers } from './imageCreation'
 import { useCreationDraft } from './drafts'
 import { imageHistory, imageKey, type ImagePlan, type ImageRun } from './imageHistory'
 import type { CreationProps } from './types'
@@ -188,7 +188,7 @@ function ImageEditor(props: ImageProps) {
   const mj=isMidjourneyModel(model)
   const needsUpload=model===MIDJOURNEY_MODEL && refs.length>0
   const [allowUpload,setUpload]=useState(false)
-  const credits = mj?getBananaModelById(model)?.pricePerTaskCredits:getBananaModelCreditsPerImage(model, tier)
+  const credits = isSeedream55Model(model) ? estimateSeedream55Credits(refs.length, 1, tier) : mj?getBananaModelById(model)?.pricePerTaskCredits:getBananaModelCreditsPerImage(model, tier)
   const locked = loading || !!account || editing
   const filtered = rows.filter(row => (!starred || row.outputs.some(id => favorites.includes(id))) &&
     `${row.prompt} ${row.model} ${label(row.model)} ${states[row.status]}`.toLowerCase().includes(search.trim().toLowerCase()))
@@ -361,7 +361,7 @@ function ImageEditor(props: ImageProps) {
           const model = e.target.value
           if (!gptImage(model) && mask) { setMask(''); setError('该模型不支持局部编辑，已移除遮罩。') }
           const quality = plan.quality ?? 'auto'
-          setPlan({ model, prompt, count, ratio:isMidjourneyModel(model)&&!isMidjourneyRatio(ratio,model)?'1:1':ratio, tier: tiers(model).includes(tier) ? tier : tiers(model)[0],
+          setPlan({ model, prompt, count, ratio:!ratios(model).includes(ratio)?'1:1':ratio, tier: tiers(model).includes(tier) ? tier : tiers(model)[0],
             quality: gptImage(model) && getBananaQualityOptions(model).includes(quality) ? quality : 'auto',
             ...(isNanoBanana3Model(model) ? { thinking: plan.thinking, googleSearch: plan.googleSearch,
               transparent: plan.transparent, layers: plan.layers } : {}) })
@@ -394,8 +394,8 @@ function ImageEditor(props: ImageProps) {
           {mask && <button onClick={() => setMask('')}>移除遮罩</button>}
         </div>}
         <div className="ic-sizes">
-          <label>画面比例<select value={ratio} onChange={e => patch({ ratio: e.target.value as GeminiAspectRatio })}>{GEMINI_ASPECT_RATIOS.filter(r=>!mj||isMidjourneyRatio(r,model)).map(r => <option key={r}>{r}</option>)}</select></label>
-          {mj?<label>版本<select value={plan.version??'mj:8.2'} onChange={e=>patch({version:e.target.value})}>{getMidjourneyVersionOptions(model).map(v=><option key={v.value} value={v.value}>{v.label}</option>)}</select></label>:<label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as GeminiImageSize,
+          <label>画面比例<select value={ratio} onChange={e => patch({ ratio: e.target.value as ImagePlan['ratio'] })}>{ratios(model).map(r => <option key={r} value={r}>{r === 'auto' ? '自动' : r}</option>)}</select></label>
+          {mj?<label>版本<select value={plan.version??'mj:8.2'} onChange={e=>patch({version:e.target.value})}>{getMidjourneyVersionOptions(model).map(v=><option key={v.value} value={v.value}>{v.label}</option>)}</select></label>:<label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as ImagePlan['tier'],
             layers: e.target.value === '8K' ? undefined : plan.layers })}>{tiers(model).map(t => <option key={t}>{t}</option>)}</select></label>
           }<label>数量<select value={count} onChange={e => patch({ count: Number(e.target.value) })}>{[1,2,3,4].map(n => <option key={n} value={n}>{n} {mj?'组':'张'}</option>)}</select></label>
         </div>

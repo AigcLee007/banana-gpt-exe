@@ -1103,6 +1103,7 @@ async function callSeedream55ImagesSingle(opts: CallApiOptions, profile: ApiProf
   const body = visionary
     ? buildSeedream55VisionaryRequest(opts.prompt, opts.params, opts.inputImageDataUrls, Boolean(profile.responseFormatB64Json))
     : buildSeedream55Request(opts.prompt, opts.params.size, opts.inputImageDataUrls, Boolean(profile.responseFormatB64Json))
+  if (opts.nativeImage) return sendNativeImage(opts.nativeImage, body)
   const proxyConfig = readClientDevProxyConfig()
   const path = visionary && opts.inputImageDataUrls.length ? 'images/edits' : 'images/generations'
   const requestUrl = buildApiUrl(profile.baseUrl, path, proxyConfig, shouldUseApiProxy(profile.apiProxy, proxyConfig))

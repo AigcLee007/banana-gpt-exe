@@ -24,7 +24,7 @@ export function canUseImageAccount(profile: ApiProfile) {
   return typeof window !== 'undefined' && !!window.workbench && !window.__AAP__?.baseUrl &&
     profile.id !== 'portal-managed' && profile.provider === 'openai' && profile.apiMode === 'images' &&
     isSiteUrl(profile.baseUrl) && (isWorkbenchGemini(profile.model) || isWorkbenchBananaImages(profile.model) ||
-      (profile.id === 'workbench' && [...sunburstModels,'Midjourney-全系列','Midjourney-v8.2-Fast'].includes(profile.model)) ||
+      (profile.id === 'workbench' && [...sunburstModels,'seedream-v5.5','seedream-5.5','Midjourney-全系列','Midjourney-v8.2-Fast'].includes(profile.model)) ||
       ['gpt-image-2','gpt-image-2-official','gpt-image-2-better','gpt-image-2-better-4K'].includes(profile.model))
 }
 

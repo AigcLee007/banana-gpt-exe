@@ -1,3 +1,4 @@
+import { SEEDREAM_55_MODEL, SEEDREAM_55_VISIONARY_MODEL, SEEDREAM_55_RATIOS, SEEDREAM_55_SIZES, SEEDREAM_55_VISIONARY_SIZES, getSeedream55Size, isSeedream55FamilyModel, type Seedream55Size } from '../../lib/seedream55'
 import { MIDJOURNEY_MODEL, MIDJOURNEY_FAST_MODEL, isMidjourneyModel, midjourneyVersionSelection, getMidjourneyVersionOptions } from '../../lib/midjourneyVersions'
 import { MidjourneyTaskError } from '../../lib/midjourneyImageApi'
 import { callImageApi } from '../../lib/api'
@@ -5,7 +6,7 @@ import { DEFAULT_SETTINGS } from '../../lib/apiProfiles'
 import { getBananaQualityOptions, getBananaSupportedSizeTiers, isNanoBanana3Model } from '../../lib/bananaModels'
 import { sunburstModels } from '../../lib/nativeImage'
 import { getImage, storeImage } from '../../lib/db'
-import { GEMINI_ASPECT_RATIOS, type GeminiImageSize } from '../../lib/geminiImageSizing'
+import { GEMINI_ASPECT_RATIOS } from '../../lib/geminiImageSizing'
 import { getImageReferenceLimit, isMidjourneyRatio } from '../../lib/midjourneyModels'
 import { calculateImageSize } from '../../lib/size'
 import { canvasToBlob, loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
@@ -15,12 +16,14 @@ import type { ImagePlan, ImageRun } from './imageHistory'
 import type { CreationProps } from './types'
 
 export const imageModels = ['gpt-image-2', 'gpt-image-2-official', 'gpt-image-2-better', 'gpt-image-2-better-4K',
-  ...sunburstModels,
+  ...sunburstModels, SEEDREAM_55_MODEL, SEEDREAM_55_VISIONARY_MODEL,
   'gemini-3-pro-image-preview', 'gemini-nano-banana-3', 'gemini-nano-banana-3-offical', 'nano-banana-2.1-L',
   'nano-banana-pro', 'nano-banana-2.1-V', 'nano-banana-pro-official-t3', 'nano-banana-pro-better',
   'nano-banana-2.1-T3', 'nano-banana-2.1-better',MIDJOURNEY_MODEL,MIDJOURNEY_FAST_MODEL]
-export const tiers = (model: string): readonly GeminiImageSize[] => isMidjourneyModel(model)?['1K']:isNanoBanana3Model(model)
+export const tiers = (model: string): readonly ImagePlan['tier'][] => model === SEEDREAM_55_MODEL ? SEEDREAM_55_SIZES : model === SEEDREAM_55_VISIONARY_MODEL ? SEEDREAM_55_VISIONARY_SIZES : isMidjourneyModel(model)?['1K']:isNanoBanana3Model(model)
   ? ['1K', '2K', '4K', '8K'] : getBananaSupportedSizeTiers(model)
+export const ratios = (model: string): readonly ImagePlan['ratio'][] => isSeedream55FamilyModel(model) ? SEEDREAM_55_RATIOS :
+  GEMINI_ASPECT_RATIOS.filter(r => !isMidjourneyModel(model) || isMidjourneyRatio(r,model))
 export const gptImage = (model: string) => model.startsWith('gpt-image-2') && imageModels.includes(model)
 export const outputOptions = (model: string) => model === 'gpt-image-2.6-sunburst-1k'
 
@@ -29,7 +32,7 @@ export function safeImagePlan(raw: ImagePlan): ImagePlan {
   const { thinking, googleSearch, transparent, layers, format, compression, complexity, moderation } = raw
   const version=raw.version
   if (isMidjourneyModel(model) ? (!isMidjourneyRatio(ratio,model) || prompt.length>32768 || !getMidjourneyVersionOptions(model).some(v=>v.value===(version??'mj:8.2'))) : version!==undefined) throw Error('请核对 Midjourney 参数。')
-  if (!imageModels.includes(model) || !tiers(model).includes(tier) || !GEMINI_ASPECT_RATIOS.includes(ratio) ||
+  if (!imageModels.includes(model) || !tiers(model).includes(tier) || !ratios(model).includes(ratio) ||
     ![1,2,3,4].includes(count) || typeof prompt !== 'string' || prompt.length > 65536 ||
     !getBananaQualityOptions(model).includes(quality) || (!gptImage(model) && quality !== 'auto') ||
     (!isNanoBanana3Model(model) && [thinking, googleSearch, transparent, layers].some(v => v !== undefined)) ||
@@ -130,8 +133,9 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
   const profile: ApiProfile = { id: 'workbench', name: '工作台账户', provider: 'openai', baseUrl: 'https://vip.aittco.com/v1',
     model, apiMode: 'images', apiKey: '', timeout: DEFAULT_SETTINGS.timeout, apiProxy: false, codexCli: false }
   const settings = { ...DEFAULT_SETTINGS, ...profile, activeProfileId: profile.id, customProviders: [], profiles: [profile] }
-  const params = { ...DEFAULT_PARAMS, ...(clean.version?midjourneyVersionSelection(clean.version):{}), size: isMidjourneyModel(model)?ratio:tier === '8K' ? 'auto' : calculateImageSize(tier, ratio) || 'auto',
-    geminiAspectRatio: ratio, geminiImageSize: tier, n: 1, quality: clean.quality ?? 'auto',
+  const params = { ...DEFAULT_PARAMS, ...(clean.version?midjourneyVersionSelection(clean.version):{}), seedreamResolution: model === SEEDREAM_55_VISIONARY_MODEL && (tier === '1K' || tier === '2K') ? tier : undefined,
+    size: model === SEEDREAM_55_MODEL ? getSeedream55Size(tier as Seedream55Size, ratio) : isMidjourneyModel(model) || model === SEEDREAM_55_VISIONARY_MODEL ? ratio : tier === '8K' ? 'auto' : calculateImageSize(tier === '1.5K' ? '1K' : tier, ratio === 'auto' ? '1:1' : ratio) || 'auto',
+    geminiAspectRatio: ratio === 'auto' ? undefined : ratio, geminiImageSize: tier === '1.5K' ? undefined : tier, n: 1, quality: clean.quality ?? 'auto',
     nanoBanana3ThinkingLevel: clean.thinking, nanoBanana3GoogleSearch: clean.googleSearch,
     nanoBanana3TransparentBackground: clean.transparent, nanoBanana3LayerDecomposition: clean.layers,
     output_format: clean.format ?? DEFAULT_PARAMS.output_format, output_compression: clean.compression ?? null,

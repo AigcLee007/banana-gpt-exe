@@ -3,7 +3,7 @@ import type { CreationProps } from './types'
 import type { TaskParams } from '../../types'
 
 export type ImagePlan = {
-  prompt: string, model: string, ratio: GeminiAspectRatio, tier: GeminiImageSize, count: number,
+  prompt: string, model: string, ratio: GeminiAspectRatio | 'auto', tier: GeminiImageSize | '1.5K', count: number,
   version?: string
   quality?: TaskParams['quality']
   thinking?: TaskParams['nanoBanana3ThinkingLevel']
