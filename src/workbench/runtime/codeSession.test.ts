@@ -118,6 +118,23 @@ it.runIf(win)('keeps secrets out of both live streams and local command history'
   })
 }, 20000)
 
+it.runIf(win)('explains model-only clipping without changing the full local output or its exit code', async () => {
+  const { root, job, steps, submit, decide, view, store } = await setup()
+  writeFileSync(join(root, 'log.js'), `console.log('start' + '"'.repeat(35000) + 'end')`)
+  let response: any
+  steps.push(() => reply(job.model, 'run_command', { program: 'node', args: ['log.js'] }),
+    result => { response = result; return reply(job.model) })
+  await submit(p => { decide(p) })
+  expect(response).toMatchObject({ exitCode: 0, incomplete: true, truncated: true,
+    summary: expect.stringContaining('模型收到的输出已截断') })
+  expect(response.stdout).toMatch(/^start[\s\S]*…[\s\S]*end\s*$/)
+  expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(65536)
+  expect(store().checkpoint('p', 't').activity.at(-1)).toMatchObject({ detail: expect.stringContaining('模型收到的输出已截断'), failed: true })
+  const log = (await view({ kind: 'review' })).commands[0]
+  expect(log).toMatchObject({ exitCode: 0, incomplete: false, truncated: false })
+  expect(log.stdout).toContain('"'.repeat(35000))
+}, 20000)
+
 it.runIf(win).each(['some', 'none', 'skip'])('reports %s test coverage in the model response, activity and local journal', async coverage => {
   const { root, job, steps, submit, decide, view, store } = await setup()
   writeFileSync(join(root, path), before.replace('a - b', 'a + b'))

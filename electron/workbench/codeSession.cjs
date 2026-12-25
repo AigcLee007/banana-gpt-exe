@@ -118,7 +118,8 @@ function forModel(result) {
     return { ...result, changes, truncated: true }
   }
   const clip = value => value.length <= 4800 ? value : (value.slice(0, 3000) + '\n…\n' + value.slice(-1800)).toWellFormed()
-  return { ...result, stdout: clip(result.stdout), stderr: clip(result.stderr), truncated: true, incomplete: true }
+  return { ...result, stdout: clip(result.stdout), stderr: clip(result.stderr), truncated: true, incomplete: true,
+    summary: `${result.summary} · 模型收到的输出已截断，需核对本机终端` }
 }
 
 // Node's text reporter is advisory. Only use a complete, internally consistent
@@ -290,8 +291,9 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
         notify({})
         const outcome = result.timedOut ? '命令超时' : result.cancelled ? '命令已停止'
           : `退出码 ${result.exitCode ?? '未知'} · ${result.durationMs} ms`
-        return [forModel(safeResult), `${outcome} · ${safeResult.summary}`,
-          result.exitCode !== 0 || safeResult.incomplete || !!safeResult.tests?.failed]
+        const reported = forModel(safeResult)
+        return [reported, `${outcome} · ${reported.summary}`,
+          result.exitCode !== 0 || reported.incomplete || !!reported.tests?.failed]
       }
       default: throw Error('BAD_TOOL_ARGUMENTS')
     }
