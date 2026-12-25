@@ -80,7 +80,7 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
   </div>
 }
 
-export function TextTimeline({ conversation }: { conversation: TextTask }) {
+export function TextTimeline({ conversation, onReuse }: { conversation: TextTask; onReuse?: (text: string) => void }) {
   const end = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   useEffect(() => {
@@ -112,8 +112,10 @@ export function TextTimeline({ conversation }: { conversation: TextTask }) {
           <div className="ats-text">{answer.slice(blocks.at(-1)!.end).trimStart()}</div>
         </> : answer && <div className="ats-text">{answer}</div>}
         {round.error && <small>{round.error}{round.error === AGENT_INTERRUPTED_MESSAGE && ' · 未自动重发，请先核对请求记录'}</small>}
-        {answer && round.status !== 'running' && <div className="ats-turn-actions">
-          <CopyText content={answer} label="复制回复" />
+        {(onReuse || (answer && round.status !== 'running')) && <div className="ats-turn-actions">
+          {answer && round.status !== 'running' && <CopyText content={answer} label="复制回复" />}
+          {onReuse && <button type="button" title="将这条提问放入草稿，不会自动发送"
+            onClick={() => onReuse(round.prompt)}>复用提问</button>}
         </div>}
       </section>
     })}

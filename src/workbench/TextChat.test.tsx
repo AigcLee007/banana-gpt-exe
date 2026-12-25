@@ -17,9 +17,9 @@ const conversation: TextTask = {
 const host = document.createElement('div')
 const button = (text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text)!
 let root: ReturnType<typeof createRoot>
-function renderTimeline() {
+function renderTimeline(onReuse?: (text: string) => void) {
   root = createRoot(host)
-  act(() => root.render(<TextTimeline conversation={conversation} />))
+  act(() => root.render(<TextTimeline conversation={conversation} onReuse={onReuse} />))
 }
 afterEach(() => {
   act(() => root.unmount())
@@ -41,4 +41,12 @@ it('reports denied clipboard access', async () => {
   renderTimeline()
   await act(async () => button('复制回复').click())
   expect(button('请手动复制')).toBeDefined()
+})
+
+it('hands only the selected prompt to the draft editor, preserving line breaks', () => {
+  const reuse = vi.fn()
+  renderTimeline(reuse)
+  button('复用提问').click()
+  expect(reuse.mock.calls).toEqual([['第一问\n第二行']])
+  expect(conversation.draft).toBe('未发草稿')
 })
