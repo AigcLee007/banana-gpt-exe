@@ -1,3 +1,4 @@
+import { MIDJOURNEY_MODEL, isMidjourneyModel, getMidjourneyVersionOptions } from '../../lib/midjourneyVersions'
 import { PromptAssistant } from './PromptAssistant'
 import { compressReferenceImage } from '../../lib/referenceImageCompression'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
@@ -6,7 +7,7 @@ import { getBananaModelById, getBananaModelCreditsPerImage, getBananaQualityOpti
 import { getImageThumbnail } from '../../lib/db'
 import { ImageQueue, useJobs } from './queue'
 import { GEMINI_ASPECT_RATIOS, type GeminiAspectRatio, type GeminiImageSize } from '../../lib/geminiImageSizing'
-import { getImageReferenceLimit } from '../../lib/midjourneyModels'
+import { getImageReferenceLimit, isMidjourneyRatio } from '../../lib/midjourneyModels'
 import { useStore } from '../../store'
 import { Icon } from '../Icon'
 import { canPersistDraft } from '../workspaceStore'
@@ -21,6 +22,7 @@ const label = (model: string) => (model === 'gemini-3-pro-image-preview' ? 'Gemi
 const states = { pending:'待重新确认', done: '已完成', cancelled: '已取消', failed: '生成失败', interrupted: '上次生成已中断', running: '生成中' }
 const qualities = { auto: '自动', low: '低', medium: '中', high: '高', xhigh: '超高', max: 'Max' }
 function advancedSummary(p: ImagePlan) {
+  if(isMidjourneyModel(p.model)) return (getMidjourneyVersionOptions(p.model).find(v=>v.value===(p.version??'mj:8.2'))?.label??'')+' · 每组通常 4 张'
   if (isNanoBanana3Model(p.model)) return [p.thinking && `Thinking ${p.thinking}`, p.googleSearch && 'Google 搜索',
     p.transparent && '透明背景', p.layers && '图层分解'].filter(Boolean).join(' · ')
   if (outputOptions(p.model)) return [(p.format ?? 'png').toUpperCase(),
@@ -183,7 +185,10 @@ function ImageEditor(props: ImageProps) {
   const results = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const limit = getImageReferenceLimit(model)
-  const credits = getBananaModelCreditsPerImage(model, tier)
+  const mj=isMidjourneyModel(model)
+  const needsUpload=model===MIDJOURNEY_MODEL && refs.length>0
+  const [allowUpload,setUpload]=useState(false)
+  const credits = mj?getBananaModelById(model)?.pricePerTaskCredits:getBananaModelCreditsPerImage(model, tier)
   const locked = loading || !!account || editing
   const filtered = rows.filter(row => (!starred || row.outputs.some(id => favorites.includes(id))) &&
     `${row.prompt} ${row.model} ${label(row.model)} ${states[row.status]}`.toLowerCase().includes(search.trim().toLowerCase()))
@@ -268,7 +273,18 @@ function ImageEditor(props: ImageProps) {
     updateRefs(next)
     setCompression(saved ? `本次节省 ${(saved / 1024 ** 2).toFixed(2)} MB，原文件未改动。` : '当前参考图无需压缩。')
   }
+  function lookup(row: ImageRun) {
+    void action(async()=>{
+      const account=await imageAccount(props)
+      lifetime.current!.signal.throwIfAborted()
+      if (!queue.add({project:props.project, task:props.task, stepId:row.stepId, run:row.id, prompt:row.prompt, model:row.model, count:row.count, bytes:0,
+        execute:(signal,progress)=>createImages(props,row,[],account.accountId,signal,next=>{save(next);progress(next.id,next.completed)},setPartial,undefined,row,false,true),
+        error:()=>setError('查询未成功，请查看本站任务状态。未重新生成。')})) throw Error()
+    },'无法查询，请核对账户或稍后再试。')
+  }
   function confirm() {
+    setUpload(false)
+    if(mj && prompt.length>32768) return setError('请将提示词缩短至 32768 字以内。')
     if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
     const version = ++reviewVersion.current
     void action(async () => {
@@ -277,7 +293,7 @@ function ImageEditor(props: ImageProps) {
     }, '工作台账户或项目已变更，请重新连接。')
   }
   function start() {
-    if (!account || props.activePage === false || incomplete) return
+    if (!account || (needsUpload && !allowUpload) || props.activePage === false || incomplete) return
     setAccount(undefined)
     setSearch('')
     setStarred(false)
@@ -297,7 +313,7 @@ function ImageEditor(props: ImageProps) {
     const accepted = queue.add({prompt,model,count,project:props.project,task:props.task,stepId:props.launch?.stepId,run:pending.id,discard,bytes:refs.reduce((n,url)=>n+url.length,mask.length),
       execute:async (signal, progress)=>{
         try {
-          await createImages(props, plan, refs, account.accountId, signal, row => { save(row); progress(row.id, row.completed) }, setPartial, mask || undefined,pending)
+          await createImages(props, plan, refs, account.accountId, signal, row => { save(row); progress(row.id, row.completed) }, setPartial, mask || undefined,pending,needsUpload && allowUpload)
         } finally {setPartial('')}
       },
       error:(e,cancelled)=>{
@@ -345,7 +361,7 @@ function ImageEditor(props: ImageProps) {
           const model = e.target.value
           if (!gptImage(model) && mask) { setMask(''); setError('该模型不支持局部编辑，已移除遮罩。') }
           const quality = plan.quality ?? 'auto'
-          setPlan({ model, prompt, count, ratio, tier: tiers(model).includes(tier) ? tier : tiers(model)[0],
+          setPlan({ model, prompt, count, ratio:isMidjourneyModel(model)&&!isMidjourneyRatio(ratio,model)?'1:1':ratio, tier: tiers(model).includes(tier) ? tier : tiers(model)[0],
             quality: gptImage(model) && getBananaQualityOptions(model).includes(quality) ? quality : 'auto',
             ...(isNanoBanana3Model(model) ? { thinking: plan.thinking, googleSearch: plan.googleSearch,
               transparent: plan.transparent, layers: plan.layers } : {}) })
@@ -378,10 +394,10 @@ function ImageEditor(props: ImageProps) {
           {mask && <button onClick={() => setMask('')}>移除遮罩</button>}
         </div>}
         <div className="ic-sizes">
-          <label>画面比例<select value={ratio} onChange={e => patch({ ratio: e.target.value as GeminiAspectRatio })}>{GEMINI_ASPECT_RATIOS.map(r => <option key={r}>{r}</option>)}</select></label>
-          <label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as GeminiImageSize,
+          <label>画面比例<select value={ratio} onChange={e => patch({ ratio: e.target.value as GeminiAspectRatio })}>{GEMINI_ASPECT_RATIOS.filter(r=>!mj||isMidjourneyRatio(r,model)).map(r => <option key={r}>{r}</option>)}</select></label>
+          {mj?<label>版本<select value={plan.version??'mj:8.2'} onChange={e=>patch({version:e.target.value})}>{getMidjourneyVersionOptions(model).map(v=><option key={v.value} value={v.value}>{v.label}</option>)}</select></label>:<label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as GeminiImageSize,
             layers: e.target.value === '8K' ? undefined : plan.layers })}>{tiers(model).map(t => <option key={t}>{t}</option>)}</select></label>
-          <label>数量<select value={count} onChange={e => patch({ count: Number(e.target.value) })}>{[1,2,3,4].map(n => <option key={n} value={n}>{n} 张</option>)}</select></label>
+          }<label>数量<select value={count} onChange={e => patch({ count: Number(e.target.value) })}>{[1,2,3,4].map(n => <option key={n} value={n}>{n} {mj?'组':'张'}</option>)}</select></label>
         </div>
         {isNanoBanana3Model(model) && <div className="ic-advanced">
           <label>Thinking 思考强度<select value={plan.thinking ?? ''} onChange={e => patch({ thinking: (e.target.value || undefined) as ImagePlan['thinking'] })}>
@@ -413,9 +429,10 @@ function ImageEditor(props: ImageProps) {
       {incomplete && <div role="alert">草稿未保存 {missing.files} 张参考图{missing.masked && '和遮罩'}，请补齐或复用历史参数。
         <button disabled={locked} onClick={() => setMissing(undefined)}>{refs.length ? '改用当前参考图' : '明确改为文生图'}</button></div>}
       {account ? <div className="ic-confirm"><p>本站账户 {account.mask} · {count} 次请求 · {refs.length} 张参考图{mask && ' · 上传首图遮罩'}</p>
+        {needsUpload && <label><input type="checkbox" checked={allowUpload} onChange={e=>setUpload(e.target.checked)}/>同意将本次参考图临时公开上传至 Uguu。持有链接者可访问，请勿使用私密素材。</label>}
         {advancedSummary(plan) && <p>{advancedSummary(plan)}</p>}
         <small>{credits == null ? '价格待确认' : `本机估算 ${Number((credits * count).toFixed(3))} 积分`}，以本站实际扣费为准。确认后将上传提示词和参考图。</small>
-        <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" onClick={start}>确认生成</button></div></div>
+        <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" disabled={needsUpload && !allowUpload} onClick={start}>确认生成</button></div></div>
         : <button className="ic-primary" disabled={locked || !!incomplete || !prompt.trim() || refs.length > limit} onClick={confirm}>{busy?'加入图片队列':'生成图片'}</button>}
       {busy && <><progress aria-label="图片生成中" /><small>{jobs.paused?'队列已暂停，请到任务中心继续。':`队列中 ${jobs.rows.length} 项，可修改参数并确认下一项。`}切换项目后仍会执行，退出后待提交项需重新确认。已提交的请求可能计费。</small>
         <button onClick={() => queue.cancel(localJobs[0].id)}>取消生成</button></>}
@@ -440,8 +457,9 @@ function ImageEditor(props: ImageProps) {
       {!rows.length && <div className="ic-empty"><Icon name="image" /><strong>在这里预览生成结果</strong><span>输入提示词，或添加参考图继续创作</span></div>}
       {filtered.slice(0, shown).map(row => <article tabIndex={-1} id={`image-${row.id}`} key={row.id}>
         <div className="ic-bar"><strong>{states[row.status]} · {row.completed}/{row.count}</strong>
-          <button disabled={locked || row.status === 'running'} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : row.status==='pending'?'恢复参数':'重试'}</button></div>
-        <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {row.tier} · {row.refs.length} 张参考图</small>
+          {row.remote && <button disabled={locked || busy} onClick={()=>lookup(row)}>继续查询原任务</button>}
+          <button disabled={locked || row.status === 'running' || !!row.remote} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : row.status==='pending'?'恢复参数':'重试'}</button></div>
+        <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {isMidjourneyModel(row.model)?'按组':row.tier} · {row.refs.length} 张参考图</small>
         {gptImage(row.model) && <small> · 画质{qualities[row.quality ?? 'auto']}{row.maskId && ' · 局部编辑'}</small>}
         {advancedSummary(row) && <small> · {advancedSummary(row)}</small>}
         <div className="ic-grid">{row.outputs.filter(id => !starred || favorites.includes(id)).map((id, i) => <div key={id+i}>

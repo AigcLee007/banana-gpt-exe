@@ -73,3 +73,43 @@ test('migration image: advanced options reach the fixed endpoint and survive his
     expect(await calls()).toHaveLength(2)
   } finally { await app.close() }
 })
+
+test('Midjourney group receipt survives interrupted lookup and Fast accepts local frames',async({},info)=>{
+  test.setTimeout(70000)
+  const app=await launchOffline({args:['--user-data-dir='+info.outputPath('mj'),'.'],env:{...process.env,VITE_DEV_SERVER_URL:'',AITTCO_WORKBENCH:'1'}})
+  try {
+    const page=await app.firstWindow()
+    await expect(page.locator('[data-wb="frame"]')).toBeVisible()
+    const png=await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1])
+    await app.evaluate((_,png)=>{
+      const posts:string[]=[];Reflect.set(globalThis,'mjposts',posts)
+      let fail=true
+      globalThis.fetch=async(url,init)=>{
+        const path=new URL(String(url)).pathname
+        if(path==='/v1/models')return Response.json({data:[{id:'gpt-image-2'}]})
+        if(path.endsWith('/generations')){
+          const f=JSON.parse(String(init?.body));posts.push(path)
+          if(posts.length===1?f.niji_version!=='6':!f.images?.[0]?.startsWith('data:image/png;')) throw Error('unexpected')
+          return Response.json({task_id:'group-'+posts.length})
+        }
+        if(path.endsWith('/tasks/group-'+posts.length)){
+          if(fail){fail=false;throw Error('offline')}
+          return Response.json({status:'SUCCESS',result:{data:[{b64_json:png},{b64_json:png}]}})
+        }
+        throw Error('unexpected')
+      }
+    },png)
+    const button=(name:string)=>page.getByRole('button',{name,exact:true}).first()
+    await page.evaluate(()=>window.workbench!.connect('offline-image-1234'));await page.reload()
+    await expect(button('添加附件')).toBeVisible();await button('图片创作').click()
+    await page.getByLabel('图片模型').selectOption('Midjourney-全系列');await page.locator('.ats-image-creator').getByLabel('版本').selectOption('niji:6')
+    await page.getByLabel('图片提示词').fill('山茶');await button('生成图片').click();await button('确认生成').click()
+    await expect(button('继续查询原任务')).toBeEnabled();await page.reload();await expect(button('添加附件')).toBeVisible();await button('图片创作').click()
+    await button('继续查询原任务').click();await expect(page.locator('.ic-thumb')).toHaveCount(2)
+    await button('作为参考图').click();await button('生成图片').click();await expect(button('确认生成')).toBeDisabled();await button('返回修改').click()
+    await page.getByLabel('图片模型').selectOption('Midjourney-v8.2-Fast');await button('生成图片').click();await button('确认生成').click()
+    await expect(page.locator('.ic-thumb')).toHaveCount(4)
+    expect(await app.evaluate(()=>Reflect.get(globalThis,'mjposts'))).toEqual(['/midjourney-v82/generations','/mouxihub-midjourney-v82/generations'])
+    await page.screenshot({path:info.outputPath('migration-mj.png')})
+  }finally{await app.close()}
+})

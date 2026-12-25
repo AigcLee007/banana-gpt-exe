@@ -84,6 +84,7 @@ it('keeps JPEG options in the 1K edit form and rejects unsupported combinations 
 })
 
 it.each(imageModels)('uses a single native request with the selected model %s', async model => {
+  if(model.startsWith('Midjourney')) bridge.submitImage.mockResolvedValueOnce({partial:false,b64:'YQ==',...{images:[{mime:'image/png',b64:'YQ=='}]}})
   await submit({ model, tier: tiers(model)[0] })
   expect(bridge.submitImage).toHaveBeenCalledTimes(1)
   expect(bridge.submitImage.mock.calls[0][0]).toMatchObject({ accountId: 'test-id', fields: { model } })

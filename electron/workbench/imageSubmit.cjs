@@ -2,6 +2,7 @@ const { geminiPath, validGemini, geminiResult } = require('./geminiImage.cjs')
 const { bananaRequest, bananaResult } = require('./bananaImage.cjs')
 const { origin } = require('./transport.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
+const mj = require('./midjourney.cjs')
 const limit = 128 * 1024 * 1024
 const outputModel = 'gpt-image-2.6-sunburst-1k'
 const extendedQuality = ['gpt-image-2.5-sunburst-official','gpt-image-2.6-sunburst','gpt-image-2.6-sunburst-official',
@@ -14,6 +15,7 @@ const only = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj
 function valid(job, banana) {
   if (!only(job,['localId','accountId','fields','files']) || !validLocalId(job.localId) || !validLocalId(job.accountId)) return false
   const f = job.fields
+  if (mj.valid(f)) return !Object.hasOwn(job,'files')
   if (banana) return !Object.hasOwn(job,'files')
   if (geminiPath(f?.model)) return !Object.hasOwn(job,'files') && validGemini(f,limit)
   const advanced = f?.model === outputModel
@@ -140,6 +142,10 @@ function createImages(request, lifetime, selectedKey) {
     active.set(id,state)
     seen.add(id)
     try {
+      if (mj.valid(job.fields)) {
+        try { return await mj.midjourney(job.fields,request,headers,controller.signal) }
+        finally { cancelImage(id) }
+      }
       const response = await request(origin + (banana?.path ?? path ?? (files ? '/v1/images/edits' : '/v1/images/generations')), {
         method:'POST', redirect:'error', credentials:'omit', headers, body, signal:controller.signal,
       })

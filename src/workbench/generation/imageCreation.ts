@@ -1,10 +1,12 @@
+import { MIDJOURNEY_MODEL, MIDJOURNEY_FAST_MODEL, isMidjourneyModel, midjourneyVersionSelection, getMidjourneyVersionOptions } from '../../lib/midjourneyVersions'
+import { MidjourneyTaskError } from '../../lib/midjourneyImageApi'
 import { callImageApi } from '../../lib/api'
 import { DEFAULT_SETTINGS } from '../../lib/apiProfiles'
 import { getBananaQualityOptions, getBananaSupportedSizeTiers, isNanoBanana3Model } from '../../lib/bananaModels'
 import { sunburstModels } from '../../lib/nativeImage'
 import { getImage, storeImage } from '../../lib/db'
 import { GEMINI_ASPECT_RATIOS, type GeminiImageSize } from '../../lib/geminiImageSizing'
-import { getImageReferenceLimit } from '../../lib/midjourneyModels'
+import { getImageReferenceLimit, isMidjourneyRatio } from '../../lib/midjourneyModels'
 import { calculateImageSize } from '../../lib/size'
 import { canvasToBlob, loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
 import { ensureGalleryImageAsset } from '../../lib/videoAssetBridge'
@@ -16,8 +18,8 @@ export const imageModels = ['gpt-image-2', 'gpt-image-2-official', 'gpt-image-2-
   ...sunburstModels,
   'gemini-3-pro-image-preview', 'gemini-nano-banana-3', 'gemini-nano-banana-3-offical', 'nano-banana-2.1-L',
   'nano-banana-pro', 'nano-banana-2.1-V', 'nano-banana-pro-official-t3', 'nano-banana-pro-better',
-  'nano-banana-2.1-T3', 'nano-banana-2.1-better']
-export const tiers = (model: string): readonly GeminiImageSize[] => isNanoBanana3Model(model)
+  'nano-banana-2.1-T3', 'nano-banana-2.1-better',MIDJOURNEY_MODEL,MIDJOURNEY_FAST_MODEL]
+export const tiers = (model: string): readonly GeminiImageSize[] => isMidjourneyModel(model)?['1K']:isNanoBanana3Model(model)
   ? ['1K', '2K', '4K', '8K'] : getBananaSupportedSizeTiers(model)
 export const gptImage = (model: string) => model.startsWith('gpt-image-2') && imageModels.includes(model)
 export const outputOptions = (model: string) => model === 'gpt-image-2.6-sunburst-1k'
@@ -25,6 +27,8 @@ export const outputOptions = (model: string) => model === 'gpt-image-2.6-sunburs
 export function safeImagePlan(raw: ImagePlan): ImagePlan {
   const { prompt, model, tier, ratio, count, quality = 'auto' } = raw
   const { thinking, googleSearch, transparent, layers, format, compression, complexity, moderation } = raw
+  const version=raw.version
+  if (isMidjourneyModel(model) ? (!isMidjourneyRatio(ratio,model) || prompt.length>32768 || !getMidjourneyVersionOptions(model).some(v=>v.value===(version??'mj:8.2'))) : version!==undefined) throw Error('请核对 Midjourney 参数。')
   if (!imageModels.includes(model) || !tiers(model).includes(tier) || !GEMINI_ASPECT_RATIOS.includes(ratio) ||
     ![1,2,3,4].includes(count) || typeof prompt !== 'string' || prompt.length > 65536 ||
     !getBananaQualityOptions(model).includes(quality) || (!gptImage(model) && quality !== 'auto') ||
@@ -37,7 +41,7 @@ export function safeImagePlan(raw: ImagePlan): ImagePlan {
     (compression !== undefined && (!Number.isInteger(compression) || compression < 0 || compression > 100 ||
       (format !== 'jpeg' && format !== 'webp'))))
     throw Error('请核对模型、提示词和生成参数。')
-  return { prompt, model, tier, ratio, count, quality, thinking, googleSearch, transparent, layers,
+  return { prompt, model, tier, ratio, count, version, quality, thinking, googleSearch, transparent, layers,
     format, compression, complexity, moderation }
 }
 
@@ -116,7 +120,7 @@ export async function prepareImage(scope: Scope, clean: ImagePlan, refs:string[]
 }
 
 export async function createImages(scope: Scope, plan: ImagePlan, refs: string[], accountId: string, signal: AbortSignal,
-  save: (run: ImageRun) => void, preview: (src: string) => void, maskDataUrl?: string, pending?:ImageRun) {
+  save: (run: ImageRun) => void, preview: (src: string) => void, maskDataUrl?: string, pending?:ImageRun, allowPublicUpload=false, lookupOnly=false) {
   const clean = safeImagePlan(plan)
   const { model, tier, ratio, count, prompt } = clean
   if (!prompt.trim() || refs.length > getImageReferenceLimit(model) ||
@@ -126,23 +130,26 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
   const profile: ApiProfile = { id: 'workbench', name: '工作台账户', provider: 'openai', baseUrl: 'https://vip.aittco.com/v1',
     model, apiMode: 'images', apiKey: '', timeout: DEFAULT_SETTINGS.timeout, apiProxy: false, codexCli: false }
   const settings = { ...DEFAULT_SETTINGS, ...profile, activeProfileId: profile.id, customProviders: [], profiles: [profile] }
-  const params = { ...DEFAULT_PARAMS, size: tier === '8K' ? 'auto' : calculateImageSize(tier, ratio) || 'auto',
+  const params = { ...DEFAULT_PARAMS, ...(clean.version?midjourneyVersionSelection(clean.version):{}), size: isMidjourneyModel(model)?ratio:tier === '8K' ? 'auto' : calculateImageSize(tier, ratio) || 'auto',
     geminiAspectRatio: ratio, geminiImageSize: tier, n: 1, quality: clean.quality ?? 'auto',
     nanoBanana3ThinkingLevel: clean.thinking, nanoBanana3GoogleSearch: clean.googleSearch,
     nanoBanana3TransparentBackground: clean.transparent, nanoBanana3LayerDecomposition: clean.layers,
     output_format: clean.format ?? DEFAULT_PARAMS.output_format, output_compression: clean.compression ?? null,
     complexity: clean.complexity ?? 'auto', moderation: clean.moderation ?? 'auto' }
   const prepared = pending ?? await prepareImage(scope, clean, refs, signal, maskDataUrl)
+  if (lookupOnly && (!prepared.remote || !isMidjourneyModel(model))) throw Error('请核对原任务编号。')
   let row: ImageRun = { ...prepared, status: 'running' }
   save(row)
   try {
-    for (let index = 0; index < count; index++) {
+    for (let index = row.completed; index < count; index++) {
       signal.throwIfAborted()
       const account = await (pending ? window.workbench!.imageAccount() : imageAccount(scope)).catch(() => null)
       if (!account || account.accountId !== accountId) throw Error('工作台账户已变更，请重新进入图片创作。')
       signal.throwIfAborted()
       const result = await callImageApi({ settings, sourceMode: 'gallery', prompt, params, inputImageDataUrls: refs, maskDataUrl,
-        nativeImage: { localId: crypto.randomUUID(), accountId, signal, origin:pending ? {session:scope.session,task:scope.task,project:scope.project} : undefined }, onPartialImage: frame => preview(frame.image) })
+        resumeMidjourneyTaskId:lookupOnly?row.remote:undefined,
+        onMidjourneyTaskEnqueued:async ({taskId})=>{row={...row,remote:taskId};save(row)},
+        nativeImage: { allowPublicUpload, localId: crypto.randomUUID(), accountId, signal, origin:pending ? {session:scope.session,task:scope.task,project:scope.project} : undefined }, onPartialImage: frame => preview(frame.image) })
       if (!result.images.length) throw Error('没有收到图片，请核对本站记录。')
       preview('')
       for (const url of result.images) {
@@ -154,11 +161,12 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
           row = { ...row, unbound: row.unbound.filter(item => item !== id) }
         } catch { /* Keep the original and allow local binding without rebilling. */ }
       }
-      row = { ...row, completed: index + 1, status: index + 1 === count ? 'done' : 'running' }
+      row = { ...row, remote:undefined, completed: index + 1, status: index + 1 === count ? 'done' : lookupOnly?'pending':'running' }
       save(row)
+      if(lookupOnly) break
     }
   } catch (error) {
-    save({ ...row, status: signal.aborted ? 'cancelled' : 'failed' })
+    save({ ...row, remote:error instanceof MidjourneyTaskError?undefined:row.remote, status: signal.aborted ? 'cancelled' : 'failed' })
     throw error
   }
 }

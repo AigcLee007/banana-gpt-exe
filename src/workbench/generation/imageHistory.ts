@@ -4,6 +4,7 @@ import type { TaskParams } from '../../types'
 
 export type ImagePlan = {
   prompt: string, model: string, ratio: GeminiAspectRatio, tier: GeminiImageSize, count: number,
+  version?: string
   quality?: TaskParams['quality']
   thinking?: TaskParams['nanoBanana3ThinkingLevel']
   googleSearch?: boolean
@@ -16,7 +17,7 @@ export type ImagePlan = {
 }
 export type ImageRun = ImagePlan & {
   id: string, refs: string[], outputs: string[], completed: number, maskId?: string,
-  stepId?: string, createdAt?: number,
+  remote?: string, stepId?: string, createdAt?: number,
   status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted', unbound: string[]
 }
 const prefix = 'atstudio.image.history.v1:'

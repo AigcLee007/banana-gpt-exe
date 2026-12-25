@@ -51,7 +51,7 @@ export function buildMidjourneyRequest(opts: CallApiOptions, profile: ApiProfile
 }
 
 /** Local originals stay in storage; temporary upload URLs exist only for this submission. */
-async function uploadLocalReferences(references: string[]): Promise<string[]> {
+async function uploadLocalReferences(references: string[], signal?:AbortSignal): Promise<string[]> {
   const prepared = references.map((reference, index) => {
     if (!/^data:/i.test(reference)) return reference
     const comma = reference.indexOf(',')
@@ -65,7 +65,7 @@ async function uploadLocalReferences(references: string[]): Promise<string[]> {
   })
   const urls: string[] = []
   for (const reference of prepared) {
-    urls.push(typeof reference === 'string' ? reference : await uploadUguuMedia(reference))
+    urls.push(typeof reference === 'string' ? reference : await uploadUguuMedia(reference, signal))
   }
   return urls
 }
@@ -135,7 +135,47 @@ async function readImages(profile: ApiProfile, taskId: string, data: Array<{ url
   return { images, rawImageUrls, actualParams: { n: 1 }, actualParamsList: images.map(() => ({ n: 1 })) }
 }
 
+async function nativeMidjourney(opts:CallApiOptions,profile:ApiProfile):Promise<CallApiResult>{
+  const {accountId,signal,origin,allowPublicUpload}=opts.nativeImage!
+  const bridge=window.workbench!
+  let lookup=opts.resumeMidjourneyTaskId
+  const payload=lookup ? undefined : buildMidjourneyRequest(opts,profile)
+  if(payload?.images && !isFixedMidjourneyVersion(profile.model)) {
+    if(!allowPublicUpload) throw Error('请核对临时公开上传授权。')
+    payload.images=await uploadLocalReferences(payload.images,signal)
+  }
+  const started=Date.now()
+  while(Date.now()-started<600000){
+    signal.throwIfAborted()
+    const localId=crypto.randomUUID()
+    const cancel=()=>{void bridge.cancelImage(localId).catch(()=>{})}
+    signal.addEventListener('abort',cancel,{once:true})
+    try {
+      const frame=await bridge.submitImage({accountId,localId,origin,fields:lookup?{model:profile.model,lookup}:{...payload}})
+      if('images' in frame) return {images:frame.images.map(i=>`data:${i.mime};base64,${i.b64}`)}
+      if(!('midjourneyId' in frame)) throw Error()
+      if(frame.failed) throw new MidjourneyTaskError('本站 Midjourney 任务失败，请核对消费记录。',lookup)
+      if(!lookup){
+        lookup=frame.midjourneyId
+        await opts.onMidjourneyTaskEnqueued?.({taskId:lookup})
+        continue
+      }
+    } catch(error){
+      if(error instanceof MidjourneyTaskError) throw error
+      throw Error(lookup?'图片请求中断，可继续查询原任务。':'图片请求未收到回执，请先核对本站记录，避免重复扣费。')
+    } finally {signal.removeEventListener('abort',cancel)}
+    signal.throwIfAborted()
+    await new Promise<void>((resolve,reject)=>{
+      const timer=setTimeout(()=>{signal.removeEventListener('abort',stop);resolve()},5000)
+      function stop(){clearTimeout(timer);reject(signal.reason)}
+      signal.addEventListener('abort',stop,{once:true})
+    })
+  }
+  throw Error('图片请求超时，可继续查询原任务。')
+}
+
 export async function callMidjourneyImageApi(opts: CallApiOptions, profile: ApiProfile): Promise<CallApiResult> {
+  if (opts.nativeImage) return nativeMidjourney(opts,profile)
   let taskId = opts.resumeMidjourneyTaskId
   const redact = (message: string) => profile.apiKey ? message.split(profile.apiKey).join('[REDACTED]') : message
   try {

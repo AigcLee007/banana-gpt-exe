@@ -42,6 +42,7 @@ export type H3Post = Omit<H3Ids,'remoteId'> & (
 export type ImagePost = {
   localId: string
   accountId: string
+  origin?: {session:string;task:string;project:string}
   fields: Record<string, unknown>
   files?: {field:string; bytes:Uint8Array; mime:string}[]
 }
@@ -76,7 +77,7 @@ export interface WorkbenchBridge {
     input: { role: 'user' | 'assistant'; content: string }[]
   }, onDelta?: (text: string) => void): Promise<{ text: string }>
   cancelAgentText(id: string): Promise<void>
-  submitImage(job: ImagePost): Promise<ImageFrame | {rejected:number} |
+  submitImage(job: ImagePost): Promise<ImageFrame | {midjourneyId:string;failed?:boolean} | {rejected:number} |
     {partial:false; images:{mime:'image/png'|'image/jpeg'|'image/webp'; b64:string}[]}>
   nextImage(localId:string): Promise<ImageFrame>
   cancelImage(localId:string): Promise<void>
