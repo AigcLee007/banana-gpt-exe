@@ -152,6 +152,7 @@ function RemoveLink({ session, task, projectId, assetId, done }: Scope & { asset
 }
 
 function AssetPage({ session, task, projectId }: Scope) {
+  const [filter, setFilter] = useState<'all' | Asset['storage']>('all')
   const [picking, setPicking] = useState(false)
   const [selected, select] = useState<string>()
   const [index, setIndex] = useState(0)
@@ -229,11 +230,13 @@ function AssetPage({ session, task, projectId }: Scope) {
     }
   }
   const result = page === 'error' ? undefined : page
+  const visible = result?.items.filter(item => filter === 'all' || item.storage === filter)
   return <section className="ats-task-snippets ats-project-assets" aria-label="项目素材">
     <h3>项目素材</h3>
     {picking ? <LocalPicker session={session} task={task} projectId={projectId} done={(target, added) => {
       setPicking(false)
       if (target != null) {
+        setFilter('all')
         setReport(added ? '已添加到当前项目' : '当前项目已有这项素材')
         show(target)
       }
@@ -247,7 +250,15 @@ function AssetPage({ session, task, projectId }: Scope) {
         page.missing ? `本组有 ${page.missing} 项素材暂不可用` : !page.items.length ? (index ? '本组已清空' : '当前项目暂无绑定素材') : null}
     </div>
     {!!result?.missing && <p>原件可能已移除、访问受限或无法读取。请核对本机库后刷新，项目引用仍保留。</p>}
-    {result?.items.map(asset => <figure key={asset.assetId}>
+    {result && (result.items.length > 0 || index > 0 || result.more) && <div role="group" aria-label="筛选本组素材" className="ats-folder-buttons">
+      <span>第 {index + 1} 组</span>
+      {(['all', 'images', 'media'] as const).map(mode => <button key={mode} disabled={checking}
+        aria-pressed={filter === mode} onClick={() => { select(undefined); setFilter(mode) }}>
+        {mode === 'all' ? '本组全部' : mode === 'images' ? '只看图片' : '只看视频'} · {result.items.filter(item => mode === 'all' || item.storage === mode).length}
+      </button>)}
+    </div>}
+    {result && result.items.length > 0 && !visible?.length && <p role="status">本组没有匹配的素材，请切换类型或翻组。</p>}
+    {visible?.map(asset => <figure key={asset.assetId}>
       <Cover preview={asset.preview} />
       <figcaption>{asset.storage === 'images' ? '图片' : '视频'} · {asset.width} × {asset.height}
         {asset.durationMs != null && ` · ${asset.durationMs / 1000} 秒`}</figcaption>
