@@ -1,3 +1,4 @@
+import { saveDownload } from './saveDownload'
 import { expect, test } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
@@ -121,6 +122,13 @@ test('project panel restores only bound local previews and clears them on projec
     await panel.screenshot({ path: info.outputPath('assets.png') })
     await panel.getByRole('button', { name: '查看原图' }).click()
     await expect(panel.getByAltText('项目原图')).toHaveJSProperty('naturalWidth', 300)
+    await saveDownload(app,panel.getByText('下载原件'),info.outputPath('original.png'))
+    expect((await readFile(info.outputPath('original.png'))).readUInt32BE(16)).toBe(300)
+    await panel.getByText('用作画布背景').click()
+    await expect(page.getByText('移除照片')).toBeVisible()
+    await expect.poll(() => page.locator('.ats-stage canvas').evaluate((c:HTMLCanvasElement) =>
+      [...c.getContext('2d')!.getImageData(0,0,1,1).data])).toEqual([67,118,154,255])
+    await page.getByText('← 返回工作台').click()
     await panel.getByRole('button', { name: '预览视频' }).click()
     await expect(panel.getByAltText('项目原图')).toHaveCount(0)
     await expect(panel.locator('video')).toHaveJSProperty('videoWidth', 320)
@@ -194,6 +202,19 @@ test('project panel restores only bound local previews and clears them on projec
     await add.first().click()
     await expect(panel).toContainText('当前项目已有这项素材')
     await choose.click()
+    // Simulate an older client that retained the original without its video index.
+    await page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve,reject) => {
+        const req = indexedDB.open('gpt-image-playground')
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      try {
+        const tx = db.transaction('videoAssets','readwrite')
+        tx.objectStore('videoAssets').delete('clip')
+        await new Promise<void>((resolve,reject) => {tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)})
+      } finally {db.close()}
+    })
     await picker.getByText('本机视频').click()
     await expect(add).toHaveCount(1)
     await add.click()

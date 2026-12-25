@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type Ref, useImperativeHandle, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { initial, paint, palettes, sizes, type Scene } from './scene'
 import { decodePhoto } from './photo'
 import { download, snapshot } from './output'
@@ -9,13 +9,15 @@ import { Transport } from './Transport'
 import './studio.css'
 
 export type Mode = 'image' | 'video'
+export type StudioHandle = { openPhoto: (image: ImageBitmap) => void }
 type Props = {
+  ref?: Ref<StudioHandle>
   mode?: Mode
   navigate: (next?: Mode) => void
   classic: (mode: Mode) => void
   draft: string
 }
-export function Studio({ mode, navigate, classic, draft }: Props) {
+export function Studio({ ref, mode, navigate, classic, draft }: Props) {
   const [scene, setScene] = useState(initial)
   const [format, setFormat] = useState<'png'|'jpeg'>('png')
   const [motion, setMotion] = useState<Motion>('推进')
@@ -49,6 +51,11 @@ export function Studio({ mode, navigate, classic, draft }: Props) {
     return () => { job.current?.abort(); job.current = null }
   },[mode])
   useEffect(() => () => photo.current?.close(),[])
+  useImperativeHandle(ref, () => ({ openPhoto(image) {
+    replace(image)
+    seek(0)
+    navigate('image')
+  }}))
   if (!mode) return null
   async function run(action: (signal: AbortSignal) => Promise<void>) {
     if (job.current) return
@@ -115,7 +122,7 @@ export function Studio({ mode, navigate, classic, draft }: Props) {
         </> : <div>{(Object.keys(palettes) as Scene['palette'][]).map(p => <button key={p} title={p} aria-label={p} aria-pressed={!scene.solid && scene.palette===p}
           style={{background:`linear-gradient(135deg,${palettes[p].join(',')})`}} onClick={() => patch({palette:p,solid:''})} />)}
           <input type="color" aria-label="纯色背景" value={scene.solid || '#6348ca'} onChange={e => patch({solid:e.target.value})}/></div>}
-        <label>画面文字 {draft.trim() && <button onClick={() => patch({title:Array.from(draft.trim()).slice(0,60).join('')})}>使用草稿前 60 字</button>}</label>
+        <div><span>画面文字</span> {draft.trim() && <button onClick={() => patch({title:Array.from(draft.trim()).slice(0,60).join('')})}>使用草稿前 60 字</button>}</div>
         <textarea aria-label="画面文字" rows={2} maxLength={120} placeholder="输入标题，可换行" value={scene.title} onChange={e => patch({title:e.target.value})}/>
         {!!scene.title && <label>位置<input type="range" min={0} max={100} value={scene.position} onChange={e => patch({position:e.target.valueAsNumber})}/></label>}
         {!video && <label>格式<select value={format} onChange={e => setFormat(e.target.value==='png'?'png':'jpeg')}><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>}

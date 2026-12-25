@@ -1,5 +1,5 @@
-import { Studio, type Mode } from './creation/Studio'
-import { useMemo, useState } from 'react'
+import { Studio, type StudioHandle, type Mode } from './creation/Studio'
+import { useRef, useMemo, useState } from 'react'
 import { toolSessions } from './toolSessions'
 import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
@@ -62,6 +62,7 @@ function FolderEntries({ preview, previous }: ReturnType<typeof useTextWorkspace
 }
 
 export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setPrompt }: Props) {
+  const studio = useRef<StudioHandle>(null)
   const [mode, navigate] = useState<Mode>()
   const theme = useStore((s) => s.settings.theme)
   const [connecting, setConnecting] = useState(false)
@@ -126,7 +127,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       <Workbench
         mode={mode}
         navigate={navigate}
-        editor={<Studio key={JSON.stringify([profileId,generation,session,replayTask])} mode={mode} navigate={navigate}
+        editor={<Studio ref={studio} key={JSON.stringify([profileId,generation,session,replayTask])} mode={mode} navigate={navigate}
           draft={active?.draft ?? prompt} classic={kind => onLegacy(kind === 'image' ? 'gallery' : 'video')} />}
         onConnection={window.workbench ? connect : undefined}
         onNew={active ? () => create(active.project) : undefined}
@@ -228,7 +229,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>,
           library: (locate, visible) => (
             <div className="ats-empty ats-library">
-              {visible && session && active && window.workbench && <ProjectAssets key={JSON.stringify([profileId, generation, session, replayTask])}
+              {visible && session && active && window.workbench && <ProjectAssets editPhoto={image => {
+                if (studio.current) studio.current.openPhoto(image)
+                else image.close()
+              }} key={JSON.stringify([profileId, generation, session, replayTask])}
                 session={session} task={active.id} projectId={active.project} />}
               {previewReady ? <figure className="ats-composition">
                 <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />

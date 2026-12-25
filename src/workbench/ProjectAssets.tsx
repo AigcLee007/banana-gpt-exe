@@ -1,3 +1,4 @@
+import { decodePhoto } from './creation/photo'
 import { indexBoundVideo } from './media/indexBoundVideo'
 import { dbTransaction } from '../lib/db'
 import { useEffect, useRef, useState } from 'react'
@@ -7,15 +8,16 @@ import { readProjectOriginal } from './media/original'
 type Asset = NonNullable<Awaited<ReturnType<typeof restoreAssetMetadata>>>
 type Page = { items: Asset[], missing: number, more: boolean }
 
-type Scope = { session: string, task: string, projectId: string }
+type Scope = { editPhoto?: (image: ImageBitmap) => void, session: string, task: string, projectId: string }
 
-function Original({ asset, projectId, session, task, index }: Scope & { asset: Asset, index: number }) {
+function Original({ editPhoto, asset, projectId, session, task, index }: Scope & { asset: Asset, index: number }) {
   const [src, setSrc] = useState<string | null>()
   const player = useRef<HTMLVideoElement>(null)
   const download = useRef<AbortController | null>(null)
   const [saving, setSaving] = useState(false)
   useEffect(() => () => download.current?.abort(), [asset, projectId, session, task, index])
-  async function save() {
+  const [editError, setEditError] = useState('')
+  async function save(edit = false) {
     if (download.current) return
     const controller = new AbortController()
     download.current = controller
@@ -26,6 +28,15 @@ function Original({ asset, projectId, session, task, index }: Scope & { asset: A
       if (controller.signal.aborted) return
       if (!original) return setSrc(null)
       const mime = typeof original === 'string' ? original.slice(5).split(';', 1)[0] : original.type.split(';', 1)[0]
+      if (edit && editPhoto && typeof original === 'string') {
+        if (original.length > 28_000_000) return setEditError('请选择 20 MB 内的图片。')
+        const bytes = Uint8Array.from(atob(original.split(',')[1]),ch => ch.charCodeAt(0))
+        const photo = await decodePhoto(new File([bytes],'project',{type:mime})).catch(() => null)
+        if (controller.signal.aborted) photo?.close()
+        else if (photo) editPhoto(photo)
+        else setEditError('请使用可读取的 PNG、JPEG 或 WebP，最大 20 MB、3200 万像素。')
+        return
+      }
       const type = mime.toLowerCase().split('/')[1]
       const link = document.createElement('a')
       link.download = `项目素材-${asset.width}x${asset.height}.${type === 'quicktime' ? 'mov' : type}`
@@ -69,7 +80,10 @@ function Original({ asset, projectId, session, task, index }: Scope & { asset: A
   return <>{asset.storage === 'images'
     ? <img className="ats-original" src={src} alt="项目原图" onError={() => setSrc(null)} />
     : <video ref={player} className="ats-original" src={src} aria-label="项目视频" controls playsInline preload="metadata" onError={() => setSrc(null)} />}
-    <button disabled={saving} onClick={save}>{saving ? '正在核对原件…' : '下载原件'}</button>
+    <button disabled={saving} onClick={() => save()}>{saving ? '正在核对原件…' : '下载原件'}</button>
+    {editPhoto && asset.storage === 'images' && <button disabled={saving} onClick={() => save(true)}
+      title="替换当前任务画布的背景，保留原件">用作画布背景</button>}
+    {editError && <small role="alert">{editError}</small>}
   </>
 }
 
@@ -181,7 +195,7 @@ function RemoveLink({ session, task, projectId, assetId, done }: Scope & { asset
   </div>
 }
 
-function AssetPage({ session, task, projectId }: Scope) {
+function AssetPage({ editPhoto, session, task, projectId }: Scope) {
   const [filter, setFilter] = useState<'all' | Asset['storage']>('all')
   const [picking, setPicking] = useState(false)
   const [selected, select] = useState<string>()
@@ -296,7 +310,7 @@ function AssetPage({ session, task, projectId }: Scope) {
         {selected === asset.assetId ? '收起预览' : asset.storage === 'images' ? '查看原图' : '预览视频'}
       </button>
       {selected === asset.assetId && <>
-        <Original asset={asset} session={session} task={task} projectId={projectId} index={index} />
+        <Original editPhoto={editPhoto} asset={asset} session={session} task={task} projectId={projectId} index={index} />
         {window.workbench?.removeProjectAsset && <RemoveLink session={session} task={task} projectId={projectId}
           assetId={asset.assetId} done={() => {
             setReport('已移出项目，本机原件保留')
