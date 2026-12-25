@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelDescriptor } from './models/selection'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
-import type { TaskMode, TextTask } from './runtime/contracts'
+import type { TaskMode, TaskProgress, TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
@@ -111,12 +111,14 @@ function exportConversation(conversation: TextTask) {
   }
 }
 
-export function TextTimeline({ conversation, onReuse, onCreate, progress, onResume, resumeLabel }: RunProps & {
+export function TextTimeline({ conversation, onReuse, onCreate, progress, timeline, onResume, resumeLabel }: RunProps & {
   conversation: TextTask
+  timeline?: TaskProgress[]
   onReuse?: (text: string) => void
   onCreate?: CreateFromText
 }) {
   const end = useRef<HTMLDivElement>(null)
+  const records = useMemo(() => new Map(timeline?.map(row => [row.turn, row])), [timeline])
   const follow = useRef(true)
   const [query, setQuery] = useState('')
   const [cursor, setCursor] = useState(0)
@@ -184,6 +186,7 @@ export function TextTimeline({ conversation, onReuse, onCreate, progress, onResu
     </div>
     {conversation.turns.map((round, index) => {
       const answer = round.answer
+      const past = index + 1 < conversation.turns.length ? records.get(index + 1) : undefined
       const blocks = completedBlocks(round)
       return <section className="ats-turn" key={index} data-match={index === current || undefined}>
         <div className="ats-prompt">{round.prompt}</div>
@@ -192,6 +195,10 @@ export function TextTimeline({ conversation, onReuse, onCreate, progress, onResu
         </div>
         {progress?.turn === index + 1 && index === conversation.turns.length - 1 &&
           <TaskRun progress={progress} resumeLabel={resumeLabel} onResume={round.status === 'error' ? onResume : undefined} />}
+        {past && <details className="ats-past-run">
+          <summary>{past.model} · {(past.priorRequests ?? 0) + past.requests} 次请求 · 查看执行记录</summary>
+          <TaskRun progress={past} historical />
+        </details>}
         {blocks.length ? <>
           {blocks.map((code, i) => <div key={code.start}>
             <div className="ats-text">{answer.slice(blocks[i - 1]?.end ?? 0, code.start).trim()}</div>

@@ -50,6 +50,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       const state = storage.checkpoint(project, task)
       return view(state, running.get(lifetime)?.get(task) === state?.id)
     },
+    taskTimeline(session, task) {
+      const { storage, project } = scope(session, task)
+      return storage.taskTimeline(project, task)
+    },
     async submitTask(job, publish = () => {}, progress = () => {}) {
       if (!valid(job)) throw Error('BAD_REQUEST')
       const { session, accountId, localId, task, project, model, mode, turn } = job

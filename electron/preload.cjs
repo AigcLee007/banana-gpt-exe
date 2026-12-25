@@ -109,6 +109,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       imageAccount: () => ipcRenderer.invoke('workbench:imageAccount'),
       agentAccount: () => ipcRenderer.invoke('workbench:agentAccount'),
       taskProgress: (session, task) => ipcRenderer.invoke('workbench:taskProgress', session, task),
+      taskTimeline: (session, task) => ipcRenderer.invoke('workbench:taskTimeline', session, task),
       submitTask: async (job, onDelta, onProgress) => {
         const delta = (_event, id, text) => {
           if (id === job.localId && typeof text === 'string') onDelta(text)

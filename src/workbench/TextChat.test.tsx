@@ -108,6 +108,21 @@ it('copies the complete original reply including folded code and skips streaming
   expect(button('已复制')).toBeDefined()
 })
 
+it('shows earlier tool traces as collapsed, read-only records without a resume action', () => {
+  const archived: TaskProgress = { id: 'prior', turn: 1, model: '以前的模型', mode: 'general', documents: true,
+    protocol: 'messages', status: 'paused', requests: 2, inputTokens: 7, outputTokens: 5, compressed: 0,
+    plan: [{ step: '检查字数', status: 'in_progress' }], activity: [{ name: 'inspect_text', detail: '3 个字符' }] }
+  root = createRoot(host)
+  act(() => root.render(<TextTimeline conversation={conversation} timeline={[archived]} onResume={vi.fn()} resumeLabel="新模型" />))
+  const record = host.querySelector<HTMLDetailsElement>('.ats-turn .ats-past-run')!
+  expect(record.open).toBe(false)
+  expect(record.querySelector('summary')?.textContent).toContain('以前的模型')
+  expect(record.textContent).toContain('3 个字符')
+  expect(record.textContent).toContain('检查字数')
+  expect(button('继续本轮')).toBeUndefined()
+  expect(host.querySelectorAll('.ats-turn')[1].textContent).not.toContain('以前的模型')
+})
+
 it('reports denied clipboard access', async () => {
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error())
   renderTimeline()

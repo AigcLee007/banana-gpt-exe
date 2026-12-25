@@ -303,7 +303,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             旧版客户端可能无法读取正在保存的回复。请等所有任务结束并保存成功后再切换版本。
           </p>}
           {active?.turns.length ? <TextTimeline key={active.id} conversation={active} onCreate={transfer} onReuse={append}
-            progress={workspace.progress} onResume={ready && !running ? submit : undefined}
+            progress={workspace.progress} timeline={workspace.timeline} onResume={ready && !running ? submit : undefined}
             resumeLabel={ready ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}` : undefined}
           /> : <div className="ats-empty">
             <h2>今天想做什么？</h2>

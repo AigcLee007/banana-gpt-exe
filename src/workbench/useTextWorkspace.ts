@@ -279,10 +279,29 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   }
   const active = snapshot?.tasks.find(task => task.id === snapshot.active)
   const [recent, setRecent] = useState<{ owner: Session; task: string; state: TaskProgress | null }>()
+  const [past, setPast] = useState<{ owner: Session; task: string; rows: TaskProgress[] }>()
   const readTicket = useRef(0)
   const activeId = active?.id
   const session = current.current?.session
   const progress = recent && recent.owner === current.current && recent.task === activeId ? recent.state : null
+  const timeline = past && past.owner === current.current && past.task === activeId ? past.rows : undefined
+  const turnCount = active?.turns.length ?? 0
+  useEffect(() => {
+    const owner = current.current
+    if (!owner || !activeId || turnCount < 2 || !window.workbench?.taskTimeline) {
+      setPast(undefined)
+      return
+    }
+    let active = true
+    void window.workbench.taskTimeline(owner.session, activeId).then(rows => {
+      if (active && current.current === owner && owner.data.active === activeId)
+        setPast({ owner, task: activeId, rows })
+    }, () => {
+      if (active && current.current === owner && owner.data.active === activeId)
+        setWarning('暂时无法读取历史执行记录，原始问答已保留。')
+    })
+    return () => { active = false }
+  }, [activeId, session, turnCount])
   function show(owner: Session, task: string, state: TaskProgress | null) {
     if (current.current !== owner || owner.data.active !== task) return
     readTicket.current++
@@ -359,7 +378,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       finish()
     }
   }
-  return { login, snapshot, active, mediaPartition: current.current?.mediaPartition, session, progress, warning, select, create, rename, archive, projectAction, send,
+  return { login, snapshot, active, mediaPartition: current.current?.mediaPartition, session, progress, timeline, warning, select, create, rename, archive, projectAction, send,
     folder, changeFolder, previewFolder, waitBeforeDowngrade,
     stop: () => {
       if (!active) return

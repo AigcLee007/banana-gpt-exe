@@ -96,6 +96,7 @@ export interface WorkbenchBridge {
     preview: string[]
   }>
   taskProgress(session: string, task: string): Promise<TaskProgress | null>
+  taskTimeline(session: string, task: string): Promise<TaskProgress[]>
   submitTask(job: TaskSubmission, onDelta: (text: string) => void, onProgress: (progress: TaskProgress) => void):
     Promise<{ text: string; inputTokens?: number; outputTokens?: number; toolCalls?: number }>
   submitAgentText(job: {

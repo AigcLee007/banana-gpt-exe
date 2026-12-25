@@ -63,3 +63,37 @@ it('binds sealed checkpoints to the account, project and task and recovers a fin
   expect(reopened.read().tasks[0].turns.at(-1)).toEqual(done(current.prompt, '已收到完整结果'))
   expect(reopened.taskHistory('t').at(-1).answer).toBe('已收到完整结果')
 })
+
+it('keeps bounded, encrypted earlier runs attached to their own prompts, without recovery payloads', () => {
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => db.close())
+  const crypto = { encryptString: (s: string) => Buffer.from(s).reverse(),
+    decryptString: (b: Buffer) => Buffer.from(b).reverse().toString() }
+  const open = (key = 'test-login') => workspaceStorage(db, crypto, { origin: 'site', profileId: 'id' }, key)
+  const storage = open()
+  const task = { id: 't', project: 'p', draft: '', turns: [] as typeof current[] }
+  const data = { active: 't', projects: [{ id: 'p', name: 'P' }], tasks: [task] }
+  for (let turn = 1; turn <= 70; turn++) {
+    task.turns.push(done(`问题${turn}`))
+    storage.write(data)
+    storage.checkpoint('p', 't', { turn, id: `run${turn}`, mode: 'general',
+      status: turn === 66 ? 'running' : 'done', plan: [{ step: '核对步骤' }], activity: [],
+      partial: '不显示的片段', completed: '不重复保存的答案' })
+  }
+  const again = open()
+  again.read()
+  const visible = again.taskTimeline('p', 't')
+  expect(visible.length).toBeGreaterThanOrEqual(60)
+  expect(visible.length).toBeLessThanOrEqual(64)
+  expect(visible.at(-1)).toMatchObject({ turn: 69, id: 'run69' })
+  expect(visible.find((x: { turn: number }) => x.turn === 66).status).toBe('paused')
+  expect(JSON.stringify(visible)).not.toMatch(/不显示的片段|不重复保存的答案/)
+  expect(again.taskTimeline('other', 't')).toEqual([])
+  expect(open('other').taskTimeline('p', 't')).toEqual([])
+  task.turns[68] = done('不同的问题')
+  again.write(data)
+  expect(again.taskTimeline('p', 't').at(-1).turn).toBe(68)
+  const entries = db.prepare('SELECT sealed FROM workspace_agents').all()
+  expect(entries.length).toBeLessThanOrEqual(65)
+  for (const row of entries) expect(Buffer.from(row.sealed as Uint8Array).toString()).not.toContain('核对步骤')
+})

@@ -288,12 +288,40 @@ function workspaceStorage(db, storage, scope, key) {
     const history = histories.get(task)
     return history ? materialize({ ...history, last: { ...history.last } }) : []
   }
+  const traceSlots = 64
+  const agentRef = (project, task, slot) => createHmac('sha256', seed)
+    .update(JSON.stringify(['agent', owner, project, task, ...(slot === undefined ? [] : [slot])])).digest('hex')
+  const agentLink = (ref, turn, prompt) => createHmac('sha256', seed)
+    .update(JSON.stringify([ref, turn, prompt])).digest('hex')
+
+  // Keep the last 64 turns in a per-task ring. These records are for local
+  // display only. Never feed an earlier trace to the model as a checkpoint.
+  function taskTimeline(project, task) {
+    if (!id(project) || !id(task)) throw Error('BAD_REQUEST')
+    const history = histories.get(task)
+    if (!history || history.count < 2) return []
+    const turns = taskHistory(task)
+    const ref = agentRef(project, task)
+    const find = db.prepare('SELECT sealed FROM workspace_agents WHERE ref=?')
+    const earlier = []
+    for (let turn = Math.max(1, turns.length - traceSlots + 1); turn < turns.length; turn++) {
+      const slot = agentRef(project, task, turn % traceSlots)
+      const row = find.get(slot)
+      if (!row) continue
+      const stored = JSON.parse(unseal(row.sealed))
+      if (stored.ref !== slot) throw Error('CREDENTIAL_UNAVAILABLE')
+      if (stored.value.turn !== turn || stored.link !== agentLink(ref, turn, turns[turn - 1].prompt)) continue
+      const value = stored.value
+      if (value.status === 'running') value.status = 'paused'
+      if (value.mode !== 'chat' || value.compressed || value.previousModel) earlier.push(value)
+    }
+    return earlier
+  }
   function checkpoint(project, task, value, prompt) {
     if (!id(project) || !id(task)) throw Error('BAD_REQUEST')
-    const ref = createHmac('sha256', seed).update(JSON.stringify(['agent', owner, project, task])).digest('hex')
+    const ref = agentRef(project, task)
     const history = histories.get(task)
-    const link = history && createHmac('sha256', seed)
-      .update(JSON.stringify([ref, history.count, history.last.prompt])).digest('hex')
+    const link = history && agentLink(ref, history.count, history.last.prompt)
     if (value === undefined) {
       const row = db.prepare('SELECT sealed FROM workspace_agents WHERE ref=?').get(ref)
       if (!row) return null
@@ -306,10 +334,13 @@ function workspaceStorage(db, storage, scope, key) {
       throw Error('BAD_REQUEST')
     const plain = JSON.stringify({ ref, link, value })
     if (Buffer.byteLength(plain) > 4 * 1024 * 1024 || plain.includes(key)) throw Error('BAD_REQUEST')
-    db.prepare('INSERT OR REPLACE INTO workspace_agents VALUES (?,?)').run(ref, seal(plain))
+    const slot = agentRef(project, task, value.turn % traceSlots)
+    const { completed, partial, ...visible } = value
+    const trace = seal(JSON.stringify({ ref: slot, link, value: visible }))
+    db.prepare('INSERT OR REPLACE INTO workspace_agents VALUES (?,?), (?,?)').run(ref, seal(plain), slot, trace)
   }
   // Opaque renderer namespace for local media. Never accept it as a main-process grant.
   const mediaPartition = createHmac('sha256', seed).update('local-media:' + owner).digest('hex')
-  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint }
+  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint, taskTimeline }
 }
 module.exports = { workspaceStorage }

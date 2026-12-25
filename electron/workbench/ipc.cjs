@@ -60,6 +60,7 @@ function registerConnection(ipc, getMain, getConnection) {
     imageAccount: ['imageAccount', empty],
     agentAccount: ['agentAccount', empty],
     taskProgress: ['taskProgress', task],
+    taskTimeline: ['taskTimeline', task],
     submitTask: ['submitTask', args => args.length === 1 && validTask(args[0]) && validId(args[0].session)],
     submitAgentText: ['submitAgentText', args => args.length === 1 && validLocalId(args[0]?.localId)],
     cancelAgentText: ['cancelAgentText', args => args.length === 1 && validLocalId(args[0])],

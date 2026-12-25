@@ -206,6 +206,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'submitImage',
     'submitTask',
     'taskProgress',
+    'taskTimeline',
     'textOptions',
   ])
   const first = vi.fn(),
@@ -250,13 +251,14 @@ it('restricts native task jobs, progress and late events to the originating fram
   Object.assign(frame, { send })
   const handlers = new Map()
   const taskProgress = vi.fn()
+  const taskTimeline = vi.fn()
   const submitTask = vi.fn((_job: unknown, emit: (text: string) => void, progress: (state: object) => void) => {
     emit('first')
     progress({ status: 'running' })
     main.mainFrame = { url: frame.url }
     progress({ status: 'done' })
   })
-  registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => ({ submitTask, taskProgress }))
+  registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => ({ submitTask, taskProgress, taskTimeline }))
   const job = { localId: 'turn', session: request.runId, project: 'project', task: 'task', accountId: 'account',
     turn: 1, mode: 'general', model: 'model', documents: false, resume: null }
   const submit = handlers.get('workbench:submitTask')
@@ -266,6 +268,9 @@ it('restricts native task jobs, progress and late events to the originating fram
   await expect(handlers.get('workbench:taskProgress')(event, request.runId, '../bad')).rejects.toThrow('WORKBENCH_DENIED')
   await handlers.get('workbench:taskProgress')(event, request.runId, 'task')
   expect(taskProgress).toHaveBeenCalledWith(request.runId, 'task')
+  await expect(handlers.get('workbench:taskTimeline')(event, request.runId, '../bad')).rejects.toThrow('WORKBENCH_DENIED')
+  await handlers.get('workbench:taskTimeline')(event, request.runId, 'task')
+  expect(taskTimeline).toHaveBeenCalledWith(request.runId, 'task')
   await expect(submit(event, job)).rejects.toThrow('STALE_PROFILE')
   expect(send.mock.calls).toEqual([['workbench:taskDelta', 'turn', 'first'], ['workbench:taskState', 'turn', { status: 'running' }]])
 })

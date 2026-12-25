@@ -18,7 +18,7 @@ export type RunProps = {
   onResume?: (id: string) => void
 }
 
-export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
+export function TaskRun({ progress: state, resumeLabel, onResume, historical }: RunProps & { historical?: boolean }) {
   if (!state || (state.mode === 'chat' && !state.compressed && !state.previousModel && state.status === 'done')) return null
   const { activity, plan, requests, inputTokens, outputTokens, compressed, model, previousModel, status } = state
   const paused = status === 'paused'
@@ -27,7 +27,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
   const totalTokens = tokens + (state.priorTokens ?? 0)
   const last = activity.at(-1)
   const completed = plan.filter(item => item.status === 'completed').length
-  return <section className="ats-agent-run" aria-label="本轮执行进度" data-state={status}>
+  return <section className="ats-agent-run" aria-label={historical ? `第 ${state.turn} 轮执行记录` : '本轮执行进度'} data-state={status}>
     <header>
       <strong>{state.mode === 'chat' ? '对话' : toolLabel(state.protocol, state.mode)}</strong>
       <span role="status">{paused ? '已暂停' : status === 'done' ? '已回复' : requests ? '执行中' : '正在准备'}</span>
@@ -41,7 +41,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
         本轮累计 {priorRequests + requests} 次请求{totalTokens > 0 ? ` · 已报告 ${totalTokens.toLocaleString()} token` : ''}
       </span>}
       {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
-      {state.documents && <span>本次允许查阅项目资料</span>}
+      {state.documents && <span>{status === 'running' ? '本次允许查阅项目资料' : '此次曾授权查阅项目资料'}</span>}
     </div>
     {plan.length > 0 && <ol aria-label="模型计划">{plan.map(({ step, status: phase }, index) =>
       <li key={index} data-step={phase}><span>{phase === 'in_progress' && status !== 'running'
@@ -51,7 +51,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume }: RunProps) {
       <ol aria-label="工具记录">{activity.map(({ name, detail, failed }, index) =>
         <li key={index} data-failed={failed}><span>{actions[name]}</span>{detail}</li>)}</ol>
     </details>}
-    {paused && <footer>
+    {paused && !historical && <footer>
       <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
         继续会发起新请求，可能计费。请先核对本站记录。</p>
       <button type="button" disabled={!onResume || !resumeLabel} onClick={() => onResume?.(state.id)}>继续本轮</button>
