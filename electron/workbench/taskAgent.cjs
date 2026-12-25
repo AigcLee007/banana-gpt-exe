@@ -160,6 +160,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         save()
         return result
       } catch (error) {
+        if (mode !== 'chat' && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
+          throw Error('AGENT_TASK_SWITCHED')
         if (!signal.aborted && state.status !== 'done') {
           state.status = 'paused'
           state.partial = excerpt(partial.trim() ? partial : priorText, 2000)

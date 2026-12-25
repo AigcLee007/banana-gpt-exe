@@ -63,6 +63,10 @@ const taskErrors = new Map([
   ['TASK_CHANGED', '任务进度已变化，请重新打开任务核对。'],
   ['CONTEXT_LIMIT', '本次内容超过上下文限制，请缩短提问或新建任务。'],
   ['AGENT_CANCELLED', '本地已停止，已发出的请求仍可能计费。'],
+  ['AGENT_TASK_SWITCHED', '切换任务后已暂停执行，本轮资料授权已结束。请核对本站记录后再继续。'],
+  ['AGENT_INCOMPLETE', '工作台模型回复未完整返回，未自动重发。请先核对本站记录再继续。'],
+  ['AGENT_GATEWAY_ERROR', '工作台网关暂不可用（5xx），未自动重发。请先核对本站记录再继续。'],
+  ['BAD_AGENT_RESPONSE', '工作台模型返回的内容不符合协议，未自动重发。请先核对本站记录再继续。'],
 ])
 async function streamText(signal: AbortSignal, onDelta: (text: string) => void,
   submit: (bridge: WorkbenchBridge, localId: string, delta: (value: string) => void) => Promise<{ text: string }>): Promise<AgentApiResult> {
@@ -88,6 +92,7 @@ async function streamText(signal: AbortSignal, onDelta: (text: string) => void,
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
+    if (code === 'AGENT_INCOMPLETE' && buffer) flush()
     if (code === 'CODEX_UNAVAILABLE') throw new ModelSelectionError(taskErrors.get(code))
     if (code && taskErrors.has(code)) throw Error(taskErrors.get(code))
     if (code === 'AGENT_INTERRUPTED') throw Error(AGENT_INTERRUPTED_MESSAGE)

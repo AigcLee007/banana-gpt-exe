@@ -102,6 +102,25 @@ test('one 503 terminates the native turn without retry or error body disclosure'
   assert.equal(attempts, 1)
 })
 
+test('interrupted native calls never run before a completion event and never cause a second POST', async () => {
+  for (const [response, reason] of [
+    [events({ type: 'response.output_item.done', item: call }), 'AGENT_INCOMPLETE'],
+    [events({ type: 'response.incomplete' }), 'AGENT_INCOMPLETE'],
+    [events(completed({ ...call, arguments: '{"i":' })), 'BAD_TOOL_ARGUMENTS'],
+    [events(completed(call, call)), 'BAD_AGENT_RESPONSE'],
+    [new Response('', { status: 429 }), 'RATE_LIMITED'],
+    [new Response('', { status: 502 }), 'AGENT_GATEWAY_ERROR'],
+  ]) {
+    let attempts = 0, executed = 0
+    await assert.rejects(run({
+      forward: async () => { attempts++; return response },
+      execute: async () => { executed++; return {} },
+    }), new RegExp(`^Error: ${reason}$`))
+    assert.equal(attempts, 1)
+    assert.equal(executed, 0)
+  }
+})
+
 test('checkpoint failure after billing prevents tool dispatch and preserves the main-process error', async () => {
   let attempts = 0, executed = 0
   await assert.rejects(run({

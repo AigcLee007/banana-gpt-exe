@@ -4,6 +4,8 @@ const { validLocalId } = require('./h3Submit.cjs')
 const classicTools = require('./providers/classicTools.cjs')
 const { runTools } = require('./general.cjs')
 
+const { readEvents, httpError } = require('./agentStream.cjs')
+
 const providers = {
   responses: require('./providers/responses.cjs'),
   messages: require('./providers/messages.cjs'),
@@ -45,56 +47,34 @@ function receipt(response, key) {
   return result
 }
 
-async function readStream(response, key, signal, publish, provider) {
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder('utf-8', { fatal: true })
-  const cancel = () => { void reader.cancel().catch(() => {}) }
-  signal.addEventListener('abort', cancel, { once: true })
-  let buffer = '', preview = '', held = '', bytes = 0
+async function readStream(response, key, signal, publish, provider, tools) {
+  let preview = '', held = ''
   try {
-    while (!signal.aborted) {
-      const { done, value } = await reader.read()
-      if (done || signal.aborted || (bytes += value.byteLength) > 8 * 1024 * 1024) throw Error()
-      buffer += decoder.decode(value, { stream: true })
-      const blocks = buffer.split(/\r?\n\r?\n/)
-      buffer = blocks.pop()
-      if (buffer.length > 1024 * 1024) throw Error()
-      for (const block of blocks) {
-        if (signal.aborted || block.length > 1024 * 1024) throw Error()
-        const data = block.split(/\r?\n/).filter(line => line.startsWith('data:'))
-          .map(line => line.slice(5).trimStart()).join('\n')
-        if (!data) continue
-        const event = JSON.parse(data)
-        const { delta = '', result, done } = provider.event(event, key)
-        if (typeof delta !== 'string') throw Error()
-        if (result) {
-          if ((preview || delta) && (preview + delta).trim() !== result.text) throw Error()
-          if ((held + delta).includes(key) || result.text.includes(key)) throw Error()
-          if (held || delta) publish(held + delta)
-          return result
-        }
-        preview += delta
-        if (preview.length > 1024 * 1024) throw Error()
-        // Keep any suffix that could be the start of an echoed credential across events.
-        const text = held + delta
-        if (text.includes(key)) throw Error()
-        held = text.slice(text.length - holdSuffix(text, key))
-        const safe = text.slice(0, text.length - held.length)
-        if (safe) publish(safe)
-        if (done) {
-          if (!preview.trim()) throw Error()
-          return { text: preview.trim() }
-        }
+    return await readEvents(response, signal, event => {
+      const { delta = '', result, done } = provider.event(event, key)
+      if (typeof delta !== 'string') throw Error()
+      if (result) {
+        if ((preview || delta) && (preview + delta).trim() !== result.text) throw Error()
+        if ((held + delta).includes(key) || result.text.includes(key)) throw Error()
+        if (held || delta) publish(held + delta)
+        return result
       }
-    }
-    throw Error()
+      preview += delta
+      if (preview.length > 1024 * 1024) throw Error()
+      // Keep any suffix that could be the start of an echoed credential across events.
+      const text = held + delta
+      if (text.includes(key)) throw Error()
+      held = text.slice(text.length - holdSuffix(text, key))
+      const safe = text.slice(0, text.length - held.length)
+      if (safe) publish(safe)
+      if (done) {
+        if (!preview.trim()) throw Error()
+        return { text: preview.trim() }
+      }
+    })
   } catch (error) {
-    if (error?.message === 'CHECKPOINT_FAILED') throw error
+    if (error?.message === 'CHECKPOINT_FAILED' || (tools && error?.message === 'AGENT_INCOMPLETE')) throw error
     throw Error('BAD_AGENT_RESPONSE')
-  } finally {
-    signal.removeEventListener('abort', cancel)
-    cancel()
-    reader.releaseLock()
   }
 }
 
@@ -155,9 +135,7 @@ function createAgentText(request, selection) {
         }
         if (!response.ok || response.redirected) {
           await response.body?.cancel().catch(() => {})
-          const codes = { 401: 'UNAUTHORIZED', 402: 'INSUFFICIENT_BALANCE', 403: 'FORBIDDEN',
-            429: 'RATE_LIMITED', 503: 'AGENT_SERVICE_UNAVAILABLE' }
-          throw Error(codes[response.status] || 'AGENT_RESULT_UNKNOWN')
+          throw Error(httpError(response.status))
         }
         return response
       }
@@ -165,7 +143,7 @@ function createAgentText(request, selection) {
         const provider = classic ? classicTools(job) : providers[route.protocol](model, input, session)
         const response = await post(provider)
         if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
-          const result = await readStream(response, key, signal, session && !toolConfig.stream ? () => {} : publish, provider)
+          const result = await readStream(response, key, signal, session && !toolConfig.stream ? () => {} : publish, provider, !!session)
           check()
           return result
         }

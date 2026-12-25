@@ -20,6 +20,7 @@ module.exports = function gemini(model, input, session) {
           frame.candidates.length !== 1) throw Error()
       const [candidate] = frame.candidates
       const { content, finishReason, index = 0 } = candidate
+      if (session && finishReason === 'MAX_TOKENS') throw Error('AGENT_INCOMPLETE')
       if (index !== 0 || (finishReason !== undefined && finishReason !== 'STOP') ||
           (content?.role !== undefined && content.role !== 'model')) throw Error()
       const parts = content?.parts ?? []

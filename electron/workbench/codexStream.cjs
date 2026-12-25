@@ -1,51 +1,10 @@
 const { isDeepStrictEqual } = require('node:util')
 const { compileTools } = require('./general.cjs')
 
+const { readEvents, incomplete } = require('./agentStream.cjs')
 const mib = 1024 * 1024
 const record = x => x && typeof x === 'object' && !Array.isArray(x)
 const invalid = () => { throw Error('BAD_AGENT_RESPONSE') }
-
-// The upstream is a Responses SSE stream, never a JSON fallback or an error page.
-async function readEvents(response, signal, consume) {
-  if (!response.ok || response.redirected || !response.body ||
-      response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'text/event-stream') {
-    void response.body?.cancel().catch(() => {})
-    const codes = { 401: 'UNAUTHORIZED', 402: 'INSUFFICIENT_BALANCE', 403: 'FORBIDDEN',
-      429: 'RATE_LIMITED', 503: 'AGENT_SERVICE_UNAVAILABLE' }
-    throw Error(codes[response.status] || (response.ok ? 'BAD_AGENT_RESPONSE' : 'AGENT_RESULT_UNKNOWN'))
-  }
-  const reader = response.body.getReader()
-  const cancel = () => { void reader.cancel().catch(() => {}) }
-  signal.addEventListener('abort', cancel, { once: true })
-  const decoder = new TextDecoder('utf8', { fatal: true })
-  let buffer = '', bytes = 0
-  try {
-    while (!signal.aborted) {
-      let blocks
-      try {
-        const { done, value } = await reader.read()
-        if (signal.aborted || done || (bytes += value.byteLength) > 8 * mib) invalid()
-        blocks = (buffer + decoder.decode(value, { stream: true })).split(/\r?\n\r?\n/)
-        buffer = blocks.pop()
-        if (buffer.length > mib) invalid()
-      } catch { invalid() }
-      for (const block of blocks) {
-        if (signal.aborted || block.length > mib) invalid()
-        const data = block.split(/\r?\n/).filter(line => line.startsWith('data:'))
-          .map(line => line.slice(5).trimStart()).join('\n')
-        if (!data) continue
-        let frame
-        try { frame = JSON.parse(data) } catch { invalid() }
-        if (consume(frame)) return
-      }
-    }
-    invalid()
-  } finally {
-    signal.removeEventListener('abort', cancel)
-    cancel()
-    reader.releaseLock()
-  }
-}
 
 function createSession({ model, input, instructions, tools, maxTokens, maxCalls, maxRounds,
   assertSafe, holdSuffix, onUsage }) {
@@ -56,6 +15,7 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
   // Hold all calls until the complete batch, its bill and arguments are validated.
   // A partial, malformed or over-budget stream can never trigger item/tool/call.
   function finish(response, preview, emit) {
+    if (['incomplete', 'cancelled'].includes(response?.status)) incomplete()
     if (response?.status !== 'completed' || response.error || !Array.isArray(response.output) ||
         (response.model != null && response.model !== model)) invalid()
     const { input_tokens: incoming, output_tokens: outgoing } = response.usage || {}
@@ -66,6 +26,7 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
     onUsage?.({ inputTokens, outputTokens })
     const batch = [], parts = []
     for (const item of response.output) {
+      if (['incomplete', 'cancelled'].includes(item?.status)) incomplete()
       if (!record(item) || (item.status != null && item.status !== 'completed')) invalid()
       if (item.type === 'reasoning') {
         // Preserve only the opaque continuation for this turn, never a visible summary.
@@ -147,8 +108,9 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
       }
       emit({ type: 'response.created', response: { ...meta, status: 'in_progress', output: [] } })
       await readEvents(response, signal, event => {
+        if (['response.incomplete', 'response.cancelled'].includes(event?.type)) incomplete()
         if (!record(event) || typeof event.type !== 'string' || event.error ||
-            ['error', 'response.failed', 'response.incomplete', 'response.cancelled'].includes(event.type)) invalid()
+            ['error', 'response.failed'].includes(event.type)) invalid()
         if (event.type === 'response.output_text.delta') {
           if (typeof event.delta !== 'string' || (preview += event.delta).length > mib) invalid()
           const part = held + event.delta

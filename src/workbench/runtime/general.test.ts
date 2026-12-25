@@ -79,7 +79,8 @@ it('requires tools in the verified catalog before posting', async () => {
 for (const protocol of ['messages', 'gemini', 'responses']) {
   it.each([
     [401, 'UNAUTHORIZED'], [402, 'INSUFFICIENT_BALANCE'], [403, 'FORBIDDEN'],
-    [429, 'RATE_LIMITED'], [503, 'AGENT_SERVICE_UNAVAILABLE'],
+    [429, 'RATE_LIMITED'], [500, 'AGENT_GATEWAY_ERROR'], [502, 'AGENT_GATEWAY_ERROR'],
+    [503, 'AGENT_SERVICE_UNAVAILABLE'], [504, 'AGENT_GATEWAY_ERROR'],
   ] as const)(`${protocol} never retries HTTP %i or dispatches tools`, async (status, code) => {
     const { conn, job, request, scope } = await setup(protocol, true)
     const options = config(scope)
@@ -87,6 +88,38 @@ for (const protocol of ['messages', 'gemini', 'responses']) {
     await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(new RegExp(`^${code}$`))
     expect(options.execute).not.toHaveBeenCalled()
     expect(request.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+  })
+  it(`${protocol} separates early termination, malformed data and replay without running a tool`, async () => {
+    const { conn, job, request, scope } = await setup(protocol, true)
+    const options = config(scope)
+    const stopped = protocol === 'messages'
+      ? events({ type: 'message_start', message: { role: 'assistant', content: [] } },
+        { type: 'message_delta', delta: { stop_reason: 'max_tokens' } })
+      : protocol === 'gemini' ? events({ candidates: [{ finishReason: 'MAX_TOKENS' }] })
+        : events({ type: 'response.incomplete', response: { status: 'incomplete' } })
+    const headers = { 'Content-Type': 'text/event-stream' }
+    const malformed = protocol === 'messages'
+      ? events({ type: 'message_start', message: { role: 'assistant', content: [] } },
+        { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'bad', name: 'lookup', input: {} } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"id":' } },
+        { type: 'content_block_stop', index: 0 })
+      : protocol === 'gemini' ? events({ candidates: [{ finishReason: 'STOP', content: { parts: [
+        { functionCall: { name: 'lookup', args: '{"id":' } }] } }] })
+        : events({ type: 'response.completed', response: { status: 'completed', output: [
+          { type: 'function_call', call_id: 'bad', name: 'lookup', arguments: '{"id":' }] } })
+    for (const [response, reason] of [
+      [stopped, 'AGENT_INCOMPLETE'],
+      [malformed, 'BAD_AGENT_RESPONSE'],
+      [new Response('data: [DONE]\n\n', { headers }), 'AGENT_INCOMPLETE'],
+      [new Response(new ReadableStream({ start(c) { c.error(Error('private server text')) } }), { headers }), 'AGENT_INCOMPLETE'],
+      [new Response('data: {"x":\n\n', { headers }), 'BAD_AGENT_RESPONSE'],
+      [stream(protocol, ['repeat', 'repeat']), 'BAD_AGENT_RESPONSE'],
+    ] as const) {
+      authorize(request, response)
+      await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(new RegExp(`^${reason}$`))
+    }
+    expect(options.execute).not.toHaveBeenCalled()
+    expect(request.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(6)
   })
   it(`${protocol} cancels immediately after the first visible delta without replay`, async () => {
     const { conn, job, request } = await setup(protocol)
@@ -152,7 +185,8 @@ for (const protocol of ['messages', 'gemini', 'responses']) {
     if (mode === 'replay' || mode === 'rounds') authorize(request, stream(protocol, [mode === 'replay' ? 'a' : 'b']))
     if (mode === 'revoked') request.mockResolvedValueOnce(Response.json({ data: [] }))
     await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(
-      mode === 'revoked' ? 'MODEL_UNAVAILABLE' : ['partial', 'replay'].includes(mode) ? 'BAD_AGENT_RESPONSE' : 'TOOL_BUDGET')
+      mode === 'revoked' ? 'MODEL_UNAVAILABLE' : mode === 'partial' ? 'AGENT_INCOMPLETE' :
+        mode === 'replay' ? 'BAD_AGENT_RESPONSE' : 'TOOL_BUDGET')
     expect(options.execute).toHaveBeenCalledTimes(['replay', 'rounds', 'revoked'].includes(mode) ? 1 : 0)
   })
 }
@@ -253,7 +287,8 @@ it.each(['messages', 'gemini', 'responses'])('interrupts %s when its workspace c
   expect(cancel).toHaveBeenCalledOnce()
 })
 
-it.each([['TIMEOUT', '超时'], ['AGENT_SERVICE_UNAVAILABLE', '503']])('explains %s without repeating a chargeable request', async (code, hint) => {
+it.each([['TIMEOUT', '超时'], ['AGENT_SERVICE_UNAVAILABLE', '503'], ['AGENT_GATEWAY_ERROR', '5xx'],
+  ['AGENT_INCOMPLETE', '未完整返回'], ['BAD_AGENT_RESPONSE', '协议']])('explains %s without repeating a chargeable request', async (code, hint) => {
   const { sendTextInput } = await import('../../lib/nativeAgent')
   const submitAgentText = vi.fn().mockRejectedValue(Error(`private: ${code}`))
   vi.stubGlobal('window', { workbench: { submitAgentText } })
@@ -261,5 +296,21 @@ it.each([['TIMEOUT', '超时'], ['AGENT_SERVICE_UNAVAILABLE', '503']])('explains
     await expect(sendTextInput('a', 'route', input as { role: 'user' | 'assistant'; content: string }[],
       new AbortController().signal, vi.fn())).rejects.toThrow(new RegExp(`^工作台.*${hint}.*未自动重发.*核对本站记录`))
     expect(submitAgentText).toHaveBeenCalledOnce()
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('flushes a short visible partial response even when the agent disconnects within one render frame', async () => {
+  const { sendTask } = await import('../../lib/nativeAgent')
+  const submitTask = vi.fn(async (_job, publish) => {
+    publish('此处已核对')
+    throw Error('AGENT_INCOMPLETE')
+  })
+  const delta = vi.fn()
+  vi.stubGlobal('window', { workbench: { submitTask } })
+  try {
+    await expect(sendTask({ accountId: 'a', model: 'route', mode: 'general', turn: 1, documents: false,
+      project: 'p', task: 't', session: 's', resume: null }, new AbortController().signal, delta, vi.fn()))
+      .rejects.toThrow('未完整返回')
+    expect(delta.mock.calls).toEqual([['此处已核对']])
   } finally { vi.unstubAllGlobals() }
 })

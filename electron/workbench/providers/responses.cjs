@@ -27,6 +27,9 @@ function responses(model, input, session) {
     path: '/v1/responses', body,
     json: session ? undefined : textOnly,
     event(event, key) {
+      if (session && (['response.incomplete', 'response.cancelled'].includes(event.type) ||
+          (event.type === 'response.completed' && ['incomplete', 'cancelled'].includes(event.response?.status))))
+        throw Error('AGENT_INCOMPLETE')
       if (typeof event.type !== 'string' || event.error ||
           ['error', 'response.failed', 'response.incomplete', 'response.cancelled'].includes(event.type)) throw Error()
       if (event.type === 'response.completed') {
@@ -35,6 +38,7 @@ function responses(model, input, session) {
         if (status !== 'completed' || error || !Array.isArray(output)) throw Error()
         const calls = [], messages = [], native = []
         for (const item of output) {
+          if (['incomplete', 'cancelled'].includes(item.status)) throw Error('AGENT_INCOMPLETE')
           if (item.type === 'reasoning') continue
           if (item.type === 'message') {
             messages.push(item)

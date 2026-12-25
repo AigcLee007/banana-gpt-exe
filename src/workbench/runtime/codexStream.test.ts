@@ -58,9 +58,12 @@ it('preserves split UTF-8, emits only visible assistant text and requires a matc
   expect(emitted.filter(x => x.delta).map(x => x.delta)).toEqual(['回复'])
   expect(state.result()).toEqual({ text: '回复', inputTokens: 15, outputTokens: 5, toolCalls: 0 })
   for (const frames of [
-    [delta], [delta, end([call])], [delta, end([message], { model: 'other' })],
-    [end([message], { status: 'incomplete' })], [{ type: 'response.failed' }],
+    [delta, end([call])], [delta, end([message], { model: 'other' })], [{ type: 'response.failed' }],
   ]) await expect(relay(session(), frames)).rejects.toThrow('BAD_AGENT_RESPONSE')
+  for (const frames of [
+    [delta], [end([message], { status: 'incomplete' })], [{ type: 'response.incomplete' }],
+    [{ type: 'response.cancelled' }], [end([{ ...call, status: 'incomplete' }])],
+  ]) await expect(relay(session(), frames)).rejects.toThrow('AGENT_INCOMPLETE')
 })
 
 it('requires an exact dynamic call, consumes its id once and refuses a second delivery', async () => {

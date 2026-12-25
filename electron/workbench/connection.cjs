@@ -111,7 +111,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     owner.toolScope = task ? new AbortController() : null
     owner.task = task?.id
     owner.project = task?.project
-    previous?.abort()
+    previous?.abort('task-change')
     release(owner)
   }
   function closeWorkspace() {

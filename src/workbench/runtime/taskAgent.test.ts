@@ -178,7 +178,7 @@ it('stops after a failed POST and refuses concurrent sends and late work from a 
     if (p.activity.length) conn.saveWorkspace(job.session, { ...data, active: 'b' })
   })
   await expect(conn.submitTask({ ...job, localId: 'dup', resume })).rejects.toThrow()
-  await expect(pending).rejects.toThrow('STALE_PROFILE')
+  await expect(pending).rejects.toThrow('AGENT_TASK_SWITCHED')
   expect(posts()).toHaveLength(2)
   expect(store().checkpoint('p', 't').status).not.toBe('done')
   expect(() => conn.taskProgress(job.session, 't')).toThrow()
@@ -261,7 +261,7 @@ it('preserves useful text and accumulated counts across a second interruption wi
     { type: 'message_start', message: { role: 'assistant', content: [], usage } },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '第一版已核对' } },
   ))
-  await expect(conn.submitTask(job)).rejects.toThrow('BAD_AGENT_RESPONSE')
+  await expect(conn.submitTask(job)).rejects.toThrow('AGENT_INCOMPLETE')
   const first = conn.taskProgress(job.session, job.task)
   expect(first).toMatchObject({ requests: 2, inputTokens: 11, outputTokens: 4 })
   expect(store().checkpoint('p', 't').partial).toBe('第一版已核对')

@@ -45,6 +45,14 @@ async function launch(profile) {
         const stream = (...frames) => new Response(frames.map(data => `data: ${JSON.stringify(data)}\n\n`).join(''),
           { headers: { 'content-type': 'text/event-stream', 'x-oneapi-request-id': `gateway-${id}` } })
         const usage = { input_tokens: 13, output_tokens: 7 }
+        if (frame.truncated && route.pathname === '/v1/messages') return stream(
+          { type: 'message_start', message: { role: 'assistant', content: [], usage } },
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text } },
+          { type: 'content_block_stop', index: 0 },
+          { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id, name: 'calculate', input: {} } },
+          { type: 'content_block_delta', index: 1,
+            delta: { type: 'input_json_delta', partial_json: '{"operation":"multiply","values":[6,7]}' } },
+          { type: 'content_block_stop', index: 1 })
         if (frame.interrupted && route.pathname === '/v1/messages') {
           const events = [
             { type: 'message_start', message: { role: 'assistant', content: [], usage } },
@@ -303,6 +311,26 @@ test('one account, three native agents, compaction, explicit grants, cancellatio
     await progress.locator('summary').filter({ hasText: '工具记录' }).click()
     assert.match(await progress.innerText(), /阅读历史.*第 5 轮回复/)
     await page.screenshot({ path: join(out, 'history.png') })
+    await select(claude)
+    await queue({ truncated: true, text: '已读到礼盒单价。' })
+    await next.send('试算当前礼盒成本')
+    await progress.getByRole('status').filter({ hasText: '已暂停' }).waitFor()
+    await page.locator('.ats-turn > small').filter({ hasText: '未完整返回' }).waitFor()
+    await page.locator('.ats-text').filter({ hasText: '已读到礼盒单价' }).waitFor()
+    assert.equal(await progress.getByText(/工具记录/).count(), 0)
+    assert.equal((await inspect()).posts.length, 5)
+    await page.screenshot({ path: join(out, 'incomplete.png') })
+    await queue({ hold: true })
+    await button('继续本轮').click()
+    await progress.getByText(/本轮累计 2 次请求/).waitFor()
+    await page.locator('.ats-project').hover()
+    await button('在本地工作区新建任务').click()
+    await page.locator('.ats-pages').getByText(/请查看资料中的配色/).click()
+    await page.locator('.ats-turn > small').filter({ hasText: '切换任务后已暂停' }).waitFor()
+    await progress.getByRole('status').filter({ hasText: '已暂停' }).waitFor()
+    assert.equal((await inspect()).posts.length, 6)
+    assert.equal((await inspect()).cancelled, 1)
+    await page.screenshot({ path: join(out, 'switched.png') })
   } catch (error) {
     await next.page.screenshot({ path: join(out, 'failure.png') }).catch(() => {})
     throw error

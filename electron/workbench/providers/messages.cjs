@@ -101,6 +101,8 @@ module.exports = function messages(model, input, session) {
           phase = 'between'
           return {}
         case 'message_delta':
+          if (session && phase === 'between' && ['max_tokens', 'model_context_window_exceeded', 'pause_turn'].includes(frame.delta?.stop_reason))
+            throw Error('AGENT_INCOMPLETE')
           if (phase !== 'between' || (!visible && !calls.length) || frame.delta?.stop_reason !== (calls.length ? 'tool_use' : 'end_turn')) throw Error()
           inputTokens = measuredInput(startUsage, frame.usage)
           outputTokens = frame.usage?.output_tokens
