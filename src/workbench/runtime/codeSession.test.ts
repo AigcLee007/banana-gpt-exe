@@ -83,6 +83,7 @@ async function setup(model = models[0]) {
 it.runIf(win)('runs the local test, edit, retest and undo loop with one confirmation per action and no model', async () => {
   const { root, job, store, conn, view, decide, manual, bodies, session, frame, allowed } = await setup()
   allowed.length = 0
+  writeFileSync(join(root, 'sum.test.js'), `require('node:test')('加法', () => require('node:assert/strict').equal(require('./sum').sum(2,3),5))\n`)
   const approvals: Pending[] = []
   const live: string[] = []
   const accept = ({ approval, liveCommand }: any) => {
@@ -106,7 +107,8 @@ it.runIf(win)('runs the local test, edit, retest and undo loop with one confirma
   expect(live.length).toBeGreaterThan(0)
   const { changes, commands } = await view({ kind: 'review' })
   expect(changes).toMatchObject([{ local: true, path, status: 'ready' }])
-  expect(commands).toMatchObject([{ local: true, exitCode: 0 }, { local: true, exitCode: 1 }])
+  expect(commands).toMatchObject([{ local: true, exitCode: 0, tests: { passed: 1 } },
+    { local: true, exitCode: 1, tests: { failed: 1, passed: 0 }, summary: expect.stringContaining('失败 1 项') }])
   expect(await conn.undoCode(session, 't', { selection: job.code.selection, runId: changes[0].runId, ids: [changes[0].id] }, frame))
     .toMatchObject([{ status: 'undone' }])
   expect(readFileSync(join(root, path), 'utf8')).toBe(before)

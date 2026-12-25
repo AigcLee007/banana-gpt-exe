@@ -124,23 +124,29 @@ function forModel(result) {
 
 // Node's text reporter is advisory. Only use a complete, internally consistent
 // footer from this run. An exit code remains independent of reported test counts.
-function nodeTests(stdout) {
-  const footer = /(?:^|\n)ℹ tests (\d+)\nℹ suites \d+\nℹ pass (\d+)\nℹ fail (\d+)\nℹ cancelled (\d+)\nℹ skipped (\d+)\nℹ todo (\d+)\nℹ duration_ms [\d.]+\n?$/.exec(stdout.replaceAll('\r\n', '\n'))
+function nodeTests(stdout, exitCode) {
+  const output = stdout.replaceAll('\r\n', '\n')
+  // The spec reporter appends assertion details after a failing summary.
+  const failures = exitCode === 1 ? output.lastIndexOf('\n\n✖ failing tests:\n') : -1
+  const report = failures < 0 ? output : output.slice(0, failures)
+  const footer = /(?:^|\n)ℹ tests (\d+)\nℹ suites \d+\nℹ pass (\d+)\nℹ fail (\d+)\nℹ cancelled (\d+)\nℹ skipped (\d+)\nℹ todo (\d+)\nℹ duration_ms [\d.]+\n?$/.exec(report)
   if (!footer) return null
   const counts = footer.slice(1).map(Number)
   const [total, passed, failed, cancelled, skipped, todo] = counts
-  if (!counts.every(Number.isSafeInteger) || total !== passed + failed + cancelled + skipped + todo) return null
+  if (!counts.every(Number.isSafeInteger) || total !== passed + failed + cancelled + skipped + todo ||
+      (failures >= 0 && !failed && !cancelled)) return null
   return { total, passed, failed, cancelled, skipped, todo }
 }
 function commandReport(result, range, testing) {
   const { files, skipped } = range
-  const tests = testing && !result.truncated ? nodeTests(result.stdout) : null
+  const tests = testing && !result.truncated ? nodeTests(result.stdout, result.exitCode) : null
   const incomplete = Boolean(skipped || result.truncated || result.cancelled || result.timedOut ||
     (testing && (!tests?.total || tests.skipped || tests.todo || tests.cancelled)))
   const details = [`复制 ${files} 个文件`]
   if (skipped) details.push(`跳过 ${skipped} 个文件`)
   if (testing) {
     details.push(!tests ? '测试数量未确认' : !tests.total ? '未发现测试' : `报告通过 ${tests.passed}/${tests.total} 项`)
+    if (tests?.failed) details.push(`失败 ${tests.failed} 项`)
     if (tests?.skipped) details.push(`跳过 ${tests.skipped} 项测试`)
     if (tests?.todo) details.push(`待办 ${tests.todo} 项`)
     if (tests?.cancelled) details.push(`取消 ${tests.cancelled} 项`)
