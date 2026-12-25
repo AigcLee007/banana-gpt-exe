@@ -139,12 +139,25 @@ function createAgentText(request, selection) {
         }
         return response
       }
+      let previousText = false
       async function turn(session) {
         const provider = classic ? classicTools(job) : providers[route.protocol](model, input, session)
         const response = await post(provider)
         if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
-          const result = await readStream(response, key, signal, session && !toolConfig.stream ? () => {} : publish, provider, !!session)
+          let emitted = false
+          const send = text => {
+            if (session && !toolConfig.stream) return
+            publish((!emitted && previousText ? '\n' : '') + text)
+            emitted = true
+          }
+          const result = await readStream(response, key, signal, send, provider, !!session)
           check()
+          // Some routes only supply assistant text in the terminal event.
+          // Keep the same round boundaries in both live and interrupted output.
+          if (session && result.text) {
+            if (!emitted) send(result.text)
+            previousText = true
+          }
           return result
         }
         if (!provider.json) {

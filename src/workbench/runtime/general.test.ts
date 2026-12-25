@@ -37,6 +37,42 @@ function authorize(request: Awaited<ReturnType<typeof setup>>['request'], respon
   request.mockResolvedValueOnce(Response.json({ data: [{ id: 'route' }] })).mockResolvedValueOnce(response)
 }
 
+it('keeps opaque Responses continuation and phase within the same tool run, without persisting hidden content', async () => {
+  const { conn, job, request, scope } = await setup('responses', true)
+  const reasoning = { type: 'reasoning', id: 'rs_local', summary: [{ text: 'hidden' }], encrypted_content: 'opaque' }
+  const message = { type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: '准备' }] }
+  const call = { type: 'function_call', name: 'lookup', call_id: 'a', arguments: '{}' }
+  authorize(request, events({ type: 'response.completed', response: { status: 'completed',
+    usage: { input_tokens: 5, output_tokens: 2 }, output: [reasoning, message, call] } }))
+  authorize(request, stream('responses', []))
+  const visible: string[] = []
+  const result = await conn.submitAgentText(job, (chunk: string) => visible.push(chunk), { ...config(scope), stream: true })
+  const body = JSON.parse(String(request.mock.calls.at(-1)![1].body))
+  expect(body.input.slice(-4, -1)).toEqual([
+    { type: 'reasoning', summary: [], encrypted_content: 'opaque' }, message, call,
+  ])
+  expect(result.text).toBe('准备\n完成')
+  expect(visible.join('')).toBe(result.text)
+  expect(JSON.stringify([visible, result])).not.toMatch(/hidden|opaque/)
+  authorize(request, stream('responses', []))
+  await conn.submitAgentText({ ...job, localId: 'next' }, undefined, config(scope))
+  expect(String(request.mock.calls.at(-1)![1].body)).not.toMatch(/hidden|opaque|rs_local/)
+})
+
+it('accepts an omitted args object for a Gemini zero-argument function and preserves the original signed part', async () => {
+  const { conn, job, request, scope } = await setup('gemini', true)
+  const part = { functionCall: { name: 'lookup' }, thoughtSignature: 'same-turn' }
+  authorize(request, events({ candidates: [{ content: { parts: [part] }, finishReason: 'STOP' }],
+    usageMetadata: { promptTokenCount: 2, totalTokenCount: 3 } }))
+  authorize(request, stream('gemini', []))
+  const options = config(scope)
+  await conn.submitAgentText(job, undefined, options)
+  expect(options.execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'lookup', args: {} }), expect.anything())
+  const body = JSON.parse(String(request.mock.calls.at(-1)![1].body))
+  expect(body.contents.at(-2).parts).toEqual([part])
+  expect(body.contents.at(-1).parts[0].functionResponse).not.toHaveProperty('id')
+})
+
 const tools = [{ name: 'lookup', description: 'lookup', parameters: { type: 'object' } }]
 const config = (scope: AbortSignal) => ({ scope, tools, execute: vi.fn(async ({ id }: { id: string }) => ({ value: id })) })
 function stream(protocol: string, ids: string[], incomplete = false, omitUsage = false) {

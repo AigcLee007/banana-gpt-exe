@@ -40,7 +40,8 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
           return part.text
         }).join('')
         parts.push(text)
-        history.push({ role: 'assistant', content: text })
+        history.push({ role: 'assistant', content: text,
+          ...(['commentary', 'final_answer'].includes(item.phase) && { phase: item.phase }) })
       } else if (item.type === 'function_call') {
         const { call_id: id, name, arguments: raw } = item
         if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(id) || seen.has(id) ||

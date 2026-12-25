@@ -31,7 +31,9 @@ module.exports = function gemini(model, input, session) {
           if (part?.thoughtSignature !== undefined && typeof part.thoughtSignature !== 'string') throw Error()
           native.push(part)
           if (part?.functionCall) {
-            const { name, args, id } = part.functionCall
+            // Empty argument objects may be omitted. Keep the signed part
+            // unchanged and still validate the input against the local schema.
+            const { name, args = {}, id } = part.functionCall
             if (Object.keys(part).some(k => !['functionCall', 'thoughtSignature'].includes(k)) ||
                 Object.keys(part.functionCall).some(k => !['name', 'args', 'id'].includes(k)) ||
                 !session.tools.some(tool => tool.name === name) || !args || typeof args !== 'object' ||

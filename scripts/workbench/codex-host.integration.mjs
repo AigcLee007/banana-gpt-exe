@@ -213,14 +213,21 @@ test('credential checks run before text reaches the CLI or callers, including a 
 })
 
 test('preserves message boundaries and embedded newlines over a native function round', async () => {
-  const deltas = [], responses = [completed({ ...answer, content: [{ type: 'output_text', text: '第\n一步' }] }, call),
+  const reasoning = { type: 'reasoning', id: 'rs_test', summary: [{ text: 'private' }], encrypted_content: 'opaque' }
+  const deltas = [], bodies = [], responses = [completed(reasoning,
+    { ...answer, phase: 'commentary', content: [{ type: 'output_text', text: '第\n一步' }] }, call),
     completed(answer)]
   const result = await run({
     publish: text => deltas.push(text),
-    forward: async () => events(responses.shift()),
+    forward: async body => { bodies.push(body); return events(responses.shift()) },
   })
   assert.equal(result.text, '第\n一步\n已找到')
   assert.equal(deltas.join(''), result.text)
+  assert.deepEqual(bodies[1].input.slice(-4, -2), [
+    { type: 'reasoning', encrypted_content: 'opaque', summary: [] },
+    { role: 'assistant', content: '第\n一步', phase: 'commentary' },
+  ])
+  assert.doesNotMatch(JSON.stringify([deltas, result]), /private|opaque/)
 })
 
 test('the real task runner rechecks access, pauses on revocation and only resumes from an explicit checkpoint', async t => {

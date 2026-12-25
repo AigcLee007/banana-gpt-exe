@@ -39,7 +39,12 @@ function responses(model, input, session) {
         const calls = [], messages = [], native = []
         for (const item of output) {
           if (['incomplete', 'cancelled'].includes(item.status)) throw Error('AGENT_INCOMPLETE')
-          if (item.type === 'reasoning') continue
+          if (item.type === 'reasoning') {
+            if (typeof item.encrypted_content === 'string') native.push({
+              type: 'reasoning', encrypted_content: item.encrypted_content, summary: [],
+            })
+            continue
+          }
           if (item.type === 'message') {
             messages.push(item)
             native.push(item)
