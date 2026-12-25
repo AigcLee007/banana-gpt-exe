@@ -5,6 +5,10 @@ import type { TextTask, WorkspaceData } from './runtime/contracts'
 import './projectTree.css'
 
 type Kind = 'project' | 'task'
+function matchesTask(task: TextTask, keyword: string) {
+  return taskTitle(task).toLowerCase().includes(keyword) || task.draft.toLowerCase().includes(keyword) ||
+    task.turns.some(turn => turn.prompt.toLowerCase().includes(keyword) || turn.answer.toLowerCase().includes(keyword))
+}
 type Props = {
   data: WorkspaceData
   select: (id: string) => void
@@ -58,7 +62,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
     const all = groups.get(project.id) ?? []
     const match = project.name.toLowerCase().includes(keyword)
     const tasks = !filtering ? all : all.filter(t => {
-      if (!match && !taskTitle(t).toLowerCase().includes(keyword)) return false
+      if (!match && !matchesTask(t, keyword)) return false
       if (filter === '草稿') return !!t.draft.trim()
       if (filter === '有回复') return t.turns.some(turn => !!turn.answer.trim())
       return true
@@ -69,7 +73,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   const archiveKey = archiveQuery.trim().toLowerCase()
   const matchingProjects = hidden.filter(p => p.name.toLowerCase().includes(archiveKey))
   const matchingTasks = archived.filter(t => projects.get(t.project)?.toLowerCase().includes(archiveKey)
-    || taskTitle(t).toLowerCase().includes(archiveKey))
+    || matchesTask(t, archiveKey))
   const expandAll = results.some(({ project }) => folded.includes(project.id))
   const recent = available.filter(t => !t.archived && t.opened && (t.title || t.draft || t.turns.length))
     .sort((a, b) => b.opened! - a.opened!).slice(0, 5)
@@ -103,16 +107,23 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
       <button className="ats-icon" aria-label="新建项目" onClick={() => edit('project')}><Icon name="plus" /></button>
     </div>
     {search !== undefined && <div className="ats-tree-filters">
-      <input autoFocus type="search" aria-label="搜索项目或任务" placeholder="项目名或任务标题" value={search}
+      <input autoFocus type="search" aria-label="搜索项目或任务" placeholder="项目、任务、草稿或对话" value={search}
         onChange={e => changeSearch(e.target.value)} onKeyDown={e => {
           e.stopPropagation()
           if (e.key === 'Escape' && !e.nativeEvent.isComposing) changeSearch()
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && keyword) {
+            const first = results.find(row => row.tasks.length)?.tasks[0]
+            if (first) { open(first); changeSearch() }
+          }
         }} />
       <div role="group" aria-label="按任务状态筛选">
         {['全部', '草稿', '有回复'].map(label => <button key={label} aria-pressed={filter === label}
           onClick={() => { setFilter(label); changeSearch(search) }}>{label}</button>)}
       </div>
       {!results.length && <small role="status">没有匹配的项目或任务</small>}
+      {keyword && results.some(row => row.tasks.length) && <small role="status">
+        匹配 {results.reduce((total, row) => total + row.tasks.length, 0)} 个任务 · 回车打开首项
+      </small>}
     </div>}
     {editing && <form className="ats-create" onKeyDown={e => {
       e.stopPropagation()

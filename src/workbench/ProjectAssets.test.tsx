@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { readProjectOriginal } from './media/original'
 import { dbTransaction } from '../lib/db'
 import { ProjectAssets } from './ProjectAssets'
+import { ProjectLibrary } from './ProjectLibrary'
 import { restoreAssetMetadata } from './media/history'
 
 vi.mock('./media/original', () => ({ readProjectOriginal: vi.fn() }))
@@ -23,6 +24,46 @@ function setup() {
   return { host, render, click, root }
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks() })
+
+it('searches later groups, verifies originals on their source group and isolates saved favorites', async () => {
+  const { host, click, root } = setup()
+  const first = { ...link, assetId: 'first', storageId: 'first' }
+  list.mockImplementation(async (_session, _task, group) => group === 0
+    ? { items: [first], more: true } : { items: [link], more: false })
+  vi.mocked(restoreAssetMetadata).mockImplementation(async row => ({ ...item, ...row, width: row === first ? 640 : 320 }))
+  vi.mocked(readProjectOriginal).mockImplementation(async (_row, check) => { await check(); return null })
+  const render = (owner: string) => act(async () => root.render(<ProjectLibrary project="p" owner={owner}>
+    <ProjectAssets session="s" task="t" projectId="p" />
+  </ProjectLibrary>))
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(250) })
+  vi.useFakeTimers()
+  try {
+    await render('alice')
+    await click('下一组素材')
+    await click('收藏')
+    await render('bob')
+    await click('只看收藏')
+    await settle()
+    expect(host.querySelector('figure')).toBeNull()
+    await render('alice')
+    await click('只看收藏')
+    await settle()
+    expect(host.textContent).toContain('320 × 180')
+    expect(host.textContent).not.toContain('640 × 180')
+    await click('预览视频')
+    expect(list).toHaveBeenLastCalledWith('s', 't', 1)
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click')
+    await act(async () => host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+    await click('下载 ZIP')
+    expect(host.textContent).toContain('下载未完成')
+    expect(save).not.toHaveBeenCalled()
+    save.mockRestore()
+  } finally {
+    act(() => root.unmount())
+    vi.useRealTimers()
+    localStorage.clear()
+  }
+})
 
 it('retries a failed page and keeps available assets when a local record is missing', async () => {
   const { host, render, click, root } = setup()

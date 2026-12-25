@@ -113,3 +113,15 @@ it('finds collapsed task titles, protects hidden running tasks and restores the 
   expect(host.textContent).not.toContain('MV 开头')
   expect(host.textContent).toContain('海报')
 })
+
+it('finds draft and answer contents, then opens the first result on Enter', () => {
+  const handlers = render()
+  click('搜索')
+  type('ABC')
+  expect(host.textContent).toContain('海报')
+  type('好')
+  expect(host.textContent).toContain('MV 开头')
+  act(() => { host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  expect(handlers.select).toHaveBeenCalledWith('2')
+  expect(host.querySelector('input')).toBeNull()
+})

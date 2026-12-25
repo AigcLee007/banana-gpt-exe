@@ -5,9 +5,10 @@ import { dbTransaction } from '../lib/db'
 import { useEffect, useRef, useState } from 'react'
 import { restoreAssetMetadata } from './media/history'
 import { readProjectOriginal } from './media/original'
+import { matchesLibrary, Organize, useLibrary } from './ProjectLibrary'
 
 type Asset = NonNullable<Awaited<ReturnType<typeof restoreAssetMetadata>>>
-type Page = { items: Asset[], missing: number, more: boolean }
+type Page = { items: (Asset & { group: number })[], missing: number, more: boolean }
 
 type Scope = { create?: CreateFromText, editPhoto?: (image: ImageBitmap) => void, session: string, task: string, projectId: string }
 
@@ -181,7 +182,8 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
 }
 
 export function ProjectAssets(scope: Scope) {
-  return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId])} {...scope} />
+  const library = useLibrary()
+  return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId, library?.query.trim(), library?.favorite])} {...scope} />
 }
 
 function RemoveLink({ session, task, projectId, assetId, done }: Scope & { assetId: string, done: () => void }) {
@@ -203,6 +205,10 @@ function RemoveLink({ session, task, projectId, assetId, done }: Scope & { asset
 }
 
 function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
+  const library = useLibrary()
+  const query = library?.query.trim() ?? ''
+  const favorite = !!library?.favorite
+  const search = query || favorite ? library?.notes : undefined
   const [filter, setFilter] = useState<'all' | Asset['storage']>('all')
   const [picking, setPicking] = useState(false)
   const [selected, select] = useState<string>()
@@ -217,18 +223,44 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
     const controller = new AbortController()
     const { signal } = controller
     async function load() {
-      const links = await window.workbench!.listProjectAssets(session, task, index)
-      const items: Asset[] = []
-      for (const link of links.items) {
+      const items: Page['items'] = []
+      const seen = new Set<string>()
+      let missing = 0, skip = index * 12
+      for (let group = search ? 0 : index; !signal.aborted; group++) {
+        const links = await window.workbench!.listProjectAssets(session, task, group)
+        const before = seen.size
+        for (const link of links.items) {
+          if (signal.aborted) return
+          if (link.projectId !== projectId || link.removedAt != null) continue
+          if (search && seen.has(link.assetId)) continue
+          seen.add(link.assetId)
+          const id = `media:${link.assetId}`
+          if (favorite && !search?.get(id)?.favorite) continue
+          const asset = await restoreAssetMetadata(link, projectId, signal, true).catch(() => null)
+          if (signal.aborted) return
+          if (!asset) { missing++; continue }
+          if (search) {
+            const description = `${asset.storage === 'images' ? '图片' : '视频'} ${asset.mime} ${asset.width}x${asset.height}`
+            if (!matchesLibrary(search, id, query, favorite, description)) continue
+            if (skip > 0) { skip--; continue }
+            if (items.length === 12) return setPage({ items, missing, more: true })
+          }
+          items.push({ ...asset, group })
+        }
         if (signal.aborted) return
-        const asset = await restoreAssetMetadata(link, projectId, signal, true).catch(() => null)
-        if (asset) items.push(asset)
+        if (!search || !links.more) return setPage({ items, missing, more: links.more })
+        if (seen.size === before) throw Error('No progress')
       }
-      if (!signal.aborted) setPage({ items, missing: links.items.length - items.length, more: links.more })
     }
-    load().catch(() => { if (!signal.aborted) setPage('error') })
+    const start = () => load().catch(() => { if (!signal.aborted) setPage('error') })
+    if (!search) void start()
+    else {
+      setPage(undefined)
+      const timer = setTimeout(start, 180)
+      return () => { clearTimeout(timer); controller.abort() }
+    }
     return () => controller.abort()
-  }, [session, task, projectId, index, revision])
+  }, [session, task, projectId, index, revision, query, favorite, search])
   function show(next: number) {
     select(undefined)
     setPage(undefined)
@@ -287,6 +319,7 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
     {picking ? <LocalPicker session={session} task={task} projectId={projectId} done={(target, added) => {
       setPicking(false)
       if (target != null) {
+        if (search) { library?.setQuery(''); library?.setFavorite(false) }
         setFilter('all')
         setReport(added ? '已添加到当前项目' : '当前项目已有这项素材')
         show(target)
@@ -298,33 +331,50 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
     {report && <div role="status">{report}</div>}
     <div role="status">
       {!page ? '正在读取项目素材…' : page === 'error' ? '读取失败，请刷新重试。' :
-        page.missing ? `本组有 ${page.missing} 项素材暂不可用` : !page.items.length ? (index ? '本组已清空' : '当前项目暂无绑定素材') : null}
+        page.missing ? `${search ? '检索时有' : '本组有'} ${page.missing} 项素材暂不可用` :
+        !page.items.length ? (index ? '本组已清空' : search ? '没有匹配的项目素材' : '当前项目暂无绑定素材') : null}
     </div>
     {!!result?.missing && <p>原件可能已移除、访问受限或无法读取。请核对本机库后刷新，项目引用仍保留。</p>}
     {result && (result.items.length > 0 || index > 0 || result.more) && <div role="group" aria-label="筛选本组素材" className="ats-folder-buttons">
-      <span>第 {index + 1} 组</span>
+      <span>{search && '全项目匹配 · '}第 {index + 1} 组</span>
       {(['all', 'images', 'media'] as const).map(mode => <button key={mode} disabled={checking}
         aria-pressed={filter === mode} onClick={() => { select(undefined); setFilter(mode) }}>
         {mode === 'all' ? '本组全部' : mode === 'images' ? '只看图片' : '只看视频'} · {result.items.filter(item => mode === 'all' || item.storage === mode).length}
       </button>)}
     </div>}
     {result && result.items.length > 0 && !visible?.length && <p role="status">本组没有匹配的素材，请切换类型或翻组。</p>}
-    {visible?.map(asset => <figure key={asset.assetId}>
+    {visible?.map(asset => {
+      const id = `media:${asset.assetId}`
+      const alias = library?.notes.get(id)?.name
+      const kind = asset.storage === 'images' ? '图片' : '视频'
+      return <figure key={asset.assetId}>
       <Cover preview={asset.preview} />
-      <figcaption>{asset.storage === 'images' ? '图片' : '视频'} · {asset.width} × {asset.height}
+      <figcaption>{alias && <strong>{alias}<br /></strong>}{kind} · {asset.width} × {asset.height}
         {asset.durationMs != null && ` · ${asset.durationMs / 1000} 秒`}</figcaption>
       <button disabled={checking} aria-expanded={selected === asset.assetId} onClick={() => select(selected === asset.assetId ? undefined : asset.assetId)}>
         {selected === asset.assetId ? '收起预览' : asset.storage === 'images' ? '查看原图' : '预览视频'}
       </button>
+      <Organize id={id} label={alias || kind} read={async signal => {
+        const original = await readProjectOriginal({ ...asset, projectId },
+          () => window.workbench!.listProjectAssets(session, task, asset.group), signal)
+        if (!original || signal.aborted) return null
+        const blob = typeof original === 'string'
+          ? new Blob([Uint8Array.from(atob(original.split(',')[1]), ch => ch.charCodeAt(0))], { type: original.slice(5).split(';')[0] })
+          : original
+        const ext = blob.type.split(';')[0].split('/')[1]
+        return { blob, name: `${alias || kind}.${ext === 'quicktime' ? 'mov' : ext}` }
+      }} />
       {selected === asset.assetId && <>
-        <Original create={create} editPhoto={editPhoto} asset={asset} session={session} task={task} projectId={projectId} index={index} />
+        <Original create={create} editPhoto={editPhoto} asset={asset} session={session} task={task} projectId={projectId} index={asset.group} />
         {window.workbench?.removeProjectAsset && <RemoveLink session={session} task={task} projectId={projectId}
           assetId={asset.assetId} done={() => {
+            library?.choose(id)
+            library?.update(id)
             setReport('已移出项目，本机原件保留')
             show(index > 0 && result?.items.length === 1 && !result.more ? index - 1 : index)
           }} />}
       </>}
-    </figure>)}
+    </figure>})}
     <div className="ats-folder-buttons">
       {index > 0 && <button disabled={checking} onClick={() => show(index - 1)}>上一组素材</button>}
       {result?.more && <button disabled={checking} onClick={() => show(index + 1)}>下一组素材</button>}

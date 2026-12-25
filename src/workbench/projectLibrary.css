@@ -1,0 +1,10 @@
+#atstudio .ats-organizer .ats-folder-buttons input { flex:1 1 155px; }
+#atstudio .ats-organize { width:100%; font-size:var(--xs); }
+#atstudio .ats-organize form { display:grid; gap:6px; padding:8px; background:var(--soft); border-radius:8px; }
+#atstudio .ats-organize label { display:flex; gap:5px; align-items:center; cursor:pointer; }
+#atstudio .ats-organize input[type=checkbox] { flex:none; accent-color:var(--ac); }
+#atstudio .ats-library .ats-organize .ats-folder-buttons { gap:6px; margin:4px 0; }
+#atstudio .ats-library .ats-organize .ats-folder-buttons button { margin:0; padding:4px 8px; background:var(--bg); color:var(--sub); overflow-wrap:anywhere; }
+#atstudio .ats-library .ats-organize button[aria-pressed=true], #atstudio .ats-organizer button[aria-pressed=true] { color:var(--ac); background:var(--lav); }
+#atstudio .ats-project-assets figure:has(.ats-organize) { border-top:1px solid var(--line); padding-top:12px; gap:6px; }
+#atstudio .ats-project-assets figcaption { overflow-wrap:anywhere; }

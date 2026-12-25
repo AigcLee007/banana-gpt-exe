@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { DocumentEntry, ProjectDocument } from './runtime/contracts'
 import type { CreateFromText } from './DialogueActions'
 import './projectDocuments.css'
+import { matchesLibrary, Organize, useLibrary } from './ProjectLibrary'
 
 type Props = {
   session: string
@@ -11,6 +12,7 @@ type Props = {
   create: CreateFromText
 }
 export function ProjectDocuments({session,project,task,append,create}:Props) {
+  const library = useLibrary()
   const [entries,setEntries] = useState<DocumentEntry[]>([])
   const [opened,setOpened] = useState<ProjectDocument>()
   const [removing,setRemoving] = useState(false)
@@ -31,7 +33,13 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
         if (id !== serial.current) return
         await bridge.projectDocuments(session,task,project,{kind:'add',name:file.name,text})
       }
-      if (remove) await bridge.projectDocuments(session,task,project,{kind:'remove',ref:remove})
+      if (remove) {
+        const removed = await bridge.projectDocuments(session,task,project,{kind:'remove',ref:remove})
+        if (!removed) throw Error()
+        if (id !== serial.current) return
+        library?.choose(`doc:${remove}`)
+        library?.update(`doc:${remove}`)
+      }
       if (id !== serial.current) return
       setOpened(undefined)
       const rows = await bridge.projectDocuments(session,task,project,{kind:'list'})
@@ -61,6 +69,8 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
     link.download = item.name
     try {link.click()} finally {setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
   }
+  const rows = entries.filter(item => !library || matchesLibrary(library.notes, `doc:${item.ref}`,
+    library.query, library.favorite, `文件 文本 ${item.name}`))
   return <section aria-label="项目文件" className="ats-task-snippets ats-documents">
     <h3>项目文件 · {entries.length} / 40</h3>
     <input hidden ref={input} type="file" aria-label="导入项目文件" accept=".txt,.md,.csv,.json" onChange={e=>{
@@ -74,10 +84,19 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
     </div>
     <p>TXT、MD、CSV、JSON · UTF-8 · 每份最多 128 KB。副本保存在本机，仅加入草稿后才会随消息发送。</p>
     {error && <small role="alert">{error}</small>}
-    {entries.map(item=><div key={item.ref}>
+    {!!entries.length && !rows.length && <small role="status">没有匹配的项目文件</small>}
+    {rows.map(item=>{
+      const id = `doc:${item.ref}`
+      const alias = library?.notes.get(id)?.name
+      return <div key={item.ref}>
       <button className="ats-doc-row" disabled={pending} aria-expanded={opened?.ref===item.ref} onClick={()=>void open(item.ref)}>
-        <span className="truncate">{item.name}</span><small>{item.length} 字符</small>
+        <span className="truncate">{alias && `${alias} · `}{item.name}</span><small>{item.length} 字符</small>
       </button>
+      <Organize id={id} label={alias || item.name} read={async signal => {
+        const doc = await bridge.projectDocuments(session,task,project,{kind:'read',ref:item.ref})
+        if (signal.aborted || doc.ref !== item.ref) return null
+        return { name: doc.name, blob: new Blob([doc.text], {type:'text/plain;charset=utf-8'}) }
+      }} />
       {opened?.ref===item.ref && <>
         <pre>{opened.text}</pre>
         <div className="ats-folder-buttons">
@@ -91,6 +110,6 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
           </>}
         </div>
       </>}
-    </div>)}
+    </div>})}
   </section>
 }
