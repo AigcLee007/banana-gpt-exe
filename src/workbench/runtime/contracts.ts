@@ -49,6 +49,7 @@ export type ProjectDocument = { ref:string; name:string; text:string; created:nu
 export type DocumentEntry = Omit<ProjectDocument,'text'> & { length:number }
 export type DocumentAction = {kind:'list'} | {kind:'read'|'remove'; ref:string} | {kind:'add'; name:string; text:string}
 export interface WorkbenchBridge {
+  creationDraft(session:string, task:string, project:string, kind:'image'|'video'|'plan', value?:string): Promise<string|null>
   projectDocuments<A extends DocumentAction>(session:string, task:string, project:string, action:A):
     Promise<A extends {kind:'list'} ? DocumentEntry[] : A extends {kind:'read'} ? ProjectDocument : A extends {kind:'remove'} ? boolean : string>
   imageAccount(): Promise<{accountId:string; mask:string}>

@@ -1250,6 +1250,12 @@ it('keeps text documents encrypted across restarts, isolated by account and acti
   await a.connect(key)
   const {session} = a.openWorkspace()
   a.saveWorkspace(session,data)
+  const draft = (text?:string) => a.creationDraft(session,'t','p','image',text)
+  draft('private draft content')
+  expect(readFileSync(filename).includes('private draft content')).toBe(false)
+  expect(() => draft(key)).toThrow('BAD_REQUEST')
+  expect(() => draft('sk-secret123456')).toThrow('BAD_REQUEST')
+  expect(a.creationDraft(session,'t','p','video')).toBeNull()
   const act = (action:unknown) => a.projectDocuments(session,'t','p',action)
   const add = {kind:'add',name:'notes.md',text:'private document content'}
   for (const patch of [{name:'../a.txt'},{name:'a.html'},{text:key},{text:'x'.repeat(131073)},{text:'\0'}]) {
@@ -1260,16 +1266,19 @@ it('keeps text documents encrypted across restarts, isolated by account and acti
   expect(readFileSync(filename).includes(add.text)).toBe(false)
   a.saveWorkspace(session,{...data,active:'u'})
   expect(() => act({kind:'read',ref})).toThrow('STALE_PROFILE')
+  expect(() => draft()).toThrow('STALE_PROFILE')
   expect(a.projectDocuments(session,'u','q',{kind:'remove',ref})).toBe(false)
   await a.connect('other-for-tests-1234')
   const next = a.openWorkspace().session
   a.saveWorkspace(next,data)
+  expect(a.creationDraft(next,'t','p','image')).toBeNull()
   expect(a.projectDocuments(next,'t','p',{kind:'list'})).toEqual([])
   a.close()
   const b = start()
   await b.connect(key)
   const reopened = b.openWorkspace().session
   b.saveWorkspace(reopened,data)
+  expect(b.creationDraft(reopened,'t','p','image')).toBe('private draft content')
   expect(b.projectDocuments(reopened,'t','p',{kind:'read',ref}).text).toBe(add.text)
   expect(b.projectDocuments(reopened,'t','p',{kind:'remove',ref})).toBe(true)
   expect(b.projectDocuments(reopened,'t','p',{kind:'list'})).toEqual([])

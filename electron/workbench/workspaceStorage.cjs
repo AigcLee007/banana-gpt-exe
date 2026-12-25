@@ -252,8 +252,25 @@ function workspaceStorage(db, storage, scope, key) {
     if (!inserted.changes) throw Error('BAD_REQUEST')
     return ref
   }
+  function creationDraft(project, task, kind, value) {
+    if (!id(project) || !id(task) || !['image','video','plan'].includes(kind)) throw Error('BAD_REQUEST')
+    db.exec('CREATE TABLE IF NOT EXISTS creation_drafts(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL)')
+    const ref = createHmac('sha256', seed).update(JSON.stringify([owner,project,task,kind])).digest('hex')
+    if (value === undefined) {
+      const row = db.prepare('SELECT sealed FROM creation_drafts WHERE ref=?').get(ref)
+      if (!row) return null
+      const saved = JSON.parse(unseal(row.sealed))
+      if (saved.ref !== ref) throw Error('CREDENTIAL_UNAVAILABLE')
+      return saved.value
+    }
+    if (typeof value !== 'string' || Buffer.byteLength(value) > 300000 || value.includes(key) ||
+        /\b(?:sk-[\w-]{8,}|bearer\s+\S+|api[_-]?key\b|data:(?:image|video)\/)/i.test(value)) throw Error('BAD_REQUEST')
+    if (!value) db.prepare('DELETE FROM creation_drafts WHERE ref=?').run(ref)
+    else db.prepare('INSERT OR REPLACE INTO creation_drafts VALUES(?,?)').run(ref, seal(JSON.stringify({ref,value})))
+    return null
+  }
   // Opaque renderer namespace for local media. Never accept it as a main-process grant.
   const mediaPartition = createHmac('sha256', seed).update('local-media:' + owner).digest('hex')
-  return { read, write, writeDraft, writeReply, mediaPartition, documents }
+  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft }
 }
 module.exports = { workspaceStorage }

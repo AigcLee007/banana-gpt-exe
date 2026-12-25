@@ -183,6 +183,11 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       workspace.generated.delete(key)
       return expiry > Date.now()
     },
+    creationDraft(session, task, project, kind, value) {
+      const storage = activeStorage(session)
+      if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
+      return storage.creationDraft(project, task, kind, value)
+    },
     projectDocuments(session, task, project, action) {
       const storage = activeStorage(session)
       if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')

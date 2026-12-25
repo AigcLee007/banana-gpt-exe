@@ -1,4 +1,4 @@
-export type Launch = { prompt: string; image?: File; nonce: string }
+export type Launch = { prompt: string; image?: File; nonce: string; restore?: boolean; stepId?: string }
 export type CreationProps = {
   session: string
   project: string

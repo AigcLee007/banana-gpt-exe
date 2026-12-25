@@ -167,6 +167,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'chooseProject',
     'connect',
     'connectionStatus',
+    'creationDraft',
     'decide',
     'disconnect',
     'downloadH3',
