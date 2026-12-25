@@ -47,6 +47,7 @@ const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RES
   'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_SERVICE_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE'])
 
 function registerConnection(ipc, getMain, getConnection) {
+  const streams = new Map()
   const empty = args => args.length === 0
   const task = args => args.length === 2 && validId(args[0]) && validLocalId(args[1])
   const actions = {
@@ -118,10 +119,10 @@ function registerConnection(ipc, getMain, getConnection) {
           const assetId = (storage === 'images' ? 'image:' : 'media:') + id
           return await getConnection().bindProjectAsset(session, task, project, assetId, async () => {
             const { verifyLocal } = require('./media/verify.cjs')
-            const asset = await verifyLocal(frame, storage, id, digest)
+            const asset = await verifyLocal(frame, storage, id, digest, granted?.signal ? {owner:granted.owner, project} : undefined)
             if (!trusted(event, getMain()) || event.senderFrame !== frame) throw Error('STALE_PROFILE')
             return asset
-          })
+          }, granted)
         }
         if (method === 'submitAgentText') {
           const frame = event.senderFrame
@@ -133,14 +134,27 @@ function registerConnection(ipc, getMain, getConnection) {
         }
         if (['submitImage','nextImage','downloadH3'].includes(method)) {
           const connection = getConnection()
-          const scope = connection.generationScope?.()
+          const id = method === 'submitImage' ? args[0].localId : args[0]
+          let scope = method === 'nextImage' ? streams.get(id) : connection.generationScope?.()
+          if (method === 'submitImage' && args[0].origin) {
+            const {origin, ...job} = args[0]
+            scope = connection.queueOrigin(origin)
+            args[0] = job
+          }
           const result = await connection[method](...args)
+          if (method !== 'downloadH3') {
+            if (result?.partial) streams.set(id,scope)
+            else streams.delete(id)
+            if (streams.size > 64) streams.delete(streams.keys().next().value)
+          }
           if (scope && !result?.partial) {
             if (result?.b64) connection.rememberGenerated(scope, 'images', Buffer.from(result.b64, 'base64'))
+            for (const frame of result?.images ?? []) connection.rememberGenerated(scope, 'images', Buffer.from(frame.b64, 'base64'))
             if (result?.bytes) connection.rememberGenerated(scope, 'media', result.bytes)
           }
           return result
         }
+        if (method === 'cancelImage') streams.delete(args[0])
         return await getConnection()[method](...args)
       } catch (error) {
         throw Error(publicErrors.has(error?.message) ? error.message : 'CONNECTION_FAILED')

@@ -156,7 +156,7 @@ function Editor(scope: VideoCreatorProps) {
   const [allowPublicUpload, setAllowPublicUpload] = useState(false)
   const publicUpload = !!model.referenceUpload && (multi ? !!refs.length : !!first)
   const limit = model.maxPromptChars ?? 7000
-  const [params, setParams] = useState(() => normalizeVideoParams({ duration: 5 }, model.model, 't2v'))
+  const [params, setParams] = useState(() => normalizeVideoParams({ duration: Number.isInteger(launch?.seconds) ? launch!.seconds! : 5 }, model.model, launch?.image ? 'i2v' : 't2v'))
   useCreationDraft(scope, 'video', { model: model.adapter === 'h3' ? undefined : model.model, prompt, params, multi, hasFiles: missing || (multi ? !!refs.length : !!first) }, saved => {
     if (typeof saved.prompt !== 'string' || !Number.isFinite(saved.params?.duration) || !canPersistDraft(useStore.getState().settings, saved.prompt)) return
     const restored = workbenchVideoModel(saved.model ?? 'MiniMax-H3')
@@ -334,6 +334,7 @@ function Editor(scope: VideoCreatorProps) {
         </div>}
         <div className="av-options">
           <label>清晰度<select value={params.resolution} onChange={e => update({ resolution: e.target.value as VideoParams['resolution'] })}>{model.resolutions.filter(v => model.adapter !== 'grok' || v !== '1080p').map(v => <option key={v} value={v}>{formatVideoResolution(v)}</option>)}</select></label>
+          {launch?.seconds && launch.seconds!==params.duration && <small>计划时长 {launch.seconds} 秒，本次以所选 {params.duration} 秒计费。</small>}
           <label>时长<select value={params.duration} onChange={e => update({ duration: Number(e.target.value) })}>{Array.from({ length: duration.max - duration.min + 1 }, (_, i) => duration.min + i).map(v => <option key={v} value={v}>{v} 秒</option>)}</select></label>
           <label>画面比例<select value={params.aspectRatio} onChange={e => update({ aspectRatio: e.target.value })}>{model.aspectRatios.map(v => <option key={v} value={v}>{ratio(v)}</option>)}</select></label>
           <label>数量<select value={params.n} onChange={e => update({ n: Number(e.target.value) })}>{(model.fixedQuantity ? [1] : [1, 2, 4]).map(n => <option key={n} value={n}>{n} 条</option>)}</select></label>

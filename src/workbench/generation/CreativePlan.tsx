@@ -111,7 +111,7 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
     }
   }
   async function run(step: Step) {
-    if (busy || !valid(step.prompt)) return
+    if (plan.paused || busy || !valid(step.prompt)) return
     setBusy(true)
     warn('')
     try {
@@ -199,6 +199,10 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
         </div>
         {(!valid(goal) || goal.length > 4000) && <p role="alert">请移除敏感信息并将目标缩短到 4000 字以内。</p>}
         {error && <p role="alert">{error}</p>}
+        {!!plan.steps.length && <div className="wb-tools">
+          <button disabled={busy || review} onClick={()=>setPlan({...plan,paused:!plan.paused})}>{plan.paused?'继续计划':'暂停计划'}</button>
+          <small>{plan.paused?'已暂停新步骤，已提交任务可在任务中心管理。':`预计 ${plan.steps.reduce((n,s)=>n+(s.count??1),0)} 次生成，实际费用以各步骤所选模型为准。`}</small>
+        </div>}
         {show &&
           plan.steps.map((step, i) => {
             const ids = outputs(step.id)
@@ -222,6 +226,11 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                         ? ' · 视频生成中'
                         : ' · 待核对'}
                 </small>
+                {isImage ? <label> 数量 <select aria-label={`步骤 ${i+1} 数量`} disabled={busy || review} value={step.count??1} onChange={e=>edit(step.id,{count:Number(e.target.value)})}>
+                  {[1,2,3,4].map(n=><option key={n} value={n}>{n} 张</option>)}</select></label> :
+                  <label> 时长 <select aria-label={`步骤 ${i+1} 时长`} disabled={busy || review} value={step.seconds??''} onChange={e=>edit(step.id,{seconds:Number(e.target.value)||undefined})}>
+                  <option value="">模型默认</option>{Array.from({length:30},(_,n)=><option key={n} value={n+1}>{n+1} 秒</option>)}</select></label>}
+                {!!done && <small> 再次执行将产生新请求</small>}
                 {!isImage && (
                   <label>
                     {' '}
@@ -278,7 +287,7 @@ export function CreativePlan({ identity, draft, choice, queue, launch }: Props) 
                       !!waiting ||
                       !step.prompt.trim() ||
                       !valid(step.prompt) ||
-                      (isImage && !!jobs.rows.length)
+                      plan.paused || jobs.rows.some(j=>j.stepId===step.id) || rows.some(v=>['running','queued'].includes(v.status))
                     }
                     onClick={() => run(step)}
                   >

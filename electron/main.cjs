@@ -50,7 +50,7 @@ function getConnection() {
     safeStorage: require('electron').safeStorage,
   })
   connection = createConnection({ vault, waitForProfileStorage, projectAssets: page => getRuntime().assets().page(page),
-    bindAsset: (id, verify) => getRuntime().assets().bindLocal(id, verify),
+    bindAsset: (id, verify, origin) => getRuntime().assets(origin).bindLocal(id, verify),
     removeAsset: id => getRuntime().assets().removeLocal(id), revoke() {
     runtime?.closeExamples()
     stopLocalCheck()

@@ -47,3 +47,18 @@ it('keeps the active entry in place and tracks the exact run when prompts match'
   expect(queue.read().paused).toBe(false)
   expect(next).not.toHaveBeenCalled()
 })
+it('runs different projects together and keeps each project serial',async()=>{
+ const queue=new ImageQueue()
+ let release!:()=>void
+ const second=vi.fn(async()=>{})
+ const other=vi.fn(async()=>{})
+ queue.add({...job,project:'A',execute:()=>new Promise(resolve=>{release=resolve})})
+ queue.add({...job,project:'A',execute:second})
+ queue.add({...job,project:'B',execute:other})
+ expect(other).not.toHaveBeenCalled()
+ queue.parallel(2)
+ await vi.waitFor(()=>expect(other).toHaveBeenCalledOnce())
+ expect(second).not.toHaveBeenCalled()
+ release()
+ await vi.waitFor(()=>expect(second).toHaveBeenCalledOnce())
+})

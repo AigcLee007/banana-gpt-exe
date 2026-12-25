@@ -19,6 +19,7 @@ const labels = {
   done: '已完成',
   running: '进行中',
   queued: '排队中',
+  pending: '待重新确认',
   cancelled: '已取消',
   error: '失败',
   failed: '失败',
@@ -136,7 +137,6 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
             <>
               {t.id === task && t.turns.at(-1)?.status === 'running' && <button onClick={stop}>停止回复</button>}
               <button
-                disabled={!!jobs.rows.length && t.id !== task}
                 onClick={() => {
                   close()
                   navigate()
@@ -183,19 +183,20 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
           <>
             <div className="wb-tools">
               <strong>图片队列 · {jobs.rows.length}/8</strong>
+              <label>并发项目 <select value={jobs.concurrency} onChange={e=>queue.parallel(Number(e.target.value))}><option value={1}>1</option><option value={2}>2</option></select></label>
               <button onClick={() => queue.pause(!jobs.paused)}>
                 {jobs.paused ? '继续队列' : '暂停后续任务'}
               </button>
             </div>
-            <p>仅在当前任务内依次提交，切换任务、账户或退出将清空队列。已提交的请求仍可能计费。</p>
+            <p>跨项目后台执行，同一项目依次提交。更换账户或退出后需重新确认。已提交的请求仍可能计费。</p>
             {jobs.rows.map((j, i) => (
               <article key={j.id}>
                 <small>
-                  {j.started ? '生成中' : jobs.paused ? '已暂停' : '等待提交'} · {j.model} · 已完成{' '}
+                  {data.projects.find(p=>p.id===j.project)?.name} · {j.started ? '生成中' : jobs.paused ? '已暂停' : '等待提交'} · {j.model} · 已完成{' '}
                   {j.completed ?? 0}/{j.count} 张
                 </small>
                 <p>{j.prompt}</p>
-                {i > 0 && !jobs.rows[i - 1].started && <button onClick={() => queue.advance(j.id)}>前移</button>}
+                {!j.started && i > 0 && !jobs.rows[i - 1].started && <button onClick={() => queue.advance(j.id)}>前移</button>}
                 <button onClick={() => queue.cancel(j.id)}>{j.started ? '取消本次生成' : '移出队列'}</button>
               </article>
             ))}

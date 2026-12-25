@@ -20,6 +20,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   // the active login for the original task key or persist new keys on auto-resume.
   const routes = textRoutes(verified)
   const recovery = new AbortController()
+  const videoResults = new Map()
   function legacyKey(task) {
     if (!validH3(task) || task.profileId === 'portal-managed') throw Error('BAD_REQUEST')
     if (task.sealedH3) return vault.openTask(sourceFor(task), task.sealedH3)
@@ -92,6 +93,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     previous?.close()
   }
   function setTask(owner, data) {
+    owner.liveTasks = new Set(data?.tasks.filter(t=>!t.archived && data.projects.some(p=>p.id===t.project && !p.archived)).map(t=>JSON.stringify([t.project,t.id])))
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
     const previous = owner.toolScope
@@ -112,6 +114,13 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   function activeStorage(session) {
     if (!workspace || workspace.session !== session || workspace.ref !== current()?.credentialRef) throw Error('STALE_PROFILE')
     return workspace.storage
+  }
+  // A queued image may finish after navigation. Only its exact output digest can be
+  // linked to the original task. Never expose a background read or edit capability.
+  function queueOrigin({session,task,project}) {
+    const storage=activeStorage(session)
+    if (!workspace.liveTasks.has(JSON.stringify([project,task]))) throw Error('STALE_PROFILE')
+    return {session,task,project,owner:storage.mediaPartition,signal:workspace.lifetime.signal}
   }
   function endAccountLifetime() {
     closeWorkspace()
@@ -167,8 +176,17 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       if (!workspace?.toolScope || workspace.ref !== current()?.credentialRef) return null
       return { owner: workspace.storage.mediaPartition, project: workspace.project }
     },
+    queueOrigin,
     generationScope() { return workspace?.toolScope?.signal },
     rememberGenerated(signal, storage, bytes) {
+      if (signal?.signal && storage==='images') {
+        if (signal.signal.aborted || signal.signal!==workspace?.lifetime.signal) return
+        const receipts=workspace.receipts ??= new Map()
+        const digest=require('node:crypto').createHash('sha256').update(bytes).digest('hex')
+        receipts.set(JSON.stringify([signal.project,signal.task,digest]),Date.now()+120000)
+        if (receipts.size>64) receipts.delete(receipts.keys().next().value)
+        return
+      }
       if (!signal || signal.aborted || signal !== workspace?.toolScope?.signal) return
       const grants = workspace.generated
       const digest = require('node:crypto').createHash('sha256').update(bytes).digest('hex')
@@ -177,6 +195,12 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     },
     consumeGenerated(session, task, project, storage, digest) {
       activeStorage(session)
+      if (storage==='images' && workspace.receipts) {
+        const receipt=JSON.stringify([project,task,digest])
+        const expiry=workspace.receipts.get(receipt)
+        workspace.receipts.delete(receipt)
+        if (expiry>Date.now()) return queueOrigin({session,task,project})
+      }
       if (task !== workspace.task || project !== workspace.project) return false
       const key = storage + digest
       const expiry = workspace.generated.get(key)
@@ -203,7 +227,13 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
       return removeAsset(id)
     },
-    bindProjectAsset(session, task, project, id, verify) {
+    bindProjectAsset(session, task, project, id, verify, receipt) {
+      if (receipt?.signal && receipt.session===session && receipt.task===task && receipt.project===project && id.startsWith('image:')) {
+        return bindAsset(id,verify,()=>{
+          const origin=queueOrigin(receipt)
+          return {projectId:project,threadId:'task:'+task,signal:origin.signal}
+        })
+      }
       activeStorage(session)
       if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
       return bindAsset(id, verify)
@@ -401,10 +431,19 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       return vault.sealTask(sourceFor(task), apiKey)
     },
     async resumeH3(task) {
-      return fetchH3(task.remoteId, legacyKey(task), request, recovery.signal)
+      const key = legacyKey(task)
+      if (!task.sealedH3 || task.profileId !== 'workbench') return fetchH3(task.remoteId, key, request, recovery.signal)
+      videoResults.delete(task.sealedH3)
+      return fetchH3(task.remoteId, key, request, recovery.signal, false, url => {
+        if (videoResults.size >= 64) videoResults.delete(videoResults.keys().next().value)
+        videoResults.set(task.sealedH3, {url, expires:Date.now() + 120000})
+      })
     },
     async downloadH3(task) {
-      return fetchH3Content(task.remoteId, legacyKey(task), request, recovery.signal)
+      const key = legacyKey(task)
+      const result = videoResults.get(task.sealedH3)
+      videoResults.delete(task.sealedH3)
+      return fetchH3Content(task.remoteId, key, request, recovery.signal, result?.expires > Date.now() ? result.url : undefined)
     },
     async pollH3(task) {
       const { active, apiKey } = authorizeH3(task)

@@ -7,3 +7,9 @@ it('keeps a video dependent on the previous image and strips model-controlled id
   expect(steps[1].source).toBe(steps[0].id)
 })
 it.each(['[]','[{"tool":"file","prompt":"a"}]','[{"tool":"video","prompt":"a","source":1}]','[{"tool":"image","prompt":"a","approved":true}]','[{"tool":"image","prompt":"a","id":"other"}]'])('rejects non-executable or overprivileged plans %s',raw=>expect(()=>parseSteps(raw)).toThrow())
+it('extracts quantities without allowing the planner to authorize additional requests',()=>{
+ const {steps}=localPlan('先做三张海报，再做6秒视频')
+ expect(steps[0].count).toBe(3)
+ expect(steps[1].seconds).toBe(6)
+ for(const extra of [{count:5},{count:1.1},{seconds:6},{approved:true}]) expect(()=>parseSteps(JSON.stringify([{tool:'image',prompt:'春茶',...extra}]))).toThrow()
+})

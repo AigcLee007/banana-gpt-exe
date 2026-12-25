@@ -61,9 +61,9 @@ function createRuntime(journal, notify, principal = () => 'local', task) {
       if (offline) throw Error('offline')
       return journal.assets(principal, task).pendingMedia()
     },
-    assets() {
+    assets(origin = task) {
       if (offline) throw Error('offline')
-      return journal.assets(principal, task)
+      return journal.assets(principal, origin)
     },
     startExample(id, scenario) {
       if (offline) throw Error('offline')

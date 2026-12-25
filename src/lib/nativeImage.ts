@@ -3,7 +3,7 @@ import type { ImagePost } from '../workbench/runtime/contracts'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import type { CallApiOptions, CallApiResult } from './imageApiShared'
 
-export type NativeImage = {localId:string; accountId:string; signal:AbortSignal}
+export type NativeImage = {localId:string; accountId:string; signal:AbortSignal; origin?:{session:string;task:string;project:string}}
 
 export const sunburstModels = [
   'gpt-image-2.5-sunburst', 'gpt-image-2.5-sunburst-official', 'gpt-image-2.5-sunburst-better',
@@ -29,12 +29,13 @@ export function canUseImageAccount(profile: ApiProfile) {
 }
 
 export async function sendNativeImage(
-  {localId, accountId, signal}: NativeImage, body: FormData | Record<string,unknown>,
+  {localId, accountId, signal, origin}: NativeImage, body: FormData | Record<string,unknown>,
   onPartial?: CallApiOptions['onPartialImage'],
 ): Promise<CallApiResult> {
   const bridge = window.workbench
   if (!bridge || window.__AAP__?.baseUrl) throw Error('工作台连接不可用，未提交。')
   const job: ImagePost = {localId,accountId,fields:{}}
+  if (origin) Object.assign(job,{origin})
   if (body instanceof FormData) {
     job.files = []
     for (const [field,file] of body.entries()) {

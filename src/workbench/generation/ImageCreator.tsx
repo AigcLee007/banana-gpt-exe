@@ -2,7 +2,7 @@ import { PromptAssistant } from './PromptAssistant'
 import { compressReferenceImage } from '../../lib/referenceImageCompression'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
-import { getBananaModelById, getBananaModelCreditsPerImage } from '../../lib/bananaModels'
+import { getBananaModelById, getBananaModelCreditsPerImage, getBananaQualityOptions, isNanoBanana3Model } from '../../lib/bananaModels'
 import { getImageThumbnail } from '../../lib/db'
 import { ImageQueue, useJobs } from './queue'
 import { GEMINI_ASPECT_RATIOS, type GeminiAspectRatio, type GeminiImageSize } from '../../lib/geminiImageSizing'
@@ -11,15 +11,23 @@ import { useStore } from '../../store'
 import { Icon } from '../Icon'
 import { canPersistDraft } from '../workspaceStore'
 import { decodePhoto } from '../creation/photo'
-import { bindImage, createImages, downloadSelection, gptImage, imageAccount, imageFile, imageModels, originalImage, safeImagePlan, tiers } from './imageCreation'
+import { bindImage, createImages, downloadSelection, gptImage, imageAccount, imageFile, imageModels, originalImage, prepareImage, outputOptions, safeImagePlan, tiers } from './imageCreation'
 import { useCreationDraft } from './drafts'
 import { imageHistory, imageKey, type ImagePlan, type ImageRun } from './imageHistory'
 import type { CreationProps } from './types'
 import './imageCreator.css'
 
 const label = (model: string) => (model === 'gemini-3-pro-image-preview' ? 'Gemini · ' : '') + (getBananaModelById(model)?.displayName || model)
-const states = { done: '已完成', cancelled: '已取消', failed: '生成失败', interrupted: '上次生成已中断', running: '生成中' }
-const qualities = { auto: '自动', low: '低', medium: '中', high: '高' }
+const states = { pending:'待重新确认', done: '已完成', cancelled: '已取消', failed: '生成失败', interrupted: '上次生成已中断', running: '生成中' }
+const qualities = { auto: '自动', low: '低', medium: '中', high: '高', xhigh: '超高', max: 'Max' }
+function advancedSummary(p: ImagePlan) {
+  if (isNanoBanana3Model(p.model)) return [p.thinking && `Thinking ${p.thinking}`, p.googleSearch && 'Google 搜索',
+    p.transparent && '透明背景', p.layers && '图层分解'].filter(Boolean).join(' · ')
+  if (outputOptions(p.model)) return [(p.format ?? 'png').toUpperCase(),
+    p.compression !== undefined && `压缩质量 ${p.compression}%`, `复杂度${qualities[p.complexity ?? 'auto']}`,
+    `审核${qualities[p.moderation ?? 'auto']}`].filter(Boolean).join(' · ')
+  return ''
+}
 
 function MaskEditor({ src, mask, apply, close }: {
   src: string, mask: string, apply: (data: string) => void, close: () => void
@@ -129,7 +137,7 @@ export function ImageCreator(props: ImageProps) {
 
 function ImageEditor(props: ImageProps) {
   const key = imageKey(props)
-  const [plan, setPlan] = useState<ImagePlan>({ model: imageModels[0], ratio: '1:1', tier: '1K', prompt: props.launch?.prompt || '', count: 1 })
+  const [plan, setPlan] = useState<ImagePlan>({ model: imageModels[0], ratio: '1:1', tier: '1K', prompt: props.launch?.prompt || '', count: [1,2,3,4].includes(props.launch?.count??0) ? props.launch!.count! : 1 })
   const { model, ratio, tier, prompt, count } = plan
   const [refs, setRefs] = useState<string[]>([])
   const [mask, setMask] = useState('')
@@ -155,7 +163,12 @@ function ImageEditor(props: ImageProps) {
   const [fallback] = useState(()=>new ImageQueue())
   const queue = props.queue ?? fallback
   const jobs = useJobs(queue)
-  const busy = !!jobs.rows.length
+  const localJobs = jobs.rows.filter(j=>j.project===props.project)
+  const busy = !!localJobs.length
+  useEffect(()=>{
+    try { setRows(imageHistory(key,jobs.rows.map(j=>j.run)).filter(row=>row.status!=='pending'||!jobs.rows.some(j=>j.run===row.id))) }
+    catch { setError('读取图片历史失败，请检查本机存储。') }
+  },[jobs,key])
   const reviewVersion = useRef(0)
   useEffect(() => {
     if (props.activePage === false) { reviewVersion.current++; setAccount(undefined) }
@@ -177,7 +190,6 @@ function ImageEditor(props: ImageProps) {
   useEffect(() => {
     const alive = new AbortController()
     lifetime.current = alive
-    try { setRows(imageHistory(key)) } catch { setError('读取图片历史失败，请检查本机存储。') }
     try {
       const saved = JSON.parse(localStorage.getItem(favoriteKey) || '[]')
       if (Array.isArray(saved)) setFavorites(saved.filter(id => typeof id === 'string'))
@@ -186,7 +198,7 @@ function ImageEditor(props: ImageProps) {
       if (!alive.signal.aborted) setRefs([url])
     }).catch(() => { if (!alive.signal.aborted) setError('无法读取传入图片，请重新上传。') })
       .finally(() => { if (!alive.signal.aborted) setLoading(false) })
-    return () => { alive.abort(); queue.clear() }
+    return () => { alive.abort(); if (!props.queue) queue.clear() }
   }, [key, props.launch?.nonce])
 
   useEffect(() => {
@@ -222,12 +234,12 @@ function ImageEditor(props: ImageProps) {
     } catch { setError('保存收藏失败，请检查本机存储。') }
   }
   function save(row: ImageRun) {
-    const next = [row, ...imageHistory(key).filter(old => old.id !== row.id)]
+    const next = [row, ...imageHistory(key,queue.read().rows.map(j=>j.run)).filter(old => old.id !== row.id)]
     setRows(next)
     localStorage.setItem(key, JSON.stringify(next))
   }
-  async function action(work: () => Promise<void>, failure: string) {
-    if (locked) return
+  async function action(work: () => Promise<void>, failure: string, confirmed = false) {
+    if (loading || editing || (account && !confirmed)) return
     setLoading(true)
     setError('')
     try { await work() } catch { setError(failure) } finally { setLoading(false) }
@@ -270,10 +282,22 @@ function ImageEditor(props: ImageProps) {
     setSearch('')
     setStarred(false)
     if (results.current) results.current.scrollTop = 0
-    const accepted = queue.add({prompt,model,count,bytes:refs.reduce((n,url)=>n+url.length,mask.length),
+    const alive=lifetime.current!
+    void action(async()=>{
+    const pending=await prepareImage(props,safeImagePlan(plan),refs,alive.signal,mask||undefined)
+    alive.signal.throwIfAborted()
+    save(pending)
+    const discard=()=>{
+      try {
+        const next=imageHistory(key,queue.read().rows.map(j=>j.run)).filter(item=>item.id!==pending.id)
+        localStorage.setItem(key,JSON.stringify(next))
+        setRows(next)
+      } catch { setError('待确认记录清理失败。') }
+    }
+    const accepted = queue.add({prompt,model,count,project:props.project,task:props.task,stepId:props.launch?.stepId,run:pending.id,discard,bytes:refs.reduce((n,url)=>n+url.length,mask.length),
       execute:async (signal, progress)=>{
         try {
-          await createImages(props, plan, refs, account.accountId, signal, row => { save(row); progress(row.id, row.completed) }, setPartial, mask || undefined)
+          await createImages(props, plan, refs, account.accountId, signal, row => { save(row); progress(row.id, row.completed) }, setPartial, mask || undefined,pending)
         } finally {setPartial('')}
       },
       error:(e,cancelled)=>{
@@ -282,7 +306,8 @@ function ImageEditor(props: ImageProps) {
           ? message : '生成或保存失败，请核对本站记录和本机存储后再试。')
       },
     })
-    if (!accepted) setError('队列已满，请等待任务完成或减少参考图。')
+    if (!accepted) { discard(); setError('队列已满，请等待任务完成或减少参考图。') }
+    },'未能保存排队参数，未提交。请检查本机存储。', true)
   }
   function reuse(row: ImageRun) {
     void action(async () => {
@@ -319,7 +344,11 @@ function ImageEditor(props: ImageProps) {
         <label>图片模型<select value={model} onChange={e => {
           const model = e.target.value
           if (!gptImage(model) && mask) { setMask(''); setError('该模型不支持局部编辑，已移除遮罩。') }
-          patch({ model, quality: gptImage(model) ? plan.quality : 'auto', tier: tiers(model).includes(tier) ? tier : tiers(model)[0] })
+          const quality = plan.quality ?? 'auto'
+          setPlan({ model, prompt, count, ratio, tier: tiers(model).includes(tier) ? tier : tiers(model)[0],
+            quality: gptImage(model) && getBananaQualityOptions(model).includes(quality) ? quality : 'auto',
+            ...(isNanoBanana3Model(model) ? { thinking: plan.thinking, googleSearch: plan.googleSearch,
+              transparent: plan.transparent, layers: plan.layers } : {}) })
         }}>{imageModels.map(item => <option value={item} key={item}>{label(item)}</option>)}</select></label>
         <label>图片提示词<textarea aria-label="图片提示词" rows={5} value={prompt} maxLength={65536} placeholder="描述主体、环境、光线和画面风格…" onChange={e => patch({ prompt: e.target.value })} /></label>
         <PromptAssistant choice={props.choice} prompt={prompt} apply={prompt => patch({ prompt })} kind="图片" limit={65536} active={props.activePage}/>
@@ -344,26 +373,52 @@ function ImageEditor(props: ImageProps) {
           <small role="status">{mask ? '清除遮罩后可压缩' : compression || '仅处理草稿，可能降低清晰度'}</small></div>}
         {gptImage(model) && <div className="ic-actions">
           <label>生成画质 <select value={plan.quality ?? 'auto'} onChange={e => patch({ quality: e.target.value as ImagePlan['quality'] })}>
-            {Object.entries(qualities).map(([v,text]) => <option key={v} value={v}>{text}</option>)}</select></label>
+            {getBananaQualityOptions(model).map(v => <option key={v} value={v}>{qualities[v]}</option>)}</select></label>
           {!!refs.length && <button onClick={() => setEditing(true)}>{mask ? '修改遮罩' : '局部编辑首图'}</button>}
           {mask && <button onClick={() => setMask('')}>移除遮罩</button>}
         </div>}
         <div className="ic-sizes">
           <label>画面比例<select value={ratio} onChange={e => patch({ ratio: e.target.value as GeminiAspectRatio })}>{GEMINI_ASPECT_RATIOS.map(r => <option key={r}>{r}</option>)}</select></label>
-          <label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as GeminiImageSize })}>{tiers(model).map(t => <option key={t}>{t}</option>)}</select></label>
+          <label>分辨率<select value={tier} onChange={e => patch({ tier: e.target.value as GeminiImageSize,
+            layers: e.target.value === '8K' ? undefined : plan.layers })}>{tiers(model).map(t => <option key={t}>{t}</option>)}</select></label>
           <label>数量<select value={count} onChange={e => patch({ count: Number(e.target.value) })}>{[1,2,3,4].map(n => <option key={n} value={n}>{n} 张</option>)}</select></label>
         </div>
+        {isNanoBanana3Model(model) && <div className="ic-advanced">
+          <label>Thinking 思考强度<select value={plan.thinking ?? ''} onChange={e => patch({ thinking: (e.target.value || undefined) as ImagePlan['thinking'] })}>
+            <option value="">自动</option><option value="LOW">低</option><option value="MEDIUM">中</option><option value="HIGH">高</option>
+          </select></label>
+          <label><input type="checkbox" checked={!!plan.googleSearch} onChange={e => patch({ googleSearch: e.target.checked })} /> Google 搜索</label>
+          <label><input type="checkbox" checked={!!plan.transparent} onChange={e => patch({ transparent: e.target.checked })} /> 透明背景</label>
+          <label><input type="checkbox" disabled={tier === '8K'} checked={!!plan.layers} onChange={e => patch({ layers: e.target.checked })} /> 图层分解</label>
+          {tier === '8K' && <small>8K 不支持图层分解</small>}
+        </div>}
+        {outputOptions(model) && <div className="ic-advanced">
+          <label>输出格式<select value={plan.format ?? 'png'} onChange={e => patch({ format: e.target.value as ImagePlan['format'],
+            compression: e.target.value === 'png' ? undefined : plan.compression ?? 90 })}>
+            <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option>
+          </select></label>
+          <label>复杂度<select value={plan.complexity ?? 'auto'} onChange={e => patch({ complexity: e.target.value as ImagePlan['complexity'] })}>
+            {(['auto','low','medium','high'] as const).map(v => <option key={v} value={v}>{qualities[v]}</option>)}
+          </select></label>
+          <label>内容审核<select value={plan.moderation ?? 'auto'} onChange={e => patch({ moderation: e.target.value as ImagePlan['moderation'] })}>
+            <option value="auto">自动</option><option value="low">低</option>
+          </select></label>
+          {plan.format && plan.format !== 'png' && <label>压缩质量 {plan.compression ?? 90}%
+            <input type="range" min={0} max={100} value={plan.compression ?? 90} onChange={e => patch({ compression: Number(e.target.value) })} /></label>}
+          <small>GIF 和 SVG 请在经典版生成。</small>
+        </div>}
       </fieldset>
       {refs.length > limit && <p role="alert">请移除多余参考图，此模型最多支持 {limit} 张。</p>}
       {error && <p role="alert">{error}</p>}
       {incomplete && <div role="alert">草稿未保存 {missing.files} 张参考图{missing.masked && '和遮罩'}，请补齐或复用历史参数。
         <button disabled={locked} onClick={() => setMissing(undefined)}>{refs.length ? '改用当前参考图' : '明确改为文生图'}</button></div>}
       {account ? <div className="ic-confirm"><p>本站账户 {account.mask} · {count} 次请求 · {refs.length} 张参考图{mask && ' · 上传首图遮罩'}</p>
+        {advancedSummary(plan) && <p>{advancedSummary(plan)}</p>}
         <small>{credits == null ? '价格待确认' : `本机估算 ${Number((credits * count).toFixed(3))} 积分`}，以本站实际扣费为准。确认后将上传提示词和参考图。</small>
         <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" onClick={start}>确认生成</button></div></div>
         : <button className="ic-primary" disabled={locked || !!incomplete || !prompt.trim() || refs.length > limit} onClick={confirm}>{busy?'加入图片队列':'生成图片'}</button>}
-      {busy && <><progress aria-label="图片生成中" /><small>{jobs.paused?'队列已暂停，请到任务中心继续。':`队列中 ${jobs.rows.length} 项，可修改参数并确认下一项。`}切换任务或账号将清空队列，已提交的请求可能计费。</small>
-        <button onClick={() => queue.cancel(jobs.rows[0].id)}>取消生成</button></>}
+      {busy && <><progress aria-label="图片生成中" /><small>{jobs.paused?'队列已暂停，请到任务中心继续。':`队列中 ${jobs.rows.length} 项，可修改参数并确认下一项。`}切换项目后仍会执行，退出后待提交项需重新确认。已提交的请求可能计费。</small>
+        <button onClick={() => queue.cancel(localJobs[0].id)}>取消生成</button></>}
     </div>
     <div className="ic-results" ref={results}>
       <header><strong>项目图片</strong><small>{rows.length} 次创作</small></header>
@@ -385,9 +440,10 @@ function ImageEditor(props: ImageProps) {
       {!rows.length && <div className="ic-empty"><Icon name="image" /><strong>在这里预览生成结果</strong><span>输入提示词，或添加参考图继续创作</span></div>}
       {filtered.slice(0, shown).map(row => <article tabIndex={-1} id={`image-${row.id}`} key={row.id}>
         <div className="ic-bar"><strong>{states[row.status]} · {row.completed}/{row.count}</strong>
-          <button disabled={locked || row.status === 'running'} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : '重试'}</button></div>
+          <button disabled={locked || row.status === 'running'} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : row.status==='pending'?'恢复参数':'重试'}</button></div>
         <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {row.tier} · {row.refs.length} 张参考图</small>
         {gptImage(row.model) && <small> · 画质{qualities[row.quality ?? 'auto']}{row.maskId && ' · 局部编辑'}</small>}
+        {advancedSummary(row) && <small> · {advancedSummary(row)}</small>}
         <div className="ic-grid">{row.outputs.filter(id => !starred || favorites.includes(id)).map((id, i) => <div key={id+i}>
           <button className="ic-thumb" aria-label="放大图片" disabled={locked} onClick={() => useOutput(id, url => { setZoom(url); dialog.current?.showModal() })}><Thumbnail id={id} /></button>
           <div className="ic-actions">

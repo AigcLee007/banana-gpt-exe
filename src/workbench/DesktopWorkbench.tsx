@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { CreativePlan } from './generation/CreativePlan'
 import { TaskCenter } from './generation/TaskCenter'
 import { ImageQueue } from './generation/queue'
@@ -104,15 +105,22 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     owner: workspace.mediaPartition, project: active.project, task: active.id, session,
   } : undefined
   const classic = (kind: Mode) => onLegacy(kind === 'image' ? 'gallery' : 'video')
-  const queue = useMemo(()=>new ImageQueue(),[scope])
-  function transfer(kind:Mode, text:string, image?:File, stepId?:string, restore=false) {
+  const queue = useMemo(()=>new ImageQueue(),[profileId,generation,session,workspace.mediaPartition])
+  useEffect(()=>()=>queue.clear(),[queue])
+  useEffect(()=>{
+    if(snapshot) for(const job of queue.read().rows) {
+      if(!snapshot.projects.some(p=>p.id===job.project&&!p.archived)||!snapshot.tasks.some(t=>t.id===job.task&&t.project===job.project&&!t.archived)) queue.cancel(job.id)
+    }
+  },[queue,snapshot])
+  function transfer(kind:Mode, text:string, image?:File, stepId?:string, restore=false, options?:Pick<Launch,'seconds'|'count'>) {
     if (!identity) return connect()
-    if (kind === 'image' && queue.read().rows.length) {
+    if (kind==='image' && current.image && !stepId && queue.read().rows.some(j=>j.task===identity.task)) {
       setLocal(false)
       setMode(kind)
-      return useStore.getState().showToast('图片仍在生成。请等待完成或取消后再转入新内容。')
+      if (!restore) useStore.getState().showToast('当前任务仍有图片生成，已保留原有输入。可在图片页编辑并加入队列。')
+      return
     }
-    setPages({ ...current, [kind]: { prompt: text, image, nonce: crypto.randomUUID(), stepId, restore } })
+    setPages({ ...current, [kind]: { prompt: text, image, nonce: crypto.randomUUID(), stepId, restore, ...options } })
     setLocal(false)
     setMode(kind)
   }
@@ -188,7 +196,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         navigate={navigate}
         decorations={identity && active && snapshot && <>
           <CreativePlan key={'plan'+scope} identity={identity} choice={choice} queue={queue} draft={active.draft}
-            launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id)} />
+            launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id,false,{count:step.count,seconds:step.seconds})} />
           <TaskCenter key={'tasks'+scope} identity={identity} data={snapshot} queue={queue} navigate={locate} stop={workspace.stop}
             select={id=>{ setChoice(undefined); workspace.select(id) }} />
         </>}

@@ -6,7 +6,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
   if (location.href === 'app://local/index.html') {
     // Read local bytes only in the isolated world. Verification repeats this read
     // after the main process has acquired the deletion revision for the task.
-    async function readLocal(storage, id, preview) {
+    async function readLocal(storage, id, preview, origin) {
       if (!['images', 'media'].includes(storage) || typeof id !== 'string' || !/^[\w-]{1,256}$/.test(id)) return null
       const image = storage === 'images'
       const ownerKey = 'aap:studio-local-owner:' + (image ? 'image:' : 'media:') + id
@@ -34,7 +34,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
           (asset && (asset.type !== (image ? 'image' : 'video') || (asset.storage ?? 'media') !== storage ||
             (asset.storageId ?? asset.id) !== id))) return null
       // A shared content hash may be present in several projects.
-      const scope = await ipcRenderer.invoke('workbench:activeMediaScope')
+      const scope = origin ?? await ipcRenderer.invoke('workbench:activeMediaScope')
       if (row.workbench && (!scope || scope.owner !== row.workbench.owner || scope.project !== row.workbench.project)) return null
       if (image) {
         const prefix = 'atstudio.image.history.v1:'
@@ -97,9 +97,9 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         URL.revokeObjectURL(url)
       }
     }
-    ipcRenderer.on('workbench:verifyLocal', async (event, { storage, id }) => {
+    ipcRenderer.on('workbench:verifyLocal', async (event, { storage, id, origin }) => {
       const [port] = event.ports
-      try { port.postMessage(await readLocal(storage, id, false).catch(() => null)) }
+      try { port.postMessage(await readLocal(storage, id, false, origin).catch(() => null)) }
       finally { port.close() }
     })
     contextBridge.exposeInMainWorld('workbench', Object.freeze({

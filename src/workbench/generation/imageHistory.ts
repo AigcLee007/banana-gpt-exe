@@ -1,23 +1,32 @@
 import type { GeminiAspectRatio, GeminiImageSize } from '../../lib/geminiImageSizing'
 import type { CreationProps } from './types'
+import type { TaskParams } from '../../types'
 
 export type ImagePlan = {
   prompt: string, model: string, ratio: GeminiAspectRatio, tier: GeminiImageSize, count: number,
-  quality?: 'auto' | 'low' | 'medium' | 'high'
+  quality?: TaskParams['quality']
+  thinking?: TaskParams['nanoBanana3ThinkingLevel']
+  googleSearch?: boolean
+  transparent?: boolean
+  layers?: boolean
+  format?: 'png' | 'jpeg' | 'webp'
+  compression?: number
+  complexity?: TaskParams['complexity']
+  moderation?: TaskParams['moderation']
 }
 export type ImageRun = ImagePlan & {
   id: string, refs: string[], outputs: string[], completed: number, maskId?: string,
   stepId?: string, createdAt?: number,
-  status: 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted', unbound: string[]
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted', unbound: string[]
 }
 const prefix = 'atstudio.image.history.v1:'
 export const imageKey = ({ owner, project }: Pick<CreationProps, 'owner' | 'project'>) => prefix + JSON.stringify([owner, project])
 
-export function imageHistory(key: string): ImageRun[] {
+export function imageHistory(key: string, live: readonly (string|undefined)[] = []): ImageRun[] {
   const rows = JSON.parse(localStorage.getItem(key) || '[]') as ImageRun[]
   return rows.filter(row => typeof row?.prompt === 'string' && typeof row.model === 'string' &&
     [row.refs, row.outputs, row.unbound].every(ids => Array.isArray(ids) && ids.every(id => typeof id === 'string')))
-    .map(row => row.status === 'running' ? { ...row, status: 'interrupted' } : row)
+    .map(row => row.status === 'running' && !live.includes(row.id) ? { ...row, status: 'interrupted' } : row)
 }
 
 // The classic gallery also garbage-collects the shared, content-addressed originals.
