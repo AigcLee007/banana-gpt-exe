@@ -1,0 +1,281 @@
+const { createHash } = require('node:crypto')
+const { createApprovals } = require('./approval.cjs')
+const { projectFiles, safePath } = require('./tools/files.cjs')
+const { gitReview, patch } = require('./tools/git.cjs')
+const { terminalAvailable, validateCommand, runCommand } = require('./tools/terminal.cjs')
+
+const exact = (obj, ...keys) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
+  Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k))
+const offset = (value, limit) => Number.isSafeInteger(value) && value >= 0 && value <= limit
+const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
+const validGrant = grant => exact(grant, 'selection', 'access') && uuid(grant.selection) && ['read', 'edit'].includes(grant.access)
+const validDecision = reply => exact(reply, 'runId', 'approvalId', 'decision') && uuid(reply.runId) &&
+  uuid(reply.approvalId) && ['accept', 'decline'].includes(reply.decision)
+const validUndo = request => exact(request, 'selection', 'runId', 'ids') && uuid(request.selection) && uuid(request.runId) &&
+  Array.isArray(request.ids) && request.ids.length > 0 && request.ids.length <= 32 &&
+  new Set(request.ids).size === request.ids.length && request.ids.every(uuid)
+function validView(action) {
+  if (!uuid(action?.selection)) return false
+  const shape = (...keys) => exact(action, 'selection', 'kind', ...keys)
+  switch (action.kind) {
+    case 'list': return shape('folder', 'offset') && (action.folder === '' || safePath(action.folder)) && offset(action.offset, 2000)
+    case 'search': return shape('query') && typeof action.query === 'string' && action.query.trim() && action.query.length <= 80
+    case 'read': return shape('path', 'offset') && safePath(action.path) && offset(action.offset, 524288)
+    case 'review': return shape()
+    default: return false
+  }
+}
+function describeProject(project) {
+  return { label: project.label, selection: project.projectId,
+    writable: projectFiles(project).writable, terminal: terminalAvailable() }
+}
+function openProject(scope, task, selection) {
+  const { project, projectSignal, key } = scope.folder()
+  if (project.projectId !== selection || projectSignal.aborted) throw Error('PROJECT_UNAVAILABLE')
+  const files = projectFiles(project, key)
+  const journal = scope.storage.codeJournal(scope.project, task, files)
+  const check = () => {
+    projectSignal.throwIfAborted()
+    scope.signal.throwIfAborted()
+    files.verify()
+  }
+  async function view(action) {
+    if (!validView(action) || action.selection !== selection) throw Error('BAD_REQUEST')
+    check()
+    let data
+    switch (action.kind) {
+      case 'list': data = await files.list(action.folder, action.offset, projectSignal); break
+      case 'read': data = await files.read(action.path, action.offset); break
+      case 'search': data = await files.search(action.query, projectSignal); break
+      case 'review': {
+        const git = await gitReview(project, files, key, projectSignal)
+        data = { git, ...await journal.review() }
+        break
+      }
+    }
+    check()
+    return data
+  }
+  return { project, files, key, journal, projectSignal, check, view }
+}
+
+const string = maxLength => ({ type: 'string', maxLength })
+const integer = maximum => ({ type: 'integer', minimum: 0, maximum })
+const path = { ...string(240), minLength: 1 }
+const tool = (name, description, properties) => ({ name, description, parameters: {
+  type: 'object', additionalProperties: false, properties, required: Object.keys(properties),
+} })
+const reads = [
+  tool('list_project', '递归列出当前项目相对路径。根目录 folder 填空字符串，offset 首次为 0，再用 next。', {
+    folder: string(240), offset: integer(2000),
+  }),
+  tool('search_project', '在本轮项目可读文本中按字面检索，最多返回 20 条匹配行。', {
+    query: { ...string(80), minLength: 1, pattern: '\\S' },
+  }),
+  tool('read_file', '读取相对路径 UTF-8 文件和 version。offset 首次为 0，后续用 next。路径用 / 分隔。', {
+    path, offset: integer(524288),
+  }),
+  tool('git_diff', '只读查看 Git 暂存、未暂存和未跟踪差异。path 为空字符串时只返回摘要，指定文件查看补丁。', {
+    path: string(240),
+  }),
+]
+const edit = tool('edit_file', '申请一次修改。使用 read_file 的最新 version，find 是唯一原文，replace 是替换文字。新文件 version 填 new，find 留空。', {
+  path, version: { type: 'string', pattern: '^(new|[a-f0-9]{64})$' }, find: string(16000), replace: string(16000),
+})
+const run = tool('run_command', '申请在隔离快照中运行 Node。args 用 ["--test"]、["--test","文件.js"]、["--check","文件.js"] 或 ["脚本.js"]。无网络、无 node_modules，不写回项目。', {
+  program: { type: 'string', enum: ['node'] },
+  args: { type: 'array', minItems: 1, maxItems: 24, items: { ...string(512), minLength: 1 } },
+})
+const errors = {
+  CODE_WRITE_CONFLICT: '文件版本变化或不可写，请重新读取并核对，勿覆盖人工修改。',
+  CODE_EDIT_AMBIGUOUS: '找不到唯一原文，请重新读取文件并提供更多上下文。',
+  CODE_SNAPSHOT_LIMIT: '项目快照超过限制，未运行。请缩小项目范围。',
+  INVALID_COMMAND: '仅支持隔离 Node 测试、语法检查和项目脚本。',
+  INVALID_SNAPSHOT: '隔离快照缺少目标或包含不可执行的文件，未启动。',
+  TERMINAL_UNAVAILABLE: '无法确认隔离进程结果，请查看终端，勿自动重试。',
+  CODE_REJECTED: '用户已拒绝或确认超时。本轮不要重试该操作。',
+  CODE_DIFF_LIMIT: '无法完整展示差异，请缩小单次改动。',
+}
+function forModel(result) {
+  if (Buffer.byteLength(JSON.stringify(result)) <= 65536) return result
+  // Truncate only model-facing copies. Keep context on both ends of a
+  // failing test, and leave the local review and approved patch untouched.
+  if (result.changes) {
+    const changes = []
+    let remaining = 62000
+    for (const change of result.changes) {
+      let copy = change
+      if (change.diff && Buffer.byteLength(JSON.stringify(change)) > remaining)
+        copy = { ...change, diff: change.diff.slice(0, 8000).toWellFormed(), truncated: true }
+      if ((remaining -= Buffer.byteLength(JSON.stringify(copy)) + 1) < 0) break
+      changes.push(copy)
+    }
+    return { ...result, changes, truncated: true }
+  }
+  const clip = value => value.length <= 4800 ? value : (value.slice(0, 3000) + '\n…\n' + value.slice(-1800)).toWellFormed()
+  return { ...result, stdout: clip(result.stdout), stderr: clip(result.stderr), truncated: true }
+}
+
+function createCodeSession({ context, access, accountId, runId, frame, check, authorize, budget, notify }) {
+  const { project, files, journal, key } = context
+  const queue = createApprovals()
+  const rejected = new Set()
+  const tools = [...reads]
+  if (access === 'edit' && files.writable) tools.push(edit)
+  if (access === 'edit' && terminalAvailable()) tools.push(run)
+  const closing = new AbortController()
+  let tail = Promise.resolve(), pending
+  function current(signal) {
+    signal.throwIfAborted()
+    check()
+    context.check()
+    if (!frame.current()) throw Error('STALE_PROFILE')
+  }
+  function gates(tool, signal) {
+    current(signal)
+    return { project: !context.projectSignal.aborted, workspace: !closing.signal.aborted, account: Boolean(accountId),
+      model: access === 'edit', system: frame.current(), budget: budget(),
+      sandbox: tool === 'patch' ? files.writable : terminalAvailable() }
+  }
+  function decide(reply, sender) {
+    if (!validDecision(reply) || reply.runId !== runId || !pending || pending.id !== reply.approvalId ||
+        sender?.windowId !== frame.windowId) return false
+    const { finish } = pending
+    if (!sender.current() || !frame.current()) { finish(null); return false }
+    finish(reply)
+    return true
+  }
+  async function ask(id, tool, parameters, targetVersion, display, signal) {
+    const args = JSON.stringify(parameters)
+    const fingerprint = createHash('sha256').update(args).digest('hex')
+    if (rejected.has(fingerprint)) throw Error('CODE_REJECTED')
+    const action = { tool, runId, accountId, toolCallId: id, projectId: project.projectId,
+      windowId: frame.windowId, permission: 'ask', mode: 'code', args, targetVersion }
+    const approvalId = queue.request(action, gates(tool, signal))
+    if (!approvalId) throw Error('WORKBENCH_DENIED')
+    const expires = Date.now() + 60000
+    const reply = await new Promise((resolve, reject) => {
+      const finish = value => {
+        pending = undefined
+        clearTimeout(timer)
+        signal.removeEventListener('abort', abort)
+        resolve(value)
+      }
+      const abort = () => finish(null)
+      const timer = setTimeout(abort, 60000)
+      pending = { id: approvalId, finish }
+      signal.addEventListener('abort', abort, { once: true })
+      try { notify({ approval: { ...display, runId, approvalId, expires, label: project.label } }) }
+      catch (error) { reject(error); abort() }
+    })
+    current(signal)
+    notify({})
+    if (!queue.resolve(reply ?? { approvalId }, action, gates(tool, signal))) {
+      rejected.add(fingerprint)
+      throw Error('CODE_REJECTED')
+    }
+    // Fetch fresh model entitlement without sending any project bytes.
+    await authorize(signal)
+    current(signal)
+    if (Date.now() >= expires || !budget()) throw Error('CODE_REJECTED')
+  }
+  async function dispatch({ id, name, args }, signal) {
+    current(signal)
+    switch (name) {
+      case 'list_project': {
+        const data = await files.list(args.folder, args.offset, signal)
+        return [data, `列出 ${data.entries.length} 项`]
+      }
+      case 'search_project': {
+        const data = await files.search(args.query, signal)
+        return [data, `找到 ${data.matches.length} 处匹配`]
+      }
+      case 'read_file': {
+        const data = await files.read(args.path, args.offset)
+        return [data, `已读 ${data.text.length} 个字符`]
+      }
+      case 'git_diff': {
+        const data = await gitReview(project, files, key, signal)
+        data.changes = args.path ? data.changes.filter(item => item.path === args.path)
+          : data.changes.map(({ diff, ...summary }) => summary)
+        return [forModel(data), data.status === 'ready' ? `检查 ${data.changes.length} 项差异`
+          : data.status === 'none' ? '未找到 Git 仓库' : 'Git 审阅不可用']
+      }
+      case 'edit_file': {
+        const proposal = await files.propose(args)
+        const diff = patch(proposal.before, proposal.after)
+        if (diff.truncated || !diff.diff) throw Error('CODE_DIFF_LIMIT')
+        await ask(id, 'patch', { path: args.path, find: args.find, replace: args.replace },
+          `${proposal.parent}:${proposal.version}`, { kind: 'edit', path: args.path, created: args.version === 'new', ...diff }, signal)
+        current(signal)
+        const latest = await files.propose(args)
+        if (proposal.parent !== latest.parent || proposal.after !== latest.after) throw Error('CODE_WRITE_CONFLICT')
+        current(signal)
+        const version = await journal.apply(runId, id, proposal)
+        return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
+          `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
+      }
+      case 'run_command': {
+        const cmd = validateCommand(args)
+        const snap = await files.snapshot(signal)
+        await ask(id, 'shell', cmd, snap.version, { kind: 'command', ...cmd,
+          files: snap.files.length, skipped: snap.skipped, timeoutMs: 15000 }, signal)
+        if ((await files.snapshot(signal)).version !== snap.version) throw Error('CODE_WRITE_CONFLICT')
+        current(signal)
+        const commandId = journal.beginCommand(runId, id, cmd)
+        const state = { ...cmd, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
+        notify({ liveCommand: { ...state } })
+        current(signal)
+        const redact = data => {
+          const clean = { ...data }
+          for (const stream of ['stdout', 'stderr']) if (clean[stream].includes(key)) clean[stream] = '[已隐藏敏感输出]'
+          return clean
+        }
+        let lastUpdate = -Infinity
+        const result = await runCommand({ ...cmd, snapshot: snap, signal, onOutput({ stream, text }) {
+          if (signal.aborted) return
+          current(signal)
+          state[stream] += text
+          if (performance.now() - lastUpdate >= 50) {
+            lastUpdate = performance.now()
+            notify({ liveCommand: redact(state) })
+          }
+        } })
+        const safeResult = redact(result)
+        journal.finishCommand(commandId, safeResult)
+        current(signal)
+        notify({})
+        return [forModel(safeResult), result.timedOut ? '命令超时' : result.cancelled ? '命令已停止'
+          : `退出码 ${result.exitCode ?? '未知'} · ${result.durationMs} ms`, result.exitCode !== 0]
+      }
+      default: throw Error('BAD_TOOL_ARGUMENTS')
+    }
+  }
+  function execute(call, lifetime) {
+    if (!tools.some(t => t.name === call.name)) throw Error('BAD_TOOL_ARGUMENTS')
+    const signal = AbortSignal.any([lifetime, context.projectSignal, closing.signal])
+    const next = tail.then(async () => {
+      let response
+      try { response = await dispatch(call, signal) }
+      catch (error) {
+        current(signal)
+        if (!Object.hasOwn(errors, error.message) && !['CODE_FILE_UNAVAILABLE', 'ENOENT', 'EACCES', 'EPERM', 'ENOTDIR'].includes(error.code || error.message))
+          throw error
+        const message = errors[error.message] || '无法处理此文件，请检查相对路径、文件类型及大小。'
+        notify({})
+        return [{ error: message }, message, true]
+      }
+      current(signal)
+      return response
+    })
+    tail = next.then(() => {}, () => closing.abort())
+    return next
+  }
+  return { tools, execute, decide, async close() {
+    closing.abort()
+    queue.revoke()
+    await tail
+  } }
+}
+
+module.exports = { createCodeSession, describeProject, openProject, validView, validUndo, validGrant, validDecision }

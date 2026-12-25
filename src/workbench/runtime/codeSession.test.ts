@@ -1,0 +1,194 @@
+import { createRequire } from 'node:module'
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect, it, onTestFinished, vi } from 'vitest'
+
+const load = createRequire(import.meta.url)
+const { createConnection } = load('../../../electron/workbench/connection.cjs')
+const { workspaceStorage } = load('../../../electron/workbench/workspaceStorage.cjs')
+const win = process.platform === 'win32' && process.arch === 'x64'
+const key = 'fixture-local-site-key'
+const models = ['claude-sonnet-5-6', 'gemini-4-neon']
+const stream = (...frames: object[]) => new Response(frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join(''),
+  { headers: { 'content-type': 'text/event-stream' } })
+const usage = { input_tokens: 7, output_tokens: 3 }
+
+function reply(model: string, name?: string, args = {}) {
+  const id = crypto.randomUUID()
+  if (model === models[1]) return stream({ candidates: [{ content: { parts: name
+    ? [{ functionCall: { id, name, args }, thoughtSignature: 'signed' }] : [{ text: '完成' }] }, finishReason: 'STOP' }],
+    usageMetadata: { promptTokenCount: 7, totalTokenCount: 10 } })
+  return stream({ type: 'message_start', message: { role: 'assistant', content: [], usage } },
+    { type: 'content_block_start', index: 0, content_block: name ? { type: 'tool_use', id, name, input: {} }
+      : { type: 'text', text: '完成' } },
+    ...(name ? [{ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(args) } }] : []),
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', usage, delta: { stop_reason: name ? 'tool_use' : 'end_turn' } }, { type: 'message_stop' })
+}
+
+const before = '// user edit\nexports.sum = (a,b) => a - b\n'
+const path = 'sum.js'
+const command = { program: 'node', args: ['--test'] }
+const proposal = { path: 'fix.js', version: 'new', find: '', replace: 'module.exports = 5' }
+type Pending = { runId:string; approvalId:string; kind:string; diff?:string; args?:string[] }
+async function setup(model = models[0]) {
+  const base = realpathSync.native(mkdtempSync(join(process.cwd(), 'code-session-')))
+  const root = join(base, 'sample')
+  mkdirSync(root)
+  mkdirSync(join(base, 'state'))
+  writeFileSync(join(root, path), before)
+  writeFileSync(join(root, 'sum.test.js'), "require('node:assert/strict').equal(require('./sum').sum(2,3),5)\n")
+  writeFileSync(join(root, '.env'), key)
+  const db = new DatabaseSync(':memory:')
+  onTestFinished(() => { db.close(); rmSync(base, { recursive: true, force: true }) })
+  const store = () => workspaceStorage(db, { encryptString: (s: string) => Buffer.from(s).reverse(),
+    decryptString: (s: Buffer) => Buffer.from(s).reverse().toString() }, { origin: 'site', profileId: 'id' }, key)
+  const task = { id: 't', project: 'p', draft: '', turns: [{ prompt: '修复测试', answer: '', status: 'running', error: '' }] }
+  const data = { active: 't', projects: [{ id: 'p', name: 'P' }], tasks: [task, { ...task, id: 'b', turns: [] }] }
+  store().write(data)
+  const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key, workspace: store }
+  const steps: ((result: any) => Response)[] = []
+  const bodies: string[] = []
+  const allowed = [model]
+  const request = async (url: string, init: RequestInit) => {
+    if (url.endsWith('/models')) return Response.json({ data: allowed.map(id => ({ id })) })
+    bodies.push(String(init.body))
+    const body = JSON.parse(String(init.body))
+    const block = body.messages?.at(-1).content?.[0]
+    return steps.shift()?.(block?.type === 'tool_result' ? JSON.parse(block.content) :
+      body.contents?.at(-1).parts[0]?.functionResponse?.response) ?? reply(model)
+  }
+  const confirmUndo = vi.fn(async (_options: object) => true)
+  const folder = { dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) },
+    userData: join(base, 'state'), confirmUndo }
+  const conn = createConnection({ vault, request, preview: true, folder })
+  const { session } = conn.openWorkspace()
+  const { accountId } = await conn.textOptions(session)
+  const selected = await conn.chooseProject(session, 't')
+  const { selection } = selected
+  const job = { session, task: 't', accountId, project: 'p', localId: 'run', turn: 1, model,
+    mode: 'general', documents: false, resume: null, code: { selection, access: 'edit' } }
+  const frame = { windowId: 7, current: vi.fn(() => true) }
+  const view = (action: object) => conn.codeView(session, 't', { selection, ...action })
+  const decide = (pending: Pending, decision = 'accept', windowId = 7) => conn.codeDecision(session, 't',
+    { runId: pending.runId, approvalId: pending.approvalId, decision }, { ...frame, windowId })
+  const submit = (onApproval: (p: Pending) => void, progress = vi.fn()) => conn.submitTask(job, undefined,
+    (event: {approval?:Pending}) => { progress(event); if (event.approval) onApproval(event.approval) }, frame)
+  return { root, store, conn, steps, selected, session, frame, job, bodies, data, view, decide, submit, confirmUndo, allowed }
+}
+
+it('keeps browsing local, requires exact per-turn scope and excludes writes from read-only model requests', async () => {
+  const { selected, session, root, conn, view, job, frame, bodies, steps } = await setup()
+  expect(selected).toEqual({ label: 'sample', selection: expect.any(String), writable: expect.any(Boolean), terminal: expect.any(Boolean) })
+  expect((await view({ kind: 'list', folder: '', offset: 0 })).entries).toHaveLength(2)
+  expect((await view({ kind: 'read', path, offset: 0 })).text).toBe(before)
+  expect((await view({ kind: 'search', query: 'user edit' })).matches).toHaveLength(1)
+  expect((await view({ kind: 'review' })).git.status).toBe('none')
+  for (const action of [{ kind: 'edit', ...proposal }, { kind: 'read', path: '.env', offset: 0 },
+    { kind: 'review', selection: 'bad' }, { kind: 'read', path: '../x', offset: 0 }, { kind: 'review', command }])
+    await expect(view(action)).rejects.toThrow()
+  for (const extra of [{ code: { ...job.code, access: 'all' } }, { mode: 'chat' }, { code: { ...job.code, root } },
+    { code: { ...job.code, selection: crypto.randomUUID() } }])
+    await expect(conn.submitTask({ ...job, ...extra }, undefined, undefined, frame)).rejects.toThrow()
+  expect(bodies).toEqual([])
+  steps.push(() => reply(job.model, 'read_file', { path, offset: 0 }))
+  await conn.submitTask({ ...job, code: { ...job.code, access: 'read' } }, undefined, undefined, frame)
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toContain('user edit')
+  expect(bodies.join('')).not.toMatch(/edit_file|run_command|fixture-local-site-key|\.env/)
+  expect(bodies[0]).toContain('仅限读取')
+  expect(bodies.join('')).not.toContain(JSON.stringify(root).slice(1, -1))
+  const fresh = await conn.chooseProject(session, 't')
+  expect(fresh.selection).not.toEqual(selected.selection)
+  await expect(view({ kind: 'review' })).rejects.toThrow()
+})
+
+it.runIf(win)('keeps secrets out of both live streams and local command history', async () => {
+  const { root, job, steps, submit, decide, bodies, view } = await setup()
+  writeFileSync(join(root, 'log.js'), `console.log(['fixture-local','site-key'].join('-'))
+    setTimeout(() => console.error("public message"), 120)`)
+  steps.push(() => reply(job.model, 'run_command', { program: 'node', args: ['log.js'] }))
+  const progress = vi.fn()
+  await submit(p => { decide(p) }, progress)
+  expect(JSON.stringify(progress.mock.calls)).not.toContain(key)
+  expect(bodies.join('')).not.toContain(key)
+  expect((await view({ kind: 'review' })).commands[0]).toMatchObject({
+    stdout: '[已隐藏敏感输出]', stderr: expect.stringContaining('public message'), exitCode: 0,
+  })
+}, 20000)
+
+it.runIf(win).each(models)('uses %s native tools for a failed test, reviewed repair, successful rerun and separately approved undo', async model => {
+  const { conn, root, steps, submit, view, decide, selected, frame, bodies, session, store, confirmUndo } = await setup(model)
+  const progress = vi.fn()
+  const events: Pending[] = [], results: any[] = []
+  const step = (name?: string, args?: object) => (r: any) => { if (r) results.push(r); return reply(model, name, args) }
+  let version = ''
+  steps.push(step('list_project', { folder: '', offset: 0 }), step('read_file', { path, offset: 0 }),
+    r => { version = r.version; return step('read_file', { path: 'sum.test.js', offset: 0 })(r) },
+    step('run_command', command), r => step('edit_file', { path, version, find: 'a - b', replace: 'a + b' })(r),
+    step('run_command', command), step('git_diff', { path: '' }), step())
+  const result = await submit(p => {
+    events.push(p)
+    expect(decide(p, 'accept', 8)).toBe(false)
+    expect(decide(p)).toBe(true)
+    expect(decide(p)).toBe(false)
+  }, progress)
+  expect(result).toMatchObject({ text: '完成', toolCalls: 7 })
+  expect(results[3]).toMatchObject({ exitCode: 1, stdout: expect.stringContaining('sum.test.js') })
+  expect(results[4]).toMatchObject({ path, applied: true })
+  expect(results[5].exitCode).toBe(0)
+  expect(events.map(e => e.kind)).toEqual(['command', 'edit', 'command'])
+  expect(events[1].diff).toContain('+exports.sum')
+  expect(progress.mock.calls.some(([s]) => s.liveCommand?.stdout)).toBe(true)
+  const checkpoint = store().checkpoint('p', 't')
+  expect(JSON.stringify(checkpoint)).not.toMatch(/approvalId|liveCommand|user edit|exports.sum|AssertionError/)
+  expect(JSON.stringify(bodies)).not.toContain(key)
+  expect(readFileSync(join(root, path), 'utf8')).toBe(before.replace('a - b', 'a + b'))
+  const { changes, commands } = await view({ kind: 'review' })
+  expect(commands.map((c: any) => c.exitCode)).toEqual([0, 1])
+  const undo = { selection: selected.selection, runId: changes[0].runId, ids: [changes[0].id] }
+  confirmUndo.mockResolvedValueOnce(false)
+  expect(await conn.undoCode(session, 't', undo, frame)).toEqual([])
+  expect(readFileSync(join(root, path), 'utf8')).toContain('a + b')
+  expect(await conn.undoCode(session, 't', undo, frame)).toMatchObject([{ path, status: 'undone' }])
+  expect(readFileSync(join(root, path), 'utf8')).toBe(before)
+  await expect(conn.undoCode(session, 't', undo, frame)).rejects.toThrow()
+  expect(confirmUndo).toHaveBeenCalledTimes(2)
+}, 60000)
+
+it.runIf(win)('never executes after rejection or retries the same action, and refuses stale approvals', async () => {
+  const { steps, job, submit, decide, root, bodies } = await setup()
+  const edit = () => reply(job.model, 'edit_file', proposal)
+  steps.push(edit, edit)
+  const approve = vi.fn((p: Pending) => expect(decide(p, 'decline')).toBe(true))
+  await submit(approve)
+  expect(approve).toHaveBeenCalledOnce()
+  expect(bodies.at(-1)).toContain('拒绝')
+  expect(existsSync(join(root, 'fix.js'))).toBe(false)
+})
+
+it.runIf(win).each(['scope', 'stop', 'task', 'account', 'model', 'window', 'file'])('invalidates pending effects on %s change', async reason => {
+  const { steps, job, submit, decide, root, data, session, conn, frame, bodies, allowed } = await setup()
+  steps.push(() => reply(job.model, 'edit_file', proposal))
+  let pending: Pending | undefined
+  const submitted = submit(p => {
+    pending = p
+    if (reason === 'scope') conn.releaseProject(session, 't')
+    if (reason === 'stop') conn.cancelAgentText(job.localId)
+    if (reason === 'task') conn.saveWorkspace(session, { ...data, active: 'b' })
+    if (reason === 'account') conn.leaveWorkspace(session)
+    if (reason === 'model') allowed.length = 0
+    if (reason === 'window') frame.current.mockReturnValue(false)
+    if (reason === 'file') writeFileSync(join(root, 'fix.js'), 'manual')
+    if (['window', 'model', 'file'].includes(reason)) decide(p)
+  })
+  if (reason === 'file') await submitted
+  else await expect(submitted).rejects.toThrow()
+  expect(pending).toBeDefined()
+  if (reason === 'file') expect(readFileSync(join(root, 'fix.js'), 'utf8')).toBe('manual')
+  else {
+    expect(existsSync(join(root, 'fix.js'))).toBe(false)
+    expect(bodies).toHaveLength(1)
+  }
+}, 20000)

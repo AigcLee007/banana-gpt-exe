@@ -270,7 +270,7 @@ it.each(['switch', 'archive', 'reopen', 'failed-save', 'logout'])('retires the s
   expect(() => connection.projectSelection(session, 'a', options)).toThrow('STALE_PROFILE')
 })
 
-it.each(['release', 'leave', 'invalidate', 'close'])('folder picker returns only a label and rejects a late result on %s', async reason => {
+it.each(['release', 'leave', 'invalidate', 'close'])('folder picker returns opaque selection metadata and rejects a late result on %s', async reason => {
   const { createConnection } = load('../../../electron/workbench/connection.cjs')
   const data = { active: 'a', tasks: [{ id: 'a', project: 'one' }] }
   const dialog = { showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: [root] })) }
@@ -279,7 +279,8 @@ it.each(['release', 'leave', 'invalidate', 'close'])('folder picker returns only
   const { session } = connection.openWorkspace()
   await expect(connection.chooseProject(session, 'b')).rejects.toThrow('STALE_PROFILE')
   expect(dialog.showOpenDialog).not.toHaveBeenCalled()
-  expect(await connection.chooseProject(session, 'a')).toEqual({ label: 'project' })
+  expect(await connection.chooseProject(session, 'a')).toEqual({ label: 'project', selection: expect.any(String),
+    writable: expect.any(Boolean), terminal: expect.any(Boolean) })
   await expect(connection.previewProject(session, 'b')).rejects.toThrow('STALE_PROFILE')
   expect((await connection.previewProject(session, 'a')).entries).toEqual([{ name: 'a.txt', kind: 'file' }])
   const preview = connection.previewProject(session, 'a')

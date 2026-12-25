@@ -5,6 +5,7 @@ const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, val
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
 const { createProjectSelection } = require('./projects.cjs')
+const { describeProject } = require('./codeSession.cjs')
 
 const { classic, textRoutes } = require('./providers/textRoutes.cjs')
 const scope = { origin, profileId: 'workbench' }
@@ -153,10 +154,21 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
 
   const { agentsFor, ...agent } = createTaskAgent({
     routes, core, previewIds: new Set(candidates.map(row => row.modelId)), selected: id => selectedKey('text', id),
+    confirmUndo: options => folder?.confirmUndo?.(options),
+    async authorize(accountId, model, signal) {
+      const allowed = await fetchModels(selectedKey('text', accountId), request, signal)
+      if (!allowed.some(item => item.id === model)) throw Error('MODEL_UNAVAILABLE')
+    },
     scope(session, task) {
       const storage = activeStorage(session)
       if (!workspace.toolScope || workspace.task !== task) throw Error('STALE_PROFILE')
-      return { storage, project: workspace.project, signal: workspace.toolScope.signal, lifetime: workspace.lifetime.signal }
+      const owner = workspace
+      return { storage, project: owner.project, signal: owner.toolScope.signal, lifetime: owner.lifetime.signal,
+        folder() {
+          activeStorage(session)
+          if (owner !== workspace || task !== owner.task || owner.pending || !owner.picker) throw Error('PROJECT_UNAVAILABLE')
+          return { ...owner.picker.current(), key: vault.resolve({ ...scope, credentialRef: owner.ref }) }
+        } }
     },
   })
   return {
@@ -279,7 +291,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         activeStorage(session)
         if (owner.picker !== picker || owner.task !== task) throw Error('STALE_PROFILE')
         if (!chosen && !owner.canceled) throw Error('PROJECT_UNAVAILABLE')
-        return chosen ? { label: chosen.project.label } : null
+        return chosen ? describeProject(chosen.project) : null
       } finally {
         owner.pending = false
       }
@@ -432,6 +444,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         throw Error('STALE_PROFILE')
       return { key, routes: modern ? routes : classic,
         signal: modern ? AbortSignal.any([controller.signal, workspace.lifetime.signal,
+          ...(toolConfig?.projectSignal ? [toolConfig.projectSignal] : []),
           ...(toolConfig && toolConfig.mode !== 'chat' ? [workspace.toolScope.signal] : [])]) : controller.signal }
     }),
     ...createImages(request, recovery.signal, id => selectedKey('image', id)),

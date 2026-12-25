@@ -2,15 +2,19 @@ const { randomUUID } = require('node:crypto')
 const { canUseTools } = require('./general.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const { taskContext, excerpt } = require('./taskContext.cjs')
-const { instructions, createTaskTools } = require('./taskTools.cjs')
+const { instructions, coding, createTaskTools } = require('./taskTools.cjs')
+const { createCodeSession, openProject, validGrant, validView, validUndo } = require('./codeSession.cjs')
 
 const limits = { maxCalls: 16, maxRounds: 8, maxTokens: 65536 }
+const codeLimits = { ...limits, maxCalls: 32, maxRounds: 16 }
 // The local recovery copy can be much longer than the handoff excerpt sent
 // to a model. It is encrypted and omitted from progress events and traces.
 const localReply = text => excerpt(text, 128 * 1024)
 const fields = ['localId', 'session', 'task', 'project', 'accountId', 'turn', 'model', 'mode', 'documents', 'resume']
 function valid(job) {
-  return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length &&
+  const code = !!job && Object.hasOwn(job, 'code')
+  return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length + (code ? 1 : 0) &&
+    (!code || (job.mode !== 'chat' && validGrant(job.code))) &&
     fields.every(k => Object.hasOwn(job, k)) && [job.localId, job.session, job.task, job.project, job.accountId].every(validLocalId) &&
     Number.isSafeInteger(job.turn) && job.turn > 0 && typeof job.model === 'string' && job.model.length <= 256 &&
     ['chat', 'general', 'codex'].includes(job.mode) && typeof job.documents === 'boolean' &&
@@ -22,8 +26,10 @@ function engine(route) {
   if (canUseTools(route)) return 'general'
 }
 
-function createTaskAgent({ scope, routes, selected, core, previewIds }) {
+function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo }) {
   const running = new WeakMap()
+  const sessions = new Map()
+  const restoring = new Set()
   let activeTasks = 0
   function view(state, active) {
     if (!state) return null
@@ -51,17 +57,65 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
     taskProgress(session, task) {
       const { storage, project, lifetime } = scope(session, task)
       const state = storage.checkpoint(project, task)
-      return view(state, running.get(lifetime)?.get(task) === state?.id)
+      const active = running.get(lifetime)?.get(task) === state?.id
+      const result = view(state, active)
+      return active && result ? Object.assign(result, sessions.get(state.id)?.transient) : result
     },
     taskTimeline(session, task) {
       const { storage, project } = scope(session, task)
       return storage.taskTimeline(project, task)
     },
-    async submitTask(job, publish = () => {}, progress = () => {}) {
+    async codeView(session, task, action) {
+      if (!validView(action)) throw Error('BAD_REQUEST')
+      return openProject(scope(session, task), task, action.selection).view(action)
+    },
+    codeDecision(session, task, reply, frame) {
+      const { lifetime } = scope(session, task)
+      if (!reply || running.get(lifetime)?.get(task) !== reply.runId) return false
+      return sessions.get(reply.runId)?.code.decide(reply, frame) ?? false
+    },
+    async undoCode(session, task, request, frame) {
+      if (!validUndo(request) || !frame?.current()) throw Error('BAD_REQUEST')
+      const owner = scope(session, task)
+      const { selection, runId, ids } = request
+      const context = openProject(owner, task, selection)
+      const { files, journal } = context
+      const current = () => {
+        context.check()
+        if (scope(session, task).signal !== owner.signal || !frame.current() || running.get(owner.lifetime)?.has(task))
+          throw Error('STALE_PROFILE')
+      }
+      current()
+      if (restoring.has(files.rootId) || !files.writable) throw Error('BAD_REQUEST')
+      restoring.add(files.rootId)
+      activeTasks++
+      try {
+        const { changes } = await journal.review()
+        const targets = ids.map(id => changes.find(c => c.id === id && c.runId === runId && c.status === 'ready'))
+        if (targets.some(item => !item)) throw Error('TASK_CHANGED')
+        current()
+        const start = performance.now()
+        const approved = await confirmUndo({ label: context.project.label,
+          files: targets.map(({ path, created }) => ({ path, created })) })
+        current()
+        if (approved !== true || performance.now() - start >= 60000) return []
+        const result = await journal.undo(runId, ids, current)
+        current()
+        return result
+      } finally {
+        activeTasks--
+        restoring.delete(files.rootId)
+      }
+    },
+    async submitTask(job, publish = () => {}, progress = () => {}, frame) {
       if (!valid(job)) throw Error('BAD_REQUEST')
       const { session, accountId, localId, task, project, model, mode, turn } = job
-      const { storage, signal: toolScope, lifetime, project: activeProject } = scope(session, task)
-      const signal = mode === 'chat' ? lifetime : toolScope
+      const owner = scope(session, task)
+      const { storage, signal: toolScope, lifetime, project: activeProject } = owner
+      const context = job.code && openProject(owner, task, job.code.selection)
+      if (context && (!Number.isSafeInteger(frame?.windowId) || frame.windowId <= 0 ||
+          !frame.current() || restoring.has(context.files.rootId))) throw Error('BAD_REQUEST')
+      const signal = context ? AbortSignal.any([toolScope, context.projectSignal]) : mode === 'chat' ? lifetime : toolScope
       const runs = running.get(lifetime) ?? new Map()
       if (project !== activeProject || runs.has(task)) throw Error('STALE_PROFILE')
       const route = routes.find(row => row.modelId === model)
@@ -69,6 +123,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         throw Error('MODEL_UNAVAILABLE')
       if (mode === 'codex' && !core) throw Error('CODEX_UNAVAILABLE')
       const key = selected(accountId)
+      if (context && context.key !== key) throw Error('STALE_PROFILE')
       const turns = storage.taskHistory(task)
       const last = turns.at(-1)
       const previous = storage.checkpoint(project, task)
@@ -82,7 +137,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       const state = {
         id: randomUUID(), turn, model, mode, protocol: route.protocol, compressed, status: 'running',
         requests: 0, inputTokens: 0, outputTokens: 0, plan: previous?.plan ?? [], activity: previous?.activity ?? [],
-        receipts: previous?.receipts ?? [],
+        receipts: previous?.receipts ?? [], ...(context ? { code: job.code.access } : {}),
         documents: job.documents, ...(previous ? {
           previousModel: previous.model, partial: localReply(priorText),
           priorRequests: (previous.priorRequests ?? 0) + previous.requests,
@@ -90,18 +145,23 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         } : {}),
       }
       const check = () => {
-        if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key) throw Error('STALE_PROFILE')
+        if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key ||
+            (context && !frame.current())) throw Error('STALE_PROFILE')
       }
+      const execution = { transient: {} }
+      const allowed = context ? codeLimits : limits
+      function emit() { progress({ ...view(state, true), ...execution.transient }) }
       function save(notify = true) {
         check()
         try { storage.checkpoint(project, task, state, last.prompt) }
         catch { throw Error('CHECKPOINT_FAILED') }
-        if (notify) progress(view(state, true))
+        if (notify) emit()
       }
       const config = {
-        ...limits, mode, core, scope: toolScope, stream: true, instructions,
+        ...allowed, mode, core, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
+        instructions: `${instructions}\n${context ? coding(job.code.access) : '无法执行本机命令、修改文件。'}`,
         onRequest() {
-          if (state.requests >= limits.maxRounds + 1) throw Error('TOOL_BUDGET')
+          if (state.requests >= allowed.maxRounds + 1) throw Error('TOOL_BUDGET')
           state.requests++
           const index = (state.priorRequests ?? 0) + state.requests
           state.receipts = [...state.receipts.slice(-31), { index, at: Date.now(), model }]
@@ -120,8 +180,14 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
           save()
         },
       }
+      if (context) execution.code = createCodeSession({
+        context, access: job.code.access, accountId, runId: state.id, frame, check,
+        budget: () => state.requests <= allowed.maxRounds && state.inputTokens + state.outputTokens < allowed.maxTokens,
+        authorize: signal => authorize(accountId, model, signal),
+        notify(data) { check(); execution.transient = data; emit() },
+      })
       if (mode !== 'chat') Object.assign(config, createTaskTools({
-        turns,
+        turns, code: execution.code,
         documents: job.documents ? action => {
           check()
           return storage.documents(project, task, action)
@@ -136,6 +202,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       }))
       running.set(lifetime, runs)
       runs.set(task, state.id)
+      if (context) sessions.set(state.id, execution)
       activeTasks++
       let partial = '', savedAt = 0
       try {
@@ -164,6 +231,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         save()
         return result
       } catch (error) {
+        execution.transient = {}
         if (mode !== 'chat' && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
           throw Error('AGENT_TASK_SWITCHED')
         if (!signal.aborted && state.status !== 'done') {
@@ -173,6 +241,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         }
         throw error
       } finally {
+        sessions.delete(state.id)
+        await execution.code?.close()
         runs.delete(task)
         activeTasks--
       }
