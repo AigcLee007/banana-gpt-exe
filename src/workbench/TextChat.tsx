@@ -187,7 +187,7 @@ export function TextTimeline({ conversation, onReuse }: { conversation: TextTask
         {round.error && <small>{round.error}{round.error === AGENT_INTERRUPTED_MESSAGE && ' · 未自动重发，请先核对请求记录'}</small>}
         {(onReuse || (answer && round.status !== 'running')) && <div className="ats-turn-actions">
           {answer && round.status !== 'running' && <CopyText content={answer} label="复制回复" />}
-          {onReuse && <button type="button" title="将这条提问放入草稿，不会自动发送"
+          {onReuse && <button type="button" title="将这条提问追加到草稿，不会自动发送"
             onClick={() => onReuse(round.prompt)}>复用提问</button>}
         </div>}
       </section>

@@ -1,3 +1,5 @@
+import { saveDownload } from './saveDownload'
+import { readFile } from 'node:fs/promises'
 import { launchOffline } from './offline'
 import { expect, test } from '@playwright/test'
 import type {} from '../../src/workbench/runtime/contracts'
@@ -70,6 +72,15 @@ test('new workspace sends selected text in place, stops and restores without rep
     await page.screenshot({path: info.outputPath('workbench.png')})
     await page.keyboard.press('Escape')
     await expect(picker).toBeFocused()
+    await prompt.fill('待办草稿')
+    await page.getByRole('button',{name:'复用提问'}).click()
+    await expect(prompt).toHaveValue('待办草稿\n春茶官网设计提案')
+    await expect(prompt).toBeFocused()
+    await saveDownload(app, page.getByText('导出 Markdown'), info.outputPath('chat.md'))
+    const md = await readFile(info.outputPath('chat.md'),'utf8')
+    expect(md).toContain('export function SpringTea')
+    expect(md).not.toContain('待办草稿')
+    await expect.poll(calls).toHaveLength(1)
     await prompt.fill('再写一段短片脚本')
     await prompt.press('Enter')
     await expect(shell.getByText('可以从茶园晨雾的特写开始。')).toBeVisible()

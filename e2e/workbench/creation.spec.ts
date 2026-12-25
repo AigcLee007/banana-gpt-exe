@@ -1,3 +1,4 @@
+import { saveDownload } from './saveDownload'
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { launchOffline } from './offline'
@@ -16,15 +17,7 @@ test('local poster to motion clip and back keeps draft, files decode',async ({},
     await button('海湾').click()
     await page.screenshot({path:info.outputPath('poster.png')})
     async function save(label:string,name:string) {
-      await app.evaluate(({session}, path) => {
-        Reflect.set(globalThis,'saved','')
-        session.defaultSession.once('will-download',(_,item) => {
-          item.setSavePath(path)
-          item.once('done',(_,state)=> Reflect.set(globalThis,'saved',state))
-        })
-      },info.outputPath(name))
-      await button(label).click()
-      await expect.poll(() => app.evaluate(()=>Reflect.get(globalThis,'saved')),{timeout:12000}).toBe('completed')
+      await saveDownload(app, button(label), info.outputPath(name))
       return readFile(info.outputPath(name))
     }
     const png = await save('导出 PNG','poster-out.png')
