@@ -12,9 +12,9 @@ const usage = { input_tokens: 11, output_tokens: 4 }
 const calculate = { operation: 'multiply', values: [6, 7] }
 const plan = { steps: [{ step: '核对结果', status: 'in_progress' }] }
 
-function messages(name?: string, args = {}) {
+function messages(name?: string, args = {}, start = usage) {
   const block = name ? { type: 'tool_use', id: `id-${name}`, name, input: {} } : { type: 'text', text: '答案 42' }
-  return stream({ type: 'message_start', message: { role: 'assistant', content: [], usage } },
+  return stream({ type: 'message_start', message: { role: 'assistant', content: [], usage: start } },
     { type: 'content_block_start', index: 0, content_block: block },
     ...(name ? [{ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(args) } }] : []),
     { type: 'content_block_stop', index: 0 },
@@ -202,6 +202,17 @@ it('cancels an unfinished stream, retains the safe partial answer and drops the 
   const body = String(posts()[1][1].body)
   expect(body).toContain('进行到第二步')
   expect(body).not.toContain('read_document')
+})
+
+it('applies the execution budget to cached input before dispatching Claude tools', async () => {
+  const { conn, job, replies, posts } = await setup()
+  const measured = { ...usage, cache_read_input_tokens: 65536 }
+  replies.push(messages('calculate', calculate, measured))
+  await expect(conn.submitTask(job)).rejects.toThrow('TOOL_BUDGET')
+  expect(conn.taskProgress(job.session, job.task)).toMatchObject({
+    status: 'paused', activity: [], inputTokens: 65547, outputTokens: 4,
+  })
+  expect(posts()).toHaveLength(1)
 })
 
 it('pauses before executing when provider usage is missing and never replays automatically', async () => {

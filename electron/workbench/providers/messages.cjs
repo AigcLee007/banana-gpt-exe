@@ -1,3 +1,13 @@
+// The final counters are cumulative. Cache creation details subdivide the
+// creation total and must not be added a second time.
+function measuredInput(start, end) {
+  const usage = { ...start, ...end }
+  const parts = [usage.input_tokens, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0]
+  if (!parts.every(n => Number.isSafeInteger(n) && n >= 0)) return
+  const total = parts.reduce((a, b) => a + b)
+  if (Number.isSafeInteger(total)) return total
+}
+
 // A single request owns its block index and completion state.
 module.exports = function messages(model, input, session) {
   let phase = 'start', index = 0
@@ -8,7 +18,7 @@ module.exports = function messages(model, input, session) {
     hiddenSize += value.length
     return value
   }
-  let partial = '', inputTokens, outputTokens
+  let partial = '', startUsage, inputTokens, outputTokens
   const body = { model, messages: input, max_tokens: 4096, stream: true }
   if (session) {
     if (session.instructions) body.system = session.instructions
@@ -26,7 +36,7 @@ module.exports = function messages(model, input, session) {
           if (phase !== 'start' || frame.message?.role !== 'assistant' ||
               !Array.isArray(frame.message.content) || frame.message.content.length) throw Error()
           phase = 'between'
-          inputTokens = frame.message.usage?.input_tokens
+          startUsage = frame.message.usage
           return {}
         case 'content_block_start':
           if (phase !== 'between' || frame.index !== index) throw Error()
@@ -92,6 +102,7 @@ module.exports = function messages(model, input, session) {
           return {}
         case 'message_delta':
           if (phase !== 'between' || (!visible && !calls.length) || frame.delta?.stop_reason !== (calls.length ? 'tool_use' : 'end_turn')) throw Error()
+          inputTokens = measuredInput(startUsage, frame.usage)
           outputTokens = frame.usage?.output_tokens
           phase = 'finished'
           return {}

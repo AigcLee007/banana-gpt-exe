@@ -47,6 +47,7 @@ async function runTools({ route, config, signal, check, turn, key }) {
         throw Error('TOOL_USAGE_UNKNOWN')
       inputTokens += result.inputTokens
       outputTokens += result.outputTokens
+      if (!Number.isSafeInteger(inputTokens + outputTokens)) throw Error('TOOL_USAGE_UNKNOWN')
       config.onUsage?.({ inputTokens, outputTokens })
       if (inputTokens + outputTokens > maxTokens) throw Error('TOOL_BUDGET')
       if (text) visible.push(text)
