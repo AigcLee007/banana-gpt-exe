@@ -1,0 +1,116 @@
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+
+const require = createRequire(import.meta.url)
+const model = 'gpt-6.3-astra'
+const tools = [{ name: 'lookup', description: '按序号查找', parameters: {
+  type: 'object', properties: { i: { type: 'integer' } }, required: ['i'], additionalProperties: false,
+} }]
+const call = { type: 'function_call', name: 'lookup', call_id: 'call_123', arguments: '{"i":2}' }
+const message = { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '回复' }] }
+const usage = { input_tokens: 15, output_tokens: 5 }
+function end(output: object[], extra = {}) {
+  return { type: 'response.completed', response: { status: 'completed', id: 'resp_123', model, usage, output, ...extra } }
+}
+function stream(...frames: object[]) {
+  const bytes = new TextEncoder().encode(frames.map(frame => `data: ${JSON.stringify(frame)}\r\n\r\n`).join(''))
+  return new Response(new ReadableStream({ start(controller) {
+    for (const value of bytes) controller.enqueue(Uint8Array.of(value))
+    controller.close()
+  } }), { headers: { 'Content-Type': 'text/event-stream' } })
+}
+function session(extra = {}) {
+  const { createSession } = require('../../../electron/workbench/codexStream.cjs')
+  return createSession({ model, tools, input: [{ role: 'user', content: '查' }], instructions: '测试',
+    maxTokens: 128, maxCalls: 2, maxRounds: 1, ...extra })
+}
+function relay(state: ReturnType<typeof session>, frames: object[], output: object[] = []) {
+  return state.relay(stream(...frames), new AbortController().signal, (frame: object) => output.push(frame))
+}
+
+it('checks the whole response and usage before forwarding any dynamic function to Codex', async () => {
+  for (const [output, error] of [
+    [[call, { ...call, call_id: 'next', arguments: '{"i":"2"}' }], 'BAD_TOOL_ARGUMENTS'],
+    [[call, { ...call, call_id: 'next', name: 'read_file' }], 'BAD_TOOL_ARGUMENTS'],
+    [[call, call], 'BAD_AGENT_RESPONSE'],
+    [[{ type: 'local_shell_call' }], 'BAD_AGENT_RESPONSE'],
+  ] as const) {
+    const emitted: object[] = []
+    await expect(relay(session(), [{ type: 'response.output_item.done', item: call }, end([...output])], emitted))
+      .rejects.toThrow(error)
+    expect(JSON.stringify(emitted)).not.toContain('call_123')
+  }
+})
+
+it('denies tool execution if the batch would exceed the token, round or call limits', async () => {
+  for (const limits of [{ maxTokens: 20 }, { maxRounds: 0 }, { maxCalls: 0 }]) {
+    await expect(relay(session(limits), [end([call])])).rejects.toThrow('TOOL_BUDGET')
+  }
+  await expect(relay(session(), [end([call], { usage: null })])).rejects.toThrow('TOOL_USAGE_UNKNOWN')
+  await expect(relay(session(), [end([call], { usage: { ...usage, output_tokens: -1 } })]))
+    .rejects.toThrow('TOOL_USAGE_UNKNOWN')
+})
+
+it('preserves split UTF-8, emits only visible assistant text and requires a matching completed response', async () => {
+  const state = session(), emitted: { type: string, delta?: string }[] = []
+  const delta = { type: 'response.output_text.delta', delta: '回复' }
+  await relay(state, [{ type: 'response.reasoning_summary_text.delta', delta: '私有' }, delta, end([message])], emitted)
+  expect(emitted.filter(x => x.delta).map(x => x.delta)).toEqual(['回复'])
+  expect(state.result()).toEqual({ text: '回复', inputTokens: 15, outputTokens: 5, toolCalls: 0 })
+  for (const frames of [
+    [delta], [delta, end([call])], [delta, end([message], { model: 'other' })],
+    [end([message], { status: 'incomplete' })], [{ type: 'response.failed' }],
+  ]) await expect(relay(session(), frames)).rejects.toThrow('BAD_AGENT_RESPONSE')
+})
+
+it('requires an exact dynamic call, consumes its id once and refuses a second delivery', async () => {
+  const state = session()
+  await relay(state, [end([call])])
+  const args = { callId: 'call_123', tool: 'lookup', arguments: { i: 2 } }
+  expect(() => state.take({ ...args, arguments: { i: 4 } })).toThrow('BAD_TOOL_ARGUMENTS')
+  expect(() => state.take({ ...args, namespace: 'system' })).toThrow('BAD_TOOL_ARGUMENTS')
+  expect(state.take(args)).toEqual({ id: 'call_123', name: 'lookup', args: { i: 2 } })
+  expect(() => state.take(args)).toThrow('BAD_TOOL_ARGUMENTS')
+  expect(() => state.result()).toThrow('BAD_AGENT_RESPONSE')
+})
+
+const local = { model, stream: true, store: false, input: [{ role: 'developer', content: 'private-cli-config' }] }
+it('has no implicit retry or model fallback and strips local instructions, metadata and tool definitions', async () => {
+  const state = session()
+  for (const changes of [{ model: 'other' }, { stream: false }, { store: true }, { input: null }]) {
+    expect(() => state.request({ ...local, ...changes })).toThrow('BAD_AGENT_RESPONSE')
+  }
+  const body = state.request({ ...local, tools: [{ name: 'read_file' }], client_metadata: { id: 'private' } })
+  expect(body).toEqual({ model, input: [{ role: 'user', content: '查' }], instructions: '测试',
+    stream: true, store: false, tools: [{ ...tools[0], type: 'function' }] })
+  expect(() => state.request(local)).toThrow('BAD_AGENT_RESPONSE')
+  await relay(state, [end([call])])
+  expect(() => state.request(local)).toThrow('BAD_AGENT_RESPONSE')
+  state.take({ callId: call.call_id, tool: call.name, arguments: { i: 2 } })
+  expect(() => state.request(local)).toThrow('BAD_AGENT_RESPONSE')
+  state.reply(call.call_id, { result: '好' })
+  const native = { type: 'function_call_output', call_id: call.call_id, output: '{"result":"好"}' }
+  for (const input of [[], [{ ...native, output: 'wrong' }], [native, native]]) {
+    expect(() => state.request({ ...local, input })).toThrow('BAD_AGENT_RESPONSE')
+  }
+  const next = state.request({ ...local, input: [native] })
+  expect(next.input.slice(-2)).toEqual([call, native])
+  expect(() => state.request({ ...local, input: [native] })).toThrow('BAD_AGENT_RESPONSE')
+  await relay(state, [end([message])])
+  expect(() => state.request({ ...local, input: [native] })).toThrow('BAD_AGENT_RESPONSE')
+})
+
+it('bounds dynamic results and requires a matching dispatch before replying', async () => {
+  const state = session()
+  expect(() => state.reply(call.call_id, { value: '提前' })).toThrow('BAD_TOOL_RESULT')
+  await relay(state, [end([call])])
+  expect(() => state.reply(call.call_id, {})).toThrow('BAD_TOOL_RESULT')
+  state.take({ callId: call.call_id, tool: call.name, arguments: { i: 2 } })
+  for (const data of [undefined, null, [], 'text', { data: '字'.repeat(24000) }]) {
+    expect(() => state.reply(call.call_id, data)).toThrow('BAD_TOOL_RESULT')
+  }
+  expect(state.reply(call.call_id, { ok: true })).toEqual({
+    success: true, contentItems: [{ type: 'inputText', text: '{"ok":true}' }],
+  })
+  expect(() => state.reply(call.call_id, { ok: true })).toThrow('BAD_TOOL_RESULT')
+})

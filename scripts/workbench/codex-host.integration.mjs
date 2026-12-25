@@ -1,0 +1,283 @@
+// node --test scripts/workbench/codex-host.integration.mjs
+// Runs the pinned native binary against in-memory Responses streams. No account or gateway.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { DatabaseSync } from 'node:sqlite'
+import binary from '../../electron/workbench/coreBinary.cjs'
+
+const require = createRequire(import.meta.url)
+const executable = await binary.resolveCore(binary.coreDirectory())
+const tools = [{ name: 'lookup', description: 'Find a fixture by its number.',
+  parameters: { type: 'object', properties: { index: { type: 'integer' } }, required: ['index'],
+    additionalProperties: false } }]
+const job = {
+  executable, model: 'gpt-6.3-astra', tools, instructions: '只可使用本轮工作台函数。',
+  input: [{ role: 'user', content: '上一问' }, { role: 'assistant', content: '上一答' }, { role: 'user', content: '这次查第 2 项' }],
+}
+const call = { id: 'fc_123', type: 'function_call', name: 'lookup', call_id: 'call_123',
+  status: 'completed', arguments: '{"index":2}' }
+const answer = { id: 'msg_456', type: 'message', role: 'assistant', status: 'completed',
+  content: [{ type: 'output_text', text: '已找到', annotations: [] }] }
+function stream(item, id = 'resp_123') {
+  const data = { id, object: 'response', model: job.model, created_at: 1234 }
+  const frames = [
+    { type: 'response.created', response: { ...data, status: 'in_progress', output: [] } },
+    { type: 'response.output_item.added', output_index: 0, item:
+      { ...item, status: 'in_progress', ...(item.type === 'message' ? { content: [] } : { arguments: '' }) } },
+    ...(item.type === 'message' ? ['已', '找到'].map(delta => ({
+      type: 'response.output_text.delta', output_index: 0, item_id: item.id, content_index: 0, delta,
+    })) : [{ type: 'response.function_call_arguments.delta', item_id: item.id,
+      output_index: 0, delta: item.arguments }]),
+    { type: 'response.output_item.done', output_index: 0, item },
+    { type: 'response.completed', response: { ...data, status: 'completed', output: [item],
+      usage: { input_tokens: 15, output_tokens: 7, total_tokens: 22,
+        input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } },
+  ]
+  return new Response(frames.map((frame, sequence_number) =>
+    `event: ${frame.type}\ndata: ${JSON.stringify({ ...frame, sequence_number })}\n\n`).join(''),
+  { headers: { 'Content-Type': 'text/event-stream' } })
+}
+function events(...frames) {
+  return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join(''),
+    { headers: { 'Content-Type': 'text/event-stream' } })
+}
+const completed = (...output) => ({ type: 'response.completed', response: { status: 'completed', output,
+  usage: { input_tokens: 11, output_tokens: 4 } } })
+function run(options) {
+  const { runCodex } = require('../../electron/workbench/codex.cjs')
+  return runCodex({ ...job, signal: AbortSignal.timeout(25000), execute: async () => ({}), ...options })
+}
+
+test('isolated app-server calls the registered dynamic function once, forwards output and streams visible text', async () => {
+  const bodies = [], deltas = [], calls = []
+  const result = await run({
+    forward: async body => {
+      bodies.push(body)
+      return bodies.length === 1 ? stream(call) : stream(answer, 'resp_456')
+    },
+    execute: async (arg, signal) => {
+      calls.push([arg, signal.aborted])
+      return { title: '本机测试条目' }
+    },
+    publish: delta => deltas.push(delta),
+  })
+  assert.equal(bodies.length, 2)
+  for (const body of bodies) {
+    assert.equal(body.model, job.model)
+    assert.equal(body.stream, true)
+    assert.equal(body.store, false)
+    assert.equal(body.instructions, job.instructions)
+    assert.deepEqual(body.tools.map(tool => [tool.type, tool.name]), [['function', 'lookup']])
+    assert.deepEqual(body.input.slice(0, 3), job.input)
+    assert.doesNotMatch(JSON.stringify(body), /environment_context|CODEX_HOME|workbench-core-|127\.0\.0\.1|shell_command/)
+  }
+  assert.deepEqual(calls, [[{ id: 'call_123', name: 'lookup', args: { index: 2 } }, false]])
+  const output = bodies[1].input.find(item => item.type === 'function_call_output')
+  assert.equal(output.call_id, 'call_123')
+  assert.match(JSON.stringify(output.output), /本机测试条目/)
+  assert.deepEqual(result, { text: '已找到', inputTokens: 30, outputTokens: 14, toolCalls: 1 })
+  assert.equal(deltas.join(''), result.text)
+})
+
+test('the native app-server cannot invoke unregistered commands, files or network tools', async t => {
+  for (const name of ['exec_command', 'read_file', 'apply_patch', 'web_search']) {
+    await t.test(name, async () => {
+      let attempts = 0, executed = 0
+      await assert.rejects(run({
+        forward: async () => { attempts++; return stream({ ...call, name }) },
+        execute: async () => { executed++; return {} },
+      }), /^Error: BAD_TOOL_ARGUMENTS$/)
+      assert.equal(attempts, 1)
+      assert.equal(executed, 0)
+    })
+  }
+})
+
+test('one 503 terminates the native turn without retry or error body disclosure', async () => {
+  let attempts = 0
+  await assert.rejects(run({
+    forward: async () => { attempts++; return new Response('private details', { status: 503 }) },
+  }), /^Error: AGENT_SERVICE_UNAVAILABLE$/)
+  assert.equal(attempts, 1)
+})
+
+test('checkpoint failure after billing prevents tool dispatch and preserves the main-process error', async () => {
+  let attempts = 0, executed = 0
+  await assert.rejects(run({
+    forward: async () => { attempts++; return stream(call) },
+    onUsage: () => { throw Error('CHECKPOINT_FAILED') },
+    execute: async () => { executed++; return {} },
+  }), /^Error: CHECKPOINT_FAILED$/)
+  assert.equal(attempts, 1)
+  assert.equal(executed, 0)
+})
+
+test('stop interrupts an in-flight native turn and cancels forwarding even without a reply', async () => {
+  const stop = new AbortController()
+  let forwarded, attempts = 0
+  await assert.rejects(run({
+    signal: AbortSignal.any([stop.signal, AbortSignal.timeout(25000)]),
+    forward: async (_, signal) => {
+      attempts++
+      forwarded = signal
+      stop.abort()
+      return new Promise(() => {})
+    },
+  }), /^Error: AGENT_CANCELLED$/)
+  assert.equal(attempts, 1)
+  assert.ok(forwarded.aborted)
+})
+
+test('uses the workbench plan and calculation tools from the actual task registry', async () => {
+  const { instructions, createTaskTools } = require('../../electron/workbench/taskTools.cjs')
+  const activity = [], bodies = [], bills = [], deltas = []
+  const task = createTaskTools({ turns: [], record: event => activity.push(event) })
+  const step = { step: '计算', status: 'in_progress' }
+  const frames = [
+    completed({ ...call, name: 'update_plan', call_id: 'plan_1', arguments: JSON.stringify({ steps: [step] }) }),
+    completed({ ...call, name: 'calculate', call_id: 'calc_1', arguments: '{"operation":"multiply","values":[6,7]}' },
+      { ...call, name: 'inspect_text', call_id: 'text_1', arguments: '{"text":"查资料"}' }),
+    completed(answer),
+  ]
+  const result = await run({
+    ...task, instructions, onUsage: bill => bills.push(bill), publish: text => deltas.push(text),
+    forward: async body => { bodies.push(body); return events(frames.shift()) },
+  })
+  assert.deepEqual(bills, [{ inputTokens: 11, outputTokens: 4 }, { inputTokens: 22, outputTokens: 8 },
+    { inputTokens: 33, outputTokens: 12 }])
+  assert.equal(activity.length, 3)
+  assert.deepEqual(activity[0].plan, [step])
+  assert.equal(bodies.length, 3)
+  const calls = bodies[2].input.filter(x => x.type === 'function_call_output')
+  assert.equal(calls.length, 3)
+  assert.equal(JSON.parse(calls.find(x => x.call_id === 'calc_1').output).result, 42)
+  assert.deepEqual(result, { text: '已找到', inputTokens: 33, outputTokens: 12, toolCalls: 3 })
+  assert.equal(deltas.join(''), result.text)
+})
+
+test('can cancel after the first visible text while the stream remains open', async () => {
+  const stop = new AbortController()
+  let cancelled = false, text = '', attempts = 0
+  const data = { type: 'response.output_text.delta', delta: '第一段' }
+  await assert.rejects(run({
+    signal: AbortSignal.any([stop.signal, AbortSignal.timeout(8000)]),
+    publish: delta => { text += delta; stop.abort() },
+    forward: async () => {
+      attempts++
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(data)}\n\n`)) },
+        cancel() { cancelled = true },
+      }), { headers: { 'Content-Type': 'text/event-stream' } })
+    },
+  }), /^Error: AGENT_CANCELLED$/)
+  assert.equal(text, data.delta)
+  assert.ok(cancelled)
+  assert.equal(attempts, 1)
+})
+
+test('credential checks run before text reaches the CLI or callers, including a split echo', async () => {
+  let text = '', attempts = 0
+  const secret = 'offline-example-key'
+  await assert.rejects(run({
+    assertSafe: value => { if (value.includes(secret)) throw Error('BAD_AGENT_RESPONSE') },
+    holdSuffix: value => value.endsWith('offline-') ? 'offline-'.length : 0,
+    publish: delta => { text += delta },
+    forward: async () => {
+      attempts++
+      return events(...['offline-', 'example-key'].map(delta => ({ type: 'response.output_text.delta', delta })),
+        completed({ ...answer, content: [{ type: 'output_text', text: secret }] }))
+    },
+  }), /^Error: BAD_AGENT_RESPONSE$/)
+  assert.equal(text, '')
+  assert.equal(attempts, 1)
+})
+
+test('preserves message boundaries and embedded newlines over a native function round', async () => {
+  const deltas = [], responses = [completed({ ...answer, content: [{ type: 'output_text', text: '第\n一步' }] }, call),
+    completed(answer)]
+  const result = await run({
+    publish: text => deltas.push(text),
+    forward: async () => events(responses.shift()),
+  })
+  assert.equal(result.text, '第\n一步\n已找到')
+  assert.equal(deltas.join(''), result.text)
+})
+
+test('the real task runner rechecks access, pauses on revocation and only resumes from an explicit checkpoint', async t => {
+  const { createConnection } = require('../../electron/workbench/connection.cjs')
+  const { runCodex } = require('../../electron/workbench/codex.cjs')
+  const { workspaceStorage } = require('../../electron/workbench/workspaceStorage.cjs')
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  const key = 'workbench-fixture-login'
+  const store = () => workspaceStorage(db, {
+    encryptString: s => Buffer.from(s).reverse(), decryptString: b => Buffer.from(b).reverse().toString(),
+  }, { origin: 'test', profileId: 'p' }, key)
+  const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key,
+    workspace: store }
+  const turn = { prompt: '请核算六乘七', answer: '', status: 'running', error: '' }
+  store().write({ active: 't', projects: [{ id: 'p', name: 'P' }],
+    tasks: [{ id: 't', project: 'p', draft: '', turns: [turn] }] })
+  const steps = [{ step: '核算', status: 'in_progress' }]
+  const frames = [
+    completed({ ...call, name: 'update_plan', call_id: 'plan_1', arguments: JSON.stringify({ steps }) }),
+    completed({ ...call, name: 'calculate', call_id: 'calc_1', arguments: '{"operation":"multiply","values":[6,7]}' }),
+    completed({ ...answer, content: [{ type: 'output_text', text: '答案 42' }] }),
+  ]
+  const methods = [], posts = [], states = []
+  let authorized = true
+  const request = async (url, init) => {
+    assert.equal(new Headers(init.headers).get('Authorization'), `Bearer ${key}`)
+    methods.push(init.method)
+    if (init.method === 'GET') {
+      assert.equal(url, 'https://vip.aittco.com/v1/models')
+      return Response.json({ data: authorized ? [{ id: job.model }] : [] })
+    }
+    assert.equal(url, 'https://vip.aittco.com/v1/responses')
+    assert.ok(!init.body.includes(key))
+    posts.push(JSON.parse(init.body))
+    return events(frames.shift())
+  }
+  const conn = createConnection({ vault, request, preview: true, core: { resolve: async () => executable, run: runCodex } })
+  async function open(localId) {
+    const { session } = conn.openWorkspace()
+    const { accountId, agents } = await conn.textOptions(session)
+    assert.ok(agents.some(x => x.modelId === job.model && x.mode === 'codex'))
+    return { session, accountId, localId, task: 't', project: 'p', turn: 1, model: job.model,
+      mode: 'codex', documents: false, resume: null }
+  }
+  const initial = await open('first')
+  await assert.rejects(conn.submitTask(initial, undefined, state => {
+    states.push(state)
+    if (state.activity.length === 2) authorized = false
+  }), /^Error: MODEL_UNAVAILABLE$/)
+  assert.deepEqual(methods, ['GET', 'GET', 'POST', 'GET', 'POST', 'GET'])
+  assert.equal(posts.length, 2)
+  assert.ok(posts[1].input.some(x => x.type === 'function_call_output' && x.call_id === 'plan_1'))
+  assert.ok(posts.every(body => body.model === job.model && !body.tools.some(tool => tool.name === 'read_document')))
+  authorized = true
+  const next = await open('next')
+  const paused = conn.taskProgress(next.session, 't')
+  assert.equal(paused.status, 'paused')
+  assert.equal(paused.requests, 2)
+  assert.deepEqual([paused.inputTokens, paused.outputTokens], [22, 8])
+  assert.deepEqual(paused.plan, steps)
+  assert.match(paused.activity[1].detail, /42/)
+  assert.ok(!JSON.stringify(states).includes(key))
+  await assert.rejects(conn.submitTask(next), /^Error: TASK_CHANGED$/)
+  await assert.rejects(conn.submitTask({ ...next, resume: 'stale' }), /^Error: TASK_CHANGED$/)
+  assert.equal(posts.length, 2)
+  const result = await conn.submitTask({ ...next, resume: paused.id })
+  assert.equal(result.text, '答案 42')
+  assert.equal(posts.length, 3)
+  assert.deepEqual(methods.slice(6), ['GET', 'GET', 'POST'])
+  assert.match(JSON.stringify(posts[2].input), /42/)
+  assert.doesNotMatch(JSON.stringify(posts[2].input), /function_call|plan_1|calc_1/)
+  const saved = store().checkpoint('p', 't')
+  assert.equal(saved.status, 'done')
+  assert.equal(saved.completed, result.text)
+  assert.deepEqual(saved.activity, paused.activity)
+  await assert.rejects(conn.submitTask({ ...next, resume: paused.id }), /^Error: TASK_CHANGED$/)
+  assert.equal(posts.length, 3)
+})
