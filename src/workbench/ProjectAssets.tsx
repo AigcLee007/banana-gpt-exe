@@ -183,7 +183,7 @@ function LocalPicker({ session, task, projectId, done }: Scope & { done: (page?:
 
 export function ProjectAssets(scope: Scope) {
   const library = useLibrary()
-  return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId, library?.query.trim(), library?.favorite])} {...scope} />
+  return <AssetPage key={JSON.stringify([scope.session, scope.task, scope.projectId, library?.query.trim(), library?.favorite, library?.category])} {...scope} />
 }
 
 function RemoveLink({ session, task, projectId, assetId, done }: Scope & { assetId: string, done: () => void }) {
@@ -208,7 +208,8 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
   const library = useLibrary()
   const query = library?.query.trim() ?? ''
   const favorite = !!library?.favorite
-  const search = query || favorite ? library?.notes : undefined
+  const category = library?.category ?? null
+  const search = query || favorite || category !== null ? library?.notes : undefined
   const [filter, setFilter] = useState<'all' | Asset['storage']>('all')
   const [picking, setPicking] = useState(false)
   const [selected, select] = useState<string>()
@@ -236,6 +237,7 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
           seen.add(link.assetId)
           const id = `media:${link.assetId}`
           if (favorite && !search?.get(id)?.favorite) continue
+          if (category !== null && (search?.get(id)?.category ?? '') !== category) continue
           const asset = await restoreAssetMetadata(link, projectId, signal, true).catch(() => null)
           if (signal.aborted) return
           if (!asset) { missing++; continue }
@@ -260,7 +262,7 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
       return () => { clearTimeout(timer); controller.abort() }
     }
     return () => controller.abort()
-  }, [session, task, projectId, index, revision, query, favorite, search])
+  }, [session, task, projectId, index, revision, query, favorite, category, search])
   function show(next: number) {
     select(undefined)
     setPage(undefined)
@@ -319,7 +321,7 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
     {picking ? <LocalPicker session={session} task={task} projectId={projectId} done={(target, added) => {
       setPicking(false)
       if (target != null) {
-        if (search) { library?.setQuery(''); library?.setFavorite(false) }
+        if (search) library?.reset()
         setFilter('all')
         setReport(added ? '已添加到当前项目' : '当前项目已有这项素材')
         show(target)
@@ -354,7 +356,7 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
       <button disabled={checking} aria-expanded={selected === asset.assetId} onClick={() => select(selected === asset.assetId ? undefined : asset.assetId)}>
         {selected === asset.assetId ? '收起预览' : asset.storage === 'images' ? '查看原图' : '预览视频'}
       </button>
-      <Organize id={id} label={alias || kind} read={async signal => {
+      <Organize id={id} kind={asset.storage === 'images' ? 'image' : 'video'} label={alias || kind} read={async (signal, currentName) => {
         const original = await readProjectOriginal({ ...asset, projectId },
           () => window.workbench!.listProjectAssets(session, task, asset.group), signal)
         if (!original || signal.aborted) return null
@@ -362,7 +364,7 @@ function AssetPage({ create, editPhoto, session, task, projectId }: Scope) {
           ? new Blob([Uint8Array.from(atob(original.split(',')[1]), ch => ch.charCodeAt(0))], { type: original.slice(5).split(';')[0] })
           : original
         const ext = blob.type.split(';')[0].split('/')[1]
-        return { blob, name: `${alias || kind}.${ext === 'quicktime' ? 'mov' : ext}` }
+        return { blob, name: `${currentName || kind}.${ext === 'quicktime' ? 'mov' : ext}` }
       }} />
       {selected === asset.assetId && <>
         <Original create={create} editPhoto={editPhoto} asset={asset} session={session} task={task} projectId={projectId} index={asset.group} />

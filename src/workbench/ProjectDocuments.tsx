@@ -70,8 +70,12 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
     try {link.click()} finally {setTimeout(()=>URL.revokeObjectURL(link.href),30000)}
   }
   const rows = entries.filter(item => !library || matchesLibrary(library.notes, `doc:${item.ref}`,
-    library.query, library.favorite, `文件 文本 ${item.name}`))
+    library.query, library.favorite, `文件 文本 ${item.name}`, library.category))
   return <section aria-label="项目文件" className="ats-task-snippets ats-documents">
+    {library?.canCombine && <div className="ats-folder-buttons">
+      <button disabled={library.busy} onClick={() => library.combine('image', create)}>组合为图片提示词与参考图</button>
+      <button disabled={library.busy} onClick={() => library.combine('video', create)}>组合为视频提示词与首帧</button>
+    </div>}
     <h3>项目文件 · {entries.length} / 40</h3>
     <input hidden ref={input} type="file" aria-label="导入项目文件" accept=".txt,.md,.csv,.json" onChange={e=>{
       const file = e.target.files?.[0]
@@ -92,9 +96,9 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
       <button className="ats-doc-row" disabled={pending} aria-expanded={opened?.ref===item.ref} onClick={()=>void open(item.ref)}>
         <span className="truncate">{alias && `${alias} · `}{item.name}</span><small>{item.length} 字符</small>
       </button>
-      <Organize id={id} label={alias || item.name} read={async signal => {
+      <Organize kind="document" id={id} label={alias || item.name} read={async signal => {
         const doc = await bridge.projectDocuments(session,task,project,{kind:'read',ref:item.ref})
-        if (signal.aborted || doc.ref !== item.ref) return null
+        if (signal.aborted || doc.ref !== item.ref || doc.name !== item.name || doc.created !== item.created || doc.text.length !== item.length) return null
         return { name: doc.name, blob: new Blob([doc.text], {type:'text/plain;charset=utf-8'}) }
       }} />
       {opened?.ref===item.ref && <>

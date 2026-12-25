@@ -59,3 +59,49 @@ it('builds a single ZIP from only selected project files and persists no file co
     vi.unstubAllGlobals()
   }
 })
+
+it('keeps old labels, applies batch edits atomically and filters uncategorized files', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const key = 'ats:library:v1:["user","p"]'
+  const previous = { name:'草案', tags:['a','b','c','d','e','f','g','h'], favorite:true }
+  localStorage.setItem(key, JSON.stringify([['doc:r1', previous]]))
+  const docs = ['one.md','two.md','three.md'].map((name, i) => ({ name, ref:`r${i}`, length:2 }))
+  const projectDocuments = vi.fn().mockResolvedValue(docs)
+  vi.stubGlobal('workbench', { projectDocuments })
+  const host = document.createElement('div'), root = createRoot(host)
+  const click = (name: string) => act(() => Array.from(host.querySelectorAll('button')).find(b => b.textContent === name)!.click())
+  const fill = (name: string, value: string) => act(() => {
+    const field = host.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles:true }))
+  })
+  try {
+    await act(async () => root.render(<ProjectLibrary project="p" owner="user">
+      <ProjectDocuments session="s" project="p" task="t" append={vi.fn()} create={vi.fn()} />
+    </ProjectLibrary>))
+    const boxes = host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')
+    act(() => { boxes[0].click(); boxes[1].click() })
+    fill('批量标签', '新标签')
+    click('添加标签')
+    expect(host.textContent).toContain('未更改任何项')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([['doc:r1', previous]])
+    fill('批量标签', 'a a')
+    click('添加标签')
+    click('批量收藏')
+    fill('批量分类', '海报')
+    click('移入分类')
+    const notes = new Map(JSON.parse(localStorage.getItem(key)!))
+    expect(notes.get('doc:r1')).toEqual({ ...previous, category:'海报' })
+    expect(notes.get('doc:r0')).toEqual({ name:'', tags:['a'], favorite:true, category:'海报' })
+    const select = host.querySelector('select')!
+    act(() => { select.value = ':'; select.dispatchEvent(new Event('change', { bubbles:true })) })
+    expect(host.textContent).toContain('three.md')
+    expect(host.textContent).not.toContain('two.md')
+    click('移出分类')
+    click('批量取消收藏')
+    click('移除标签')
+    expect(host.textContent).toContain('草案 · two.md')
+    expect(new Map(JSON.parse(localStorage.getItem(key)!)).has('doc:r0')).toBe(false)
+    expect(projectDocuments).toHaveBeenCalledTimes(1)
+  } finally { act(() => root.unmount()); localStorage.removeItem(key); vi.unstubAllGlobals() }
+})

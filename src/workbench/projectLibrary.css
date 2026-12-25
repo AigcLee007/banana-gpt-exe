@@ -8,3 +8,7 @@
 #atstudio .ats-library .ats-organize button[aria-pressed=true], #atstudio .ats-organizer button[aria-pressed=true] { color:var(--ac); background:var(--lav); }
 #atstudio .ats-project-assets figure:has(.ats-organize) { border-top:1px solid var(--line); padding-top:12px; gap:6px; }
 #atstudio .ats-project-assets figcaption { overflow-wrap:anywhere; }
+#atstudio .ats-organizer .ats-batch { min-width:0; padding:10px; margin:0; border:1px solid var(--line); background:var(--soft); border-radius:10px; }
+#atstudio .ats-organizer .ats-batch .ats-folder-buttons { gap:6px; margin-bottom:8px; }
+#atstudio .ats-organizer .ats-batch button { padding:5px 8px; }
+#atstudio .ats-organizer .ats-batch small { color:var(--sub); line-height:1.6; }

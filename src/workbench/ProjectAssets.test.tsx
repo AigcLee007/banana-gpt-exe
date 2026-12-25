@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { readProjectOriginal } from './media/original'
 import { dbTransaction } from '../lib/db'
+import { ProjectDocuments } from './ProjectDocuments'
 import { ProjectAssets } from './ProjectAssets'
 import { ProjectLibrary } from './ProjectLibrary'
 import { restoreAssetMetadata } from './media/history'
@@ -195,4 +196,29 @@ it('downloads only on request and refuses a stale preview after losing the bindi
   expect(host.textContent).toContain('原件暂不可用')
   save.mockRestore()
   act(() => root.unmount())
+})
+
+it('combines selected text with a verified image only while the original remains available', async () => {
+  const { host, click, root } = setup()
+  const doc = { ref:'doc', name:'test.txt', text:'晨光', length:2 }
+  const create = vi.fn()
+  vi.stubGlobal('workbench', { listProjectAssets:list, projectDocuments:vi.fn().mockResolvedValueOnce([doc]).mockResolvedValue(doc) })
+  list.mockResolvedValue({ items:[{ ...link, storage:'images' }], more:false })
+  vi.mocked(restoreAssetMetadata).mockResolvedValue({ ...item, storage:'images', mime:'image/png' })
+  vi.mocked(readProjectOriginal).mockResolvedValueOnce(null).mockResolvedValue('data:image/png;base64,iVBORw0KGgoAAAAA')
+  const close = vi.fn()
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width:320, height:180, close }))
+  try {
+    await act(async () => root.render(<ProjectLibrary project="p" owner="user">
+      <ProjectDocuments session="s" project="p" task="t" append={vi.fn()} create={create} />
+      <ProjectAssets session="s" task="t" projectId="p" />
+    </ProjectLibrary>))
+    act(() => host.querySelectorAll<HTMLInputElement>('input[type=checkbox]').forEach(box => box.click()))
+    await click('组合为图片提示词与参考图')
+    expect(create).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('无法组合')
+    await click('组合为视频提示词与首帧')
+    expect(create).toHaveBeenCalledWith('video','晨光',expect.objectContaining({ type:'image/png' }))
+    expect(close).toHaveBeenCalledOnce()
+  } finally { act(() => root.unmount()) }
 })
