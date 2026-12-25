@@ -130,9 +130,9 @@ function videoResultAddress(value: unknown): string | undefined {
 
 export const sdMediaAdapter: VideoAdapter = {
   redactServiceErrors: true,
-  async buildSubmit({ task, profile, signal }) {
+  async buildSubmit({ task, nativeAccount, profile, signal }) {
     signal?.throwIfAborted()
-    const authorization = headers(profile)
+    const authorization = nativeAccount ? {} : headers(profile)
     const references = referencesFor(task)
     const prompt = validateTask(task, references)
     const localMedia = await Promise.all(references.map(async ref => {

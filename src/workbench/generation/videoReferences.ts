@@ -5,19 +5,21 @@ import type { VideoReferenceType } from '../../lib/videoTypes'
 export const imageTypes = ['image/png', 'image/jpeg', 'image/webp']
 export const referenceAccept = [...imageTypes, 'video/*', 'audio/*'].join(',')
 export type VideoReference = { file: File, type: VideoReferenceType, seconds: number }
-const limits = VIDEO_MODELS['MiniMax-H3'].modes.ref2v!
 
-export async function checkReferences(files: File[]): Promise<VideoReference[]> {
+
+export async function checkReferences(files: File[], model = VIDEO_MODELS['MiniMax-H3']): Promise<VideoReference[]> {
   if (!files.length || files.reduce((sum, file) => sum + file.size, 0) > 128 * 1024 * 1024) {
     throw Error('请添加参考素材，合计不能超过 128 MiB。')
   }
-  const left = { image: limits.maxImages!, audio: limits.maxAudios!, video: limits.maxVideos! }
+  const limits = model.modes.ref2v
+  const left = { image: limits?.maxImages ?? 0, audio: limits?.maxAudios ?? 0, video: limits?.maxVideos ?? 0 }
   const items = files.map(file => {
     const type = file.type.split('/')[0]
     if (!file.size || !(type === 'video' || type === 'audio' || (type === 'image' && imageTypes.includes(file.type)))) {
       throw Error('请选择 PNG、JPEG、WebP 图片或有效的音视频文件。')
     }
-    if (--left[type] < 0) throw Error('最多可添加 9 张图片、3 段视频和 3 段音频。')
+    if (--left[type] < 0) throw Error(`最多可添加 ${limits?.maxImages ?? 0} 张图片、${limits?.maxVideos ?? 0} 段视频和 ${limits?.maxAudios ?? 0} 段音频。`)
+    if (model.referenceUpload && file.size > 50 * 1024 * 1024) throw Error('单个临时公开上传素材不能超过 50 MiB。')
     return { file, type, seconds: 0 } as VideoReference
   })
   for (const item of items) {

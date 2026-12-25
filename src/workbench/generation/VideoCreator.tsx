@@ -4,7 +4,7 @@ import { canPersistDraft } from '../workspaceStore'
 import { useEffect, useRef, useState } from 'react'
 import { withDesktopWork } from '../../lib/desktopWorkActivity'
 import { getMedia, uploadMediaFile } from '../../lib/videoDb'
-import { estimateVideoCredits, formatVideoMode, formatVideoResolution, getVideoDurationSpec, normalizeVideoParams, VIDEO_MODELS, type VideoParams } from '../../lib/videoModels'
+import { getSelectableVideoModels, workbenchVideoModel, estimateVideoCredits, formatVideoMode, formatVideoResolution, getVideoDurationSpec, normalizeVideoParams, VIDEO_MODELS, type VideoParams } from '../../lib/videoModels'
 import type { VideoTaskRecord } from '../../lib/videoTypes'
 import { belongsToProjectVideo, linkH3Task, markProjectVideoBound, pauseProjectVideo, reauthorizeVideoTask, resolveVideoMode, resumeProjectVideo, retryH3Save, useVideoStore } from '../../videoStore'
 import { indexBoundVideo } from '../media/indexBoundVideo'
@@ -14,7 +14,7 @@ import { useCreationDraft } from './drafts'
 import { checkReferences, currentFrame, imageTypes, referenceAccept, type VideoReference } from './videoReferences'
 import './videoCreator.css'
 
-const model = VIDEO_MODELS['MiniMax-H3']
+const models = getSelectableVideoModels().filter(item => workbenchVideoModel(item.model))
 const ratio = (value: string) => value === 'auto' ? '自适应' : value
 const describe = (p: VideoParams) => `${p.duration} 秒 · ${formatVideoResolution(p.resolution)} · ${ratio(p.aspectRatio)}`
 
@@ -60,10 +60,10 @@ function Output({ row, scope, busy, capture }: JobProps) {
       if (!active) return
       if (!media?.blob.size || media.workbench?.owner !== owner || media.workbench.project !== project || !media.mime.startsWith('video/')) throw Error()
       url = URL.createObjectURL(media.blob)
-      setFile({ url, filename: `H3-${id}.${media.mime === 'video/webm' ? 'webm' : 'mp4'}` })
+      setFile({ url, filename: `${row.adapter}-${id}.${media.mime === 'video/webm' ? 'webm' : 'mp4'}` })
     }).catch(() => { if (active) setFailed(true) })
     return () => { active = false; if (url) URL.revokeObjectURL(url) }
-  }, [id, owner, project])
+  }, [id, owner, project, row.adapter])
   useEffect(() => {
     if (!file || row.workbench?.bound) return
     let active = true
@@ -114,7 +114,7 @@ function Job({ row, scope, reuse, busy, capture }: JobProps & { reuse: () => voi
     finally { setWorking(false) }
   }
   return <article tabIndex={-1} id={`video-${row.id}`}>
-    <div className="av-row"><strong>{formatVideoMode(row.mode)}</strong><span>{describe(row.params)}</span><time>{new Date(row.createdAt).toLocaleString()}</time></div>
+    <div className="av-row"><strong>{workbenchVideoModel(row.model)?.displayName} · {formatVideoMode(row.mode)}</strong><span>{describe(row.params)}</span><time>{new Date(row.createdAt).toLocaleString()}</time></div>
     <p>{row.prompt}</p>
     {row.remoteTaskId && <small>任务 ID　{row.remoteTaskId}</small>}
     {row.outputVideoId && row.status === 'done' && <Output row={row} scope={scope} busy={busy} capture={capture}/>}
@@ -152,13 +152,20 @@ function Editor(scope: VideoCreatorProps) {
   const [query, setQuery] = useState('')
   const [favorites, setFavorites] = useState(false)
   const [missing, setMissing] = useState(false)
+  const [model, setModel] = useState(VIDEO_MODELS['MiniMax-H3'])
+  const [allowPublicUpload, setAllowPublicUpload] = useState(false)
+  const publicUpload = !!model.referenceUpload && (multi ? !!refs.length : !!first)
+  const limit = model.maxPromptChars ?? 7000
   const [params, setParams] = useState(() => normalizeVideoParams({ duration: 5 }, model.model, 't2v'))
-  useCreationDraft(scope, 'video', { prompt, params, multi, hasFiles: missing || (multi ? !!refs.length : !!first) }, saved => {
+  useCreationDraft(scope, 'video', { model: model.adapter === 'h3' ? undefined : model.model, prompt, params, multi, hasFiles: missing || (multi ? !!refs.length : !!first) }, saved => {
     if (typeof saved.prompt !== 'string' || !Number.isFinite(saved.params?.duration) || !canPersistDraft(useStore.getState().settings, saved.prompt)) return
+    const restored = workbenchVideoModel(saved.model ?? 'MiniMax-H3')
+    if (!restored) return
+    setModel(restored)
     setPrompt(saved.prompt)
-    setMulti(saved.multi === true)
+    setMulti(saved.multi === true && !!restored.modes.ref2v)
     setMissing(saved.hasFiles === true)
-    setParams(normalizeVideoParams(saved.params, model.model, saved.multi ? 'ref2v' : 't2v'))
+    setParams(normalizeVideoParams(saved.params, restored.model, saved.multi ? 'ref2v' : 't2v'))
   })
   const [account, setAccount] = useState<H3Account>()
   const reviewVersion = useRef(0)
@@ -176,12 +183,22 @@ function Editor(scope: VideoCreatorProps) {
   const generating = useVideoStore(s => s.isGenerating)
   const rows = all.filter(t => belongsToProjectVideo(t, owner, project))
   const visible = new Set(rows.filter(row => (!favorites || row.isFavorite) &&
-    [row.prompt, row.remoteTaskId, formatVideoMode(row.mode)].join(' ').toLowerCase().includes(query.trim().toLowerCase())))
+    [row.model, row.prompt, row.remoteTaskId, formatVideoMode(row.mode)].join(' ').toLowerCase().includes(query.trim().toLowerCase())))
   const mode = resolveVideoMode(multi ? 'reference' : 'create', first ? 'first' : null, last ? 'last' : null)
   const seconds = multi ? refs.reduce((sum, item) => sum + (item.type === 'video' ? item.seconds : 0), 0) : 0
   const images = multi ? refs.filter(item => item.type === 'image').length : Number(!!first) + Number(!!last)
   const duration = getVideoDurationSpec(model.model, seconds > 0, params.resolution)
   const credits = estimateVideoCredits(model.model, params.duration, params.resolution, images, seconds, params.n)
+  function selectModel(id: string) {
+    const next = workbenchVideoModel(id)
+    if (!next) return
+    setModel(next)
+    setParams(normalizeVideoParams({}, id, 't2v'))
+    setMulti(false)
+    setRefs([])
+    if (!next.modes.flf2v) setLast(undefined)
+    setError('')
+  }
   function update(patch: Partial<VideoParams>) { setParams(normalizeVideoParams({ ...params, ...patch }, model.model, mode)) }
   useEffect(() => {
     active.current = true
@@ -214,7 +231,7 @@ function Editor(scope: VideoCreatorProps) {
     setBusy(true)
     setError('')
     try {
-      setRefs(await checkReferences([...refs.map(item => item.file), ...files]))
+      setRefs(await checkReferences([...refs.map(item => item.file), ...files], model))
       setMissing(false)
     } catch (error) { setError(error instanceof Error ? error.message : '无法读取参考素材。') }
     finally { setBusy(false) }
@@ -223,17 +240,21 @@ function Editor(scope: VideoCreatorProps) {
     setBusy(true)
     setError('')
     try {
+      const selected = workbenchVideoModel(row.model)
+      if (!selected) return setError('该模型已停用。')
       const reference = row.mode === 'ref2v'
       const { firstFrameId, lastFrameId, refItems } = row.inputs
-      const files = reference ? await checkReferences(await Promise.all((refItems ?? []).map(item => readInput(scope, item.id, item.type)))) : []
+      const files = reference ? await checkReferences(await Promise.all((refItems ?? []).map(item => readInput(scope, item.id, item.type))), selected) : []
       const a = firstFrameId && !reference ? await readInput(scope, firstFrameId) : undefined
       const b = lastFrameId && !reference ? await readInput(scope, lastFrameId) : undefined
-      setPrompt(row.prompt); setFirst(a); setLast(b); setParams(normalizeVideoParams(row.params, model.model, row.mode))
+      setModel(selected)
+      setPrompt(row.prompt); setFirst(a); setLast(b); setParams(normalizeVideoParams(row.params, selected.model, row.mode))
       setRefs(files); setMulti(reference); setMissing(false)
     } catch { setError('找不到原始参考素材，请重新选择。') }
     finally { setBusy(false) }
   }
   async function review() {
+    setAllowPublicUpload(false)
     const version = reviewVersion.current
     if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
     setBusy(true)
@@ -243,6 +264,8 @@ function Editor(scope: VideoCreatorProps) {
       if (frames.some(f => !imageTypes.includes(f.type) || !f.size) || frames.reduce((n, f) => n + f.size, 0) >= 96 * 1024 * 1024) {
         return setError('请选择 PNG、JPEG 或 WebP 图片，首尾帧合计需小于 96 MiB。')
       }
+      if (model.referenceUpload && frames.some(file => file.size > 50 * 1024 * 1024)) return setError('单个临时公开上传素材不能超过 50 MiB。')
+      if (model.adapter === 'omni' && multi && refs.reduce((sum, item) => sum + item.file.size, 0) >= 96 * 1024 * 1024) return setError('Omni 参考图合计需小于 96 MiB。')
       for (const frame of frames) {
         const bitmap = await createImageBitmap(frame).catch(() => null)
         if (!bitmap) return setError('无法读取图片，请更换后再试。')
@@ -255,7 +278,7 @@ function Editor(scope: VideoCreatorProps) {
     finally { setBusy(false) }
   }
   async function submit() {
-    if (!account || busy || scope.activePage === false) return
+    if (!account || busy || (publicUpload && !allowPublicUpload) || scope.activePage === false) return
     setBusy(true)
     setAccount(undefined)
     try {
@@ -266,6 +289,7 @@ function Editor(scope: VideoCreatorProps) {
       await window.workbench!.listProjectAssets(session, task, 0)
       if (!active.current) return
       await useVideoStore.getState().generateVideo(account, {
+        model: model.model, allowPublicUpload: publicUpload && allowPublicUpload,
         scope: { owner, project, task, stepId: launch?.stepId }, prompt, params, firstFrameId, lastFrameId, references, referenceSeconds: seconds, onError: setError,
       })
     } catch { setError('无法保存参考素材或验证当前项目，请检查连接及磁盘空间。') }
@@ -274,22 +298,27 @@ function Editor(scope: VideoCreatorProps) {
   const locked = busy || !!account || generating
   return <section className="av-creator" aria-label="视频创作">
     <div className="av-panel">
-      <h2>MiniMax H3 <span>{formatVideoMode(mode)}</span></h2>
+      <h2>视频创作 <span>{formatVideoMode(mode)}</span></h2>
       <fieldset disabled={locked}>
+        <label>视频模型<select aria-label="视频模型" value={model.model} onChange={event => selectModel(event.target.value)}>
+          {models.map(item => <option key={item.model} value={item.model}>{item.displayName}</option>)}
+        </select></label>
+        {model.guidance && <small>{model.guidance}</small>}
+        {model.referenceUpload && <small>添加素材需要单独同意临时公开上传至 Uguu。</small>}
         <div className="av-row av-modes">
-          <button aria-pressed={!multi} onClick={() => { setMulti(false); setError('') }}>文字 / 首尾帧</button>
-          <button aria-pressed={multi} onClick={() => { setMulti(true); setError('') }}>多参考</button>
+          <button aria-pressed={!multi} onClick={() => { setMulti(false); setError('') }}>{model.modes.flf2v ? '文字 / 首尾帧' : '文字 / 单图'}</button>
+          {model.modes.ref2v && <button aria-pressed={multi} onClick={() => { setMulti(true); setError('') }}>多参考</button>}
         </div>
-        <label>视频提示词<textarea aria-label="视频提示词" placeholder="描述场景、主体动作和镜头变化…" value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={model.maxPromptChars}/></label>
-        <PromptAssistant choice={scope.choice} prompt={prompt} apply={setPrompt} kind="视频" limit={model.maxPromptChars!} active={scope.activePage}/>
+        <label>视频提示词<textarea aria-label="视频提示词" placeholder="描述场景、主体动作和镜头变化…" value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={limit}/></label>
+        <PromptAssistant choice={scope.choice} prompt={prompt} apply={setPrompt} kind="视频" limit={limit} active={scope.activePage}/>
         {missing && <p role="status">草稿未保存附件，请重新添加。<button onClick={() => { setMulti(false); setMissing(false) }}>改用文生视频</button></p>}
         {multi ? <div className="av-references">
-          <label>添加参考素材<input type="file" multiple accept={referenceAccept} onChange={event => {
+          <label>添加参考素材<input type="file" multiple accept={model.modes.ref2v?.maxVideos ? referenceAccept : imageTypes.join(',')} onChange={event => {
             const files = Array.from(event.target.files ?? [])
             event.target.value = ''
             if (files.length) void append(files)
           }}/></label>
-          <small>最多 9 张图片、3 段视频、3 段音频，合计 128 MiB。前 5 张图片免参考费，视频按时长计费。</small>
+          <small>最多 {model.modes.ref2v?.maxImages} 张图片{model.modes.ref2v?.maxVideos ? '、3 段视频、3 段音频' : ''}，合计 {model.adapter === 'omni' ? '小于 96' : '不超过 128'} MiB。{model.referencePricing && '前 5 张图片免参考费，视频按时长计费。'}</small>
           {refs.map(({ file, type, seconds }, i) => <div className="av-row" key={i}>
             <span>{file.name}{type !== 'image' && ` · ${seconds.toFixed(2)} 秒`}</span>
             {i > 0 && <button aria-label={`前移参考素材 ${i+1}`} onClick={() => {
@@ -301,22 +330,23 @@ function Editor(scope: VideoCreatorProps) {
           </div>)}
         </div> : <div className="av-frames">
           <Frame name="首帧" file={first} change={f => { setFirst(f); setMissing(false); if (!f) setLast(undefined) }}/>
-          {first ? <Frame name="尾帧" file={last} change={setLast}/> : <span>添加首帧切换到图生视频，可再指定尾帧。</span>}
+          {first && model.modes.flf2v ? <Frame name="尾帧" file={last} change={setLast}/> : <span>{model.modes.flf2v ? '添加首帧切换到图生视频，可再指定尾帧。' : '支持一张图片作为首帧。'}</span>}
         </div>}
         <div className="av-options">
-          <label>清晰度<select value={params.resolution} onChange={e => update({ resolution: e.target.value as VideoParams['resolution'] })}>{model.resolutions.map(v => <option key={v} value={v}>{formatVideoResolution(v)}</option>)}</select></label>
+          <label>清晰度<select value={params.resolution} onChange={e => update({ resolution: e.target.value as VideoParams['resolution'] })}>{model.resolutions.filter(v => model.adapter !== 'grok' || v !== '1080p').map(v => <option key={v} value={v}>{formatVideoResolution(v)}</option>)}</select></label>
           <label>时长<select value={params.duration} onChange={e => update({ duration: Number(e.target.value) })}>{Array.from({ length: duration.max - duration.min + 1 }, (_, i) => duration.min + i).map(v => <option key={v} value={v}>{v} 秒</option>)}</select></label>
           <label>画面比例<select value={params.aspectRatio} onChange={e => update({ aspectRatio: e.target.value })}>{model.aspectRatios.map(v => <option key={v} value={v}>{ratio(v)}</option>)}</select></label>
-          <label>数量<select value={params.n} onChange={e => update({ n: Number(e.target.value) })}>{[1, 2, 4].map(n => <option key={n} value={n}>{n} 条</option>)}</select></label>
+          <label>数量<select value={params.n} onChange={e => update({ n: Number(e.target.value) })}>{(model.fixedQuantity ? [1] : [1, 2, 4]).map(n => <option key={n} value={n}>{n} 条</option>)}</select></label>
         </div>
       </fieldset>
       {account ? <div className="av-check" role="group" aria-label="确认视频费用">
         <strong>工作台账户 {account.mask} · 预计 {credits} 积分</strong>
-        <p>{formatVideoMode(mode)} · {describe(params)} · {params.n} 条</p>
+        <p>{model.displayName} · {formatVideoMode(mode)} · {describe(params)} · {params.n} 条</p>
         {multi && <p>{refs.length} 份参考素材 · 其中参考视频共 {seconds.toFixed(2)} 秒</p>}
-        <p>将提示词和当前模式所选素材发送至本站。以实际扣费为准，成片自动加入项目素材。</p>
-        <div className="av-row"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="av-primary" onClick={() => withDesktopWork(submit)}>确认扣费并生成</button></div>
-      </div> : <button className="av-primary" disabled={!ready || locked || missing || (multi && !refs.length) || !prompt.trim() || prompt.length > model.maxPromptChars!} onClick={review}>{busy || generating ? '处理中…' : `生成视频 · 预计 ${credits} 积分`}</button>}
+        {publicUpload && <label><input type="checkbox" checked={allowPublicUpload} onChange={e => setAllowPublicUpload(e.target.checked)}/>同意将本次所选素材临时公开上传至 Uguu，持有链接的人可访问。请勿使用私密素材。</label>}
+        <p>{publicUpload ? '将提示词和临时链接发送至本站。' : '将提示词和当前模式所选素材发送至本站。'}以实际扣费为准，成片自动加入项目素材。</p>
+        <div className="av-row"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="av-primary" disabled={publicUpload && !allowPublicUpload} onClick={() => withDesktopWork(submit)}>确认扣费并生成</button></div>
+      </div> : <button className="av-primary" disabled={!ready || locked || missing || (multi && !refs.length) || (!prompt.trim() && !(model.allowsImageOnly && first)) || prompt.length > limit} onClick={review}>{busy || generating ? '处理中…' : `生成视频 · 预计 ${credits} 积分`}</button>}
       {error && <p role="alert">{error}</p>}
     </div>
     <div className="av-history">

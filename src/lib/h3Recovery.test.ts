@@ -135,3 +135,26 @@ it('builds a workbench H3 request without legacy credentials and refuses fallbac
   await expect(submitVideoTask(submit,undefined,'account')).rejects.toThrow()
   expect(desktopApiFetch).not.toHaveBeenCalled()
 })
+
+it.each([
+  ['grok-imagine-video-1.5', 'grok', 6], ['gemini-omni-flash-10s', 'omni', 10],
+  ['sd2-933-3', 'sdMedia', 8], ['sd2-933-全', 'sdMedia', 14], ['sd2.5-10-全', 'sdMedia', 30],
+] as const)('builds and recovers %s using only the account-bound bridge', async (model, adapter, duration) => {
+  const submitH3 = vi.fn().mockResolvedValue({remoteTaskId:'remote', status:'queued', sealedH3:'v1:AAAA'})
+  const resumeH3 = vi.fn().mockResolvedValue({status:'succeeded', progress:100})
+  const downloadH3 = vi.fn().mockResolvedValue({bytes:new Uint8Array([1,2]), mime:'video/mp4'})
+  vi.stubGlobal('window', {workbench:{submitH3, resumeH3, downloadH3}, location:{protocol:'app:'}})
+  const row = {...submit, model, adapter, params:{...submit.params, duration}, workbench:{owner:'a', project:'p', task:'t'},
+    apiProfile:{...submit.apiProfile!, profileId:'workbench', apiKey:''}}
+  const result = await submitVideoTask(row, undefined, 'account')
+  expect(submitH3).toHaveBeenCalledWith({localId:'local',profileId:'workbench',accountId:'account',
+    payload:{model, prompt:'test', seconds:String(duration), resolution:'720p', aspect_ratio:'16:9'}})
+  const pending = {...row, apiProfile:{...row.apiProfile, sealedH3:result.sealedH3}}
+  await pollVideoTask('remote', pending)
+  await downloadVideoContent('remote', pending)
+  for (const method of [resumeH3, downloadH3]) {
+    expect(method).toHaveBeenCalledWith({localId:'local',profileId:'workbench',remoteId:'remote',sealedH3:'v1:AAAA'})
+  }
+  await expect(submitVideoTask({...row, workbench:undefined},undefined,'account')).rejects.toThrow()
+  expect(desktopApiFetch).not.toHaveBeenCalled()
+})

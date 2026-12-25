@@ -24,6 +24,48 @@ function validFrames(content, prompt) {
   return true
 }
 
+// Native-account routes only. Never accept URLs, headers or model-specific
+// extension fields from the renderer outside the selected adapter's schema.
+function validVideoPayload(body, files) {
+  const { model, seconds, prompt, aspect_ratio: ratio, resolution } = body
+  if (typeof seconds !== 'string' || !/^[1-9]\d?$/.test(seconds) ||
+      (prompt !== undefined && (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 7000))) return false
+  const base = ['model', 'seconds', 'aspect_ratio', 'resolution']
+  if (model === 'grok-imagine-video-1.5') {
+    if (!exact(body, ...base, ...(prompt ? ['prompt'] : [])) || +seconds > 15 ||
+        !['480p','720p'].includes(resolution) || !['1:1','16:9','9:16','4:3','3:4','3:2','2:3'].includes(ratio)) return false
+    if (!files) return !!prompt
+    const file = files[0]
+    return files.length === 1 && exact(file,'field','name','mime','bytes') && file.field === 'input_reference' &&
+      ['image/png','image/jpeg','image/webp'].includes(file.mime) && file.name === 'frame.' + file.mime.slice(6) &&
+      file.bytes instanceof Uint8Array && file.bytes.length > 0 && file.bytes.length <= maxBytes
+  }
+  if (!prompt || files || resolution !== '720p') return false
+  base.push('prompt')
+  if (model === 'gemini-omni-flash-10s') {
+    if (seconds !== '10' || !['16:9','9:16'].includes(ratio)) return false
+    if (exact(body,...base)) return true
+    let size = 0
+    return exact(body,...base,'images') && Array.isArray(body.images) && body.images.length > 0 && body.images.length <= 7 &&
+      body.images.every(url => typeof url === 'string' && (size += url.length) <= maxBytes && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url))
+  }
+  const long = model === 'sd2.5-10-全'
+  if (!['sd2-933-3','sd2-933-全','sd2.5-10-全'].includes(model) || (long ? seconds !== '30' : +seconds < 4 || +seconds > 15) ||
+      !(model === 'sd2-933-3' ? ['1:1','16:9','9:16'] : ['21:9','16:9','4:3','1:1','3:4','9:16']).includes(ratio)) return false
+  if (exact(body,...base)) return true
+  if (!exact(body,...base,'media') || !Array.isArray(body.media) || !body.media.length || body.media.length > 15) return false
+  const limits = body.media[0]?.type === 'first_frame' ? {first_frame:1, last_frame:1} :
+    {reference_image:long ? 10 : 9, reference_video:long ? 0 : 3, reference_voice:long ? 0 : 3}
+  return body.media.every(item => {
+    if (!exact(item,'type','url') || typeof item.type !== 'string' || !Object.hasOwn(limits,item.type) || --limits[item.type] < 0 ||
+        typeof item.url !== 'string' || item.url.length > 2048) return false
+    try {
+      const url = new URL(item.url)
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port && /(^|\.)uguu\.se$/.test(url.hostname)
+    } catch { return false }
+  })
+}
+
 function validPost(task) {
   const multipart = Array.isArray(task?.files)
   const selected = task && Object.hasOwn(task, 'accountId')
@@ -32,6 +74,7 @@ function validPost(task) {
     if (task.profileId !== 'workbench' || !id(task.localId) || !id(task.accountId)) return false
   } else if (!validH3Submission({localId:task.localId, profileId:task.profileId, apiKey:task.apiKey, remoteId:null})) return false
   const body = task.payload
+  if (selected && body && body.model !== 'MiniMax-H3') return validVideoPayload(body, task.files)
   if (!exact(body,'model','prompt','seconds','metadata') || body.model !== 'MiniMax-H3' ||
       typeof body.prompt !== 'string' || body.prompt.length > 65536 ||
       !Number.isInteger(body.seconds) || body.seconds < 4 || body.seconds > 30) return false
@@ -105,11 +148,15 @@ function createSubmissions(vault, request, lifetime, sourceFor, selectedKey) {
           }
           throw Error()
         }
-        const data = await readJson(response, deadline, 'BAD_VIDEO')
+        const reply = await readJson(response, deadline, 'BAD_VIDEO')
+        const data = task.payload.model === 'MiniMax-H3' ? reply : {
+          id: reply?.id ?? reply?.task_id ?? reply?.data?.id ?? reply?.data?.task_id,
+          status: reply?.status ?? reply?.data?.status,
+        }
         if (!id(data?.id)) throw Error()
         // Even if local storage fills up, deliver the known remote ID to the renderer.
         try { vault.saveReceipt(task, data.id) } catch {}
-        const result = {remoteTaskId:data.id, status:data.status === 'in_progress' ? 'running' : 'queued'}
+        const result = {remoteTaskId:data.id, status:['in_progress','processing','running'].includes(String(data.status).toLowerCase()) ? 'running' : 'queued'}
         // Bind only the key actually used for this POST, even after a disconnect.
         if (accountId) {
           try { result.sealedH3 = vault.sealTask(sourceFor({localId, profileId, remoteId:data.id}), apiKey) }

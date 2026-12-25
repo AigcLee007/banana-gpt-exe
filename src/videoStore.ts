@@ -2,7 +2,7 @@
 
 import type { H3Account, WorkbenchBridge } from './workbench/runtime/contracts'
 import { isSiteUrl } from './workbench/runtime/migrateCredentials'
-import { eligibleH3, h3AuthorizationTarget } from './workbench/runtime/videoAudit'
+import { isProjectVideoRoute, eligibleH3, h3AuthorizationTarget } from './workbench/runtime/videoAudit'
 import { create } from 'zustand'
 import { DEFAULT_VIDEO_PREFERENCES, getVideoPersistedDraft, type VideoPreferences } from './lib/workspacePreferences'
 import { createLocalId } from './lib/localId'
@@ -10,6 +10,7 @@ import { persist } from 'zustand/middleware'
 import type { VideoMode, VideoParams } from './lib/videoModels'
 import type { VideoTaskRecord, VideoReferenceItem } from './lib/videoTypes'
 import {
+  workbenchVideoModel,
   DEFAULT_VIDEO_MODEL,
   normalizeVideoParams,
   fallbackVideoMode,
@@ -35,6 +36,8 @@ import { groupVideoReferences, serializeVideoPrompt, getFrameReferences, encodeV
 import { compressReferenceImage } from './lib/referenceImageCompression'
 
 export type WorkbenchVideoDraft = {
+  model?: string
+  allowPublicUpload?: boolean
   scope: Omit<NonNullable<VideoTaskRecord['workbench']>, 'bound'>
   prompt: string
   params: VideoParams
@@ -156,7 +159,7 @@ function releaseFinishedKey(task: VideoTaskRecord): VideoTaskRecord {
 
 function unconfirmedH3(task: VideoTaskRecord) {
   const profile = task.apiProfile
-  return task.adapter === 'h3' && task.status === 'queued' && !task.remoteTaskId &&
+  return (task.adapter === 'h3' || isProjectVideoRoute(task)) && task.status === 'queued' && !task.remoteTaskId &&
     task.recoverable !== false && profile?.apiKey === '' && !profile.sealedH3 &&
     profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
 }
@@ -485,15 +488,22 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       draft.onError('当前任务或连接不可用，未提交。')
       return
     }
+    const draftModel = draft?.model ?? DEFAULT_VIDEO_MODEL
+    const def = workbenchVideoModel(draftModel)
+    if (draft && (!def || (draft.lastFrameId && !def.modes.flf2v) ||
+        (def.referenceUpload && (draft.references?.length || draft.firstFrameId) && !draft.allowPublicUpload))) {
+      notify('请检查模型、生成模式及临时公开上传授权。', 'error')
+      return
+    }
     const draftMode = draft?.references ? 'reference' as const : 'create' as const
     if (draft?.references && (!draft.references.length || draft.firstFrameId || draft.lastFrameId ||
-        supportedReferences('MiniMax-H3', draft.references).length !== draft.references.length)) {
+        supportedReferences(draftModel, draft.references).length !== draft.references.length)) {
       notify('请检查参考素材数量和生成模式。', 'error')
       return
     }
     const state = draft ? {
-      ...get(), model: 'MiniMax-H3', inputMode: draftMode, prompt: draft.prompt,
-      params: normalizeVideoParams(draft.params, 'MiniMax-H3', resolveVideoMode(draftMode, draft.firstFrameId, draft.lastFrameId)),
+      ...get(), model: draftModel, inputMode: draftMode, prompt: draft.prompt,
+      params: normalizeVideoParams(draft.params, draftModel, resolveVideoMode(draftMode, draft.firstFrameId, draft.lastFrameId)),
       firstFrameId: draft.firstFrameId, lastFrameId: draft.lastFrameId, ...groupVideoReferences(draft.references ?? []),
     } : get()
     if (isVideoModelUnavailable(state.model)) {
@@ -530,7 +540,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     }
     const settings = useStore.getState().settings
     if (account && (!account.accountId || typeof window === 'undefined' || !window.workbench ||
-        window.__AAP__?.baseUrl || modelDef?.adapter !== 'h3' || settings.activeProfileId === 'portal-managed')) {
+        window.__AAP__?.baseUrl || (!draft && modelDef?.adapter !== 'h3') || settings.activeProfileId === 'portal-managed')) {
       notify('工作台账户不可用，未提交。请重新选择扣费账户。', 'error')
       return
     }
@@ -564,9 +574,9 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
       : getFrameReferences(firstFrameId, effectiveLastFrameId).length
     let referenceVideoSeconds = 0
     let referenceDurationUnknown = false
-    if (draft?.references) {
+    if (draft && (draft.references || (modelDef?.adapter !== 'h3' && firstFrameId))) {
       try {
-        for (const item of draft.references) {
+        for (const item of draft.references ?? getFrameReferences(firstFrameId, effectiveLastFrameId)) {
           const media = await getMedia(item.id)
           if (media?.workbench?.owner !== draft.scope.owner || media.workbench.project !== draft.scope.project ||
               !media.mime.startsWith(`${item.type}/`) || !media.blob.size) throw Error()
@@ -593,7 +603,7 @@ export const useVideoStore = create<VideoStoreState>()(persist((set, get) => ({
     const estimatedCredits = referenceDurationUnknown ? undefined
       : estimateVideoCredits(model, normalizedParams.duration, normalizedParams.resolution, activeImageCount, referenceVideoSeconds, 1)
     const bridge = typeof window !== 'undefined' && !window.__AAP__?.baseUrl &&
-      modelDef?.adapter === 'h3' && profile.id !== 'portal-managed' && isSiteUrl(profile.baseUrl)
+      (!!account || modelDef?.adapter === 'h3') && profile.id !== 'portal-managed' && isSiteUrl(profile.baseUrl)
       ? window.workbench : undefined
     const persistedProfile = bridge ? { ...profileSnapshot, apiKey: '' } : profileSnapshot
     const tasks = Array.from({ length: requestCount }, (_, index): VideoTaskRecord => ({
@@ -820,7 +830,7 @@ const polling = new Set<string>()
 
 export function belongsToProjectVideo(row: VideoTaskRecord, owner: string, project: string) {
   return !!owner && !!project && row.workbench?.owner === owner && row.workbench.project === project &&
-    row.adapter === 'h3' && row.apiProfile?.profileId === 'workbench' && row.apiProfile.apiKey === ''
+    isProjectVideoRoute(row)
 }
 
 export function resumeProjectVideo(id: string, owner: string, project: string, immediate = false) {

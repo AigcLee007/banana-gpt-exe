@@ -1,3 +1,4 @@
+import { workbenchVideoModel } from '../../lib/videoModels'
 import { isSiteUrl } from './migrateCredentials'
 import type { WorkbenchBridge } from './contracts'
 
@@ -6,10 +7,17 @@ function validId(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value)
 }
 
+export function isProjectVideoRoute(task: unknown) {
+  if (!isRecord(task) || !isRecord(task.workbench) || !isRecord(task.apiProfile) ||
+      task.apiProfile.profileId !== 'workbench' || task.apiProfile.apiKey !== '') return false
+  const model = workbenchVideoModel(task.model)
+  return !!model && model.adapter === task.adapter
+}
+
 function h3Snapshot(task: unknown) {
   if (
     !isRecord(task) ||
-    task.adapter !== 'h3' ||
+    (task.adapter !== 'h3' && !isProjectVideoRoute(task)) ||
     task.recoverable === false ||
     (task.status !== 'queued' && task.status !== 'running')
   )
@@ -112,7 +120,7 @@ function scan(db: IDBDatabase, result: VideoAudit, offer?: (item: H3Candidate) =
       if (!cursor) return
       const row = cursor.value
       countTask(result, row)
-      if (offer && (eligibleH3(row) || h3AuthorizationTarget(row))) {
+      if (offer && row?.adapter === 'h3' && (eligibleH3(row) || h3AuthorizationTarget(row))) {
         offer({
           id: row.id,
           ...(row.apiProfile.needsH3Auth ? { needsAuth: true as const } : row.apiProfile.sealedH3 ? { encrypted: true as const } : {}),

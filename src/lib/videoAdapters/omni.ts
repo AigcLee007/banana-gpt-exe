@@ -58,8 +58,8 @@ function responseStatus(res: unknown, defaultStatus = ''): PollResult['status'] 
 
 export const omniAdapter: VideoAdapter = {
   redactServiceErrors: true,
-  async buildSubmit({ task, profile }) {
-    const headers = authHeaders(profile)
+  async buildSubmit({ task, nativeAccount, profile }) {
+    const headers = nativeAccount ? {} : authHeaders(profile)
     const { params, inputs, mode } = task
     if (params.duration !== 10) throw new Error('视频 seconds 只能是 10 秒')
     if (params.resolution !== '720p') throw new Error('视频 resolution 只能是 720p')

@@ -123,22 +123,51 @@ function validH3Submission(task) {
     validH3(task.remoteId === null ? { ...task, remoteId: 'pending' } : task)
 }
 
-async function fetchH3(remoteId, key, request, signal, requireId = false) {
+async function fetchH3(remoteId, key, request, signal, requireId = false, rememberResult) {
   if (typeof remoteId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(remoteId)) throw Error('BAD_REQUEST')
-  const data = await readSite('/v1/videos/' + remoteId, key, request, signal, 'BAD_VIDEO')
-  const statuses = {queued:'queued', in_progress:'running', completed:'succeeded', failed:'failed'}
-  if (typeof data?.status !== 'string' || !Object.hasOwn(statuses, data.status) ||
-      ((requireId || data.id !== undefined) && data.id !== remoteId)) throw Error('BAD_VIDEO')
+  const reply = await readSite('/v1/videos/' + remoteId, key, request, signal, 'BAD_VIDEO')
+  const data = reply?.data && typeof reply.data === 'object' ? { ...reply, ...reply.data } : reply
+  const ids = [reply?.id, reply?.task_id, reply?.data?.id, reply?.data?.task_id].filter(value => value !== undefined)
+  const statuses = {
+    queued:'queued', pending:'queued', in_progress:'running', running:'running', processing:'running',
+    completed:'succeeded', succeeded:'succeeded', success:'succeeded', failed:'failed', failure:'failed',
+    error:'failed', expired:'failed', cancelled:'failed', canceled:'failed',
+  }
+  const raw = typeof data?.status === 'string' ? data.status.trim().toLowerCase() : ''
+  const status = /^(failed|failure|error):/.test(raw) ? 'failed' : raw
+  if (!Object.hasOwn(statuses, status) || (requireId && !ids.length) || ids.some(id => id !== remoteId)) throw Error('BAD_VIDEO')
   const progress = Number.isFinite(data.progress) ? Math.max(0, Math.min(100, data.progress)) : 0
-  return {status: statuses[data.status], progress}
+  if (rememberResult && statuses[status] === 'succeeded') {
+    const address = data.video_url ?? data.videoUrl ?? data.object
+    if (typeof address === 'string' && address.length <= 8192 && /^https:\/\//i.test(address)) {
+      try {
+        const url = new URL(address)
+        if (url.origin !== origin && !url.port && !url.username && !url.password &&
+            /^[a-z0-9.-]+\.[a-z]{2,}$/.test(url.hostname) && !/\.(?:localhost|local|internal)$/.test(url.hostname) &&
+            !address.includes(key) && !decodeURIComponent(address).includes(key)) rememberResult(url.href)
+      } catch { /* Invalid links fall back to the site's authenticated content endpoint. */ }
+    }
+  }
+  return {status: statuses[status], progress}
 }
 
 // Bound both the declared size and the decoded stream before crossing Electron IPC.
 const maxVideoBytes = 128 * 1024 * 1024
-async function fetchH3Content(remoteId, key, request, signal) {
+async function fetchH3Content(remoteId, key, request, signal, resultUrl) {
   if (typeof remoteId !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/.test(remoteId)) throw Error('BAD_REQUEST')
   const deadline = AbortSignal.timeout(120000)
-  const response = await siteGet('/v1/videos/' + remoteId + '/content', key, request, signal, deadline, true)
+  let response
+  if (resultUrl) {
+    // This URL comes only from the authenticated poll, never from renderer IPC.
+    try {
+      response = await request(resultUrl, { method:'GET', credentials:'omit', redirect:'manual',
+        signal: AbortSignal.any([deadline, signal]), cache:'no-store' })
+    } catch { throw Error(deadline.aborted ? 'TIMEOUT' : 'NETWORK_ERROR') }
+    if (!response.ok || response.redirected) {
+      await response.body?.cancel().catch(() => {})
+      throw Error(response.redirected || (response.status >= 300 && response.status < 400) ? 'VIDEO_REDIRECT' : 'NETWORK_ERROR')
+    }
+  } else response = await siteGet('/v1/videos/' + remoteId + '/content', key, request, signal, deadline, true)
   const declared = Number(response.headers.get('content-length'))
   if (declared > maxVideoBytes || response.status !== 200 || !response.body) {
     await response.body?.cancel().catch(() => {})

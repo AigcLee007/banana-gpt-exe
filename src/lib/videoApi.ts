@@ -3,7 +3,7 @@
 import type { VideoTaskRecord, VideoApiProfileSnapshot } from './videoTypes'
 import type { VideoAdapterId } from './videoModels'
 import type { H3Post, WorkbenchBridge } from '../workbench/runtime/contracts'
-import { eligibleH3 } from '../workbench/runtime/videoAudit'
+import { isProjectVideoRoute, eligibleH3 } from '../workbench/runtime/videoAudit'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import { h3Adapter } from './videoAdapters/h3'
 import { grokAdapter } from './videoAdapters/grok'
@@ -136,7 +136,7 @@ export async function submitVideoTask(
 
   signal?.throwIfAborted()
   const nativeH3 = typeof window !== 'undefined' && window.workbench && !window.__AAP__?.baseUrl &&
-    task.adapter === 'h3' && profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
+    (task.adapter === 'h3' || (accountId && isProjectVideoRoute(task))) && profile.profileId !== 'portal-managed' && isSiteUrl(profile.baseUrl)
   if (accountId !== undefined && (!accountId || !nativeH3 || profile.profileId !== 'workbench' || profile.apiKey)) {
     throw Error('工作台连接已变更，请重新选择扣费账户')
   }
@@ -168,9 +168,13 @@ async function submitNativeH3(
       if (typeof file === 'string') continue
       signal?.throwIfAborted()
       if ((total += file.size) > 128 * 1024 * 1024) throw Error('视频参考素材总计超过 128 MiB，请压缩后提交')
-      files.push({field, name:file.name, mime:file.type, bytes:new Uint8Array(await file.arrayBuffer())})
+      files.push({field, name:field === 'input_reference' ? 'frame.' + file.type.slice(6) : file.name, mime:file.type, bytes:new Uint8Array(await file.arrayBuffer())})
     }
-    post = { ...ids, files, payload: {
+    post = body.has('input_reference') ? { ...ids, files, payload: {
+      model: String(body.get('model')), seconds: String(body.get('seconds')),
+      ...(body.has('prompt') ? {prompt: String(body.get('prompt'))} : {}),
+      aspect_ratio: String(body.get('aspect_ratio')), resolution: String(body.get('resolution')),
+    } } : { ...ids, files, payload: {
       model:String(body.get('model')), prompt:String(body.get('prompt')), seconds:Number(body.get('seconds')),
       metadata:JSON.parse(String(body.get('metadata'))),
     } }
@@ -196,7 +200,8 @@ async function submitNativeH3(
 
 function desktopH3(task: VideoTaskRecord, remoteId: string) {
   const bridge = typeof window === 'undefined' ? undefined : window.workbench
-  if (!bridge || task.adapter !== 'h3' || !isSiteUrl(task.apiProfile?.baseUrl) ||
+  if (task.workbench && (!bridge || !isProjectVideoRoute(task) || window.__AAP__?.baseUrl || !isSiteUrl(task.apiProfile?.baseUrl))) throw Error('工作台视频连接不可用')
+  if (!bridge || (task.adapter !== 'h3' && !isProjectVideoRoute(task)) || !isSiteUrl(task.apiProfile?.baseUrl) ||
       task.apiProfile?.profileId === 'portal-managed' || window.__AAP__?.baseUrl) return
   const request = eligibleH3(task)
   if (!request || request.remoteId !== remoteId) throw Error('视频任务配置与原始记录不匹配')

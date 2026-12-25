@@ -256,6 +256,10 @@ export function getSelectableVideoModels(): VideoModelDefinition[] {
   return getAllVideoModels().filter((def) => !def.unavailable && !HIDDEN_VIDEO_MODELS.has(def.model))
 }
 
+export function workbenchVideoModel(model: unknown) {
+  return getSelectableVideoModels().find(def => def.model === model && ['h3', 'grok', 'omni', 'sdMedia'].includes(def.adapter))
+}
+
 export function isVideoModelUnavailable(model: string): boolean {
   return getVideoModelDefinition(model)?.unavailable === true
 }

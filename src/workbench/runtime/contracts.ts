@@ -36,6 +36,7 @@ export type H3Post = Omit<H3Ids,'remoteId'> & (
   { apiKey: string; accountId?: never } | { accountId: string; apiKey?: never }
 ) & {
   payload: {model:string; prompt:string; seconds:number; metadata:Record<string, unknown>}
+    | {model:string; prompt?:string; seconds:string; aspect_ratio:string; resolution:string; images?:string[]; media?:{type:string;url:string}[]}
   files?: {field:string; name:string; mime:string; bytes:Uint8Array}[]
 }
 export type ImagePost = {

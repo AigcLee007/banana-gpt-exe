@@ -138,8 +138,8 @@ async function requireImage(id: string): Promise<MediaRecord> {
 }
 
 export const grokAdapter: VideoAdapter = {
-  async buildSubmit({ task, profile }) {
-    const headers = authHeaders(profile)
+  async buildSubmit({ task, nativeAccount, profile }) {
+    const headers = nativeAccount ? {} : authHeaders(profile)
     validateParams(task)
     // The relay's 1080p route is currently unreliable; submit it as 720p.
     const resolution = task.params.resolution === '1080p' ? '720p' : task.params.resolution

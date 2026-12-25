@@ -2,6 +2,7 @@ import { withMediaDeletion } from './mediaRetention'
 // 视频数据库存储层
 
 import type { VideoTaskRecord, MediaRecord, MediaPosterRecord } from './videoTypes'
+import { isProjectVideoRoute } from '../workbench/runtime/videoAudit'
 import { isSiteUrl } from '../workbench/runtime/migrateCredentials'
 import { dbTransaction } from './db'
 import { createLocalId } from './localId'
@@ -37,7 +38,8 @@ export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string, 
     read.onsuccess = () => {
       const row: VideoTaskRecord | undefined = read.result
       const profile = row?.apiProfile
-      if (!row || !profile || !original.apiProfile || row.adapter !== 'h3' || row.recoverable === false ||
+      if (!row || !profile || !original.apiProfile || row.adapter !== original.adapter || row.model !== original.model ||
+          (row.adapter !== 'h3' && !isProjectVideoRoute(row)) || row.recoverable === false ||
           (row.status !== 'queued' && row.status !== 'running') || row.remoteTaskId !== original.remoteTaskId ||
           row.apiProfileId !== original.apiProfileId || profile.profileId !== original.apiProfile.profileId ||
           profile.baseUrl !== original.apiProfile.baseUrl || profile.apiKey !== original.apiProfile.apiKey ||
@@ -60,7 +62,7 @@ export async function replaceH3Key(original: VideoTaskRecord, sealedH3: string, 
           return
         }
         const other = entry.value as VideoTaskRecord
-        if (other.adapter === 'h3' && other.remoteTaskId === attachId && isSiteUrl(other.apiProfile?.baseUrl)) {
+        if ((other.adapter === 'h3' || isProjectVideoRoute(other)) && other.remoteTaskId === attachId && isSiteUrl(other.apiProfile?.baseUrl)) {
           duplicate = true
           return
         }

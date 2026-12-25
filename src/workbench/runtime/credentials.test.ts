@@ -1287,3 +1287,34 @@ it('keeps text documents encrypted across restarts, isolated by account and acti
   expect(b.projectDocuments(reopened,'t','p',{kind:'remove',ref})).toBe(true)
   expect(b.projectDocuments(reopened,'t','p',{kind:'list'})).toEqual([])
 })
+
+it('validates native video payloads before dispatch and consumes an authenticated result URL once without credentials', async () => {
+  const address = 'https://cdn.example.test/result.mp4?signature=temporary'
+  const requests: [string,RequestInit][] = []
+  const c = createConnection({vault:fixture().open(),revoke(){},request:async (url:string, init:RequestInit) => {
+    if (url.endsWith('/models')) return Response.json({data:[{id:'sd2-933-3'}]})
+    requests.push([url, init])
+    if (init.method === 'POST') return Response.json({data:{task_id:'sd-job',status:'processing'}})
+    if (url.endsWith('/videos/sd-job')) return Response.json({data:{task_id:'sd-job',status:'SUCCEEDED',object:address}})
+    return new Response(new Uint8Array([0x1a,0x45,0xdf,0xa3,1,2,3,4]))
+  }})
+  await c.connect(key)
+  const { accountId } = await c.h3Account()
+  const payload = {model:'sd2-933-3',prompt:'river',seconds:'8',resolution:'720p',aspect_ratio:'16:9'}
+  const choice = {localId:'sd-local',profileId:'workbench',accountId,payload}
+  for (const patch of [{model:'wan3.0-video-720p'}, {model:'sd2.0-15s'}, {seconds:'16'}, {aspect_ratio:'21:9'},
+    {url:address}, {media:[{type:'first_frame',url:address}]}, {media:[{type:'last_frame',url:'https://a.uguu.se/f.png'}]}]) {
+    await expect(c.submitH3({...choice,payload:{...payload,...patch}})).rejects.toThrow('BAD_REQUEST')
+  }
+  expect(requests).toHaveLength(0)
+  const result = await c.submitH3({...choice,payload:{...payload,media:[{type:'first_frame',url:'https://a.uguu.se/f.png'}]}})
+  expect(result).toMatchObject({remoteTaskId:'sd-job',status:'running'})
+  const ids = {localId:choice.localId,profileId:choice.profileId,remoteId:'sd-job',sealedH3:result.sealedH3}
+  expect(await c.resumeH3(ids)).toEqual({status:'succeeded',progress:0})
+  await c.downloadH3(ids)
+  await c.downloadH3(ids)
+  expect(requests.map(([url]) => url)).toEqual(['https://vip.aittco.com/v1/videos','https://vip.aittco.com/v1/videos/sd-job',address,'https://vip.aittco.com/v1/videos/sd-job/content'])
+  expect(requests[2][1]).toMatchObject({redirect:'manual',credentials:'omit'})
+  expect(requests[2][1].headers).toBeUndefined()
+  expect(JSON.stringify(result)).not.toContain(key)
+})

@@ -55,3 +55,6 @@
   #atstudio .av-panel, #atstudio .av-history { grid-column: 1 / -1; overflow: visible; }
   #atstudio .av-empty { padding: 30px 0; }
 }
+#atstudio .av-panel fieldset > label:first-child { margin-bottom: 12px; }
+#atstudio .av-panel fieldset > small { display: block; margin-bottom: 10px; }
+#atstudio .av-check input[type="checkbox"] { width: auto; margin: 0 6px 0 0; }
