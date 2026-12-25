@@ -207,6 +207,11 @@ function projectFiles(project, key) {
     return saved.version
   }
   return { rootId, list, read, search, propose, snapshot, verify, writable: Boolean(native && fs.existsSync(compiler)),
+    // Main-process Git comparison only. Missing and unreadable are different.
+    comparison(relative) {
+      const file = load(relative, true)
+      return file.id === 'new' ? null : file.text
+    },
     apply: async change => write(change, false), restore: async point => write(point, true) }
 }
 
