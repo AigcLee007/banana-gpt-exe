@@ -6,3 +6,6 @@
   padding: 6px 8px; border-radius: 7px; font-size: var(--xs);
 }
 #atstudio .ats-tree-filters small { display: block; padding: 6px 2px; }
+#atstudio .ats-tree-filters [role="group"] { display: flex; gap: 2px; margin-top: 5px; }
+#atstudio .ats-tree-filters button { flex: auto; padding: 4px; font-size: inherit; border-radius: 6px; }
+#atstudio .ats-tree-filters button[aria-pressed="true"] { background: var(--lav); color: var(--ac); }

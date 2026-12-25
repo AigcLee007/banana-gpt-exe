@@ -22,10 +22,13 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
     !data.tasks.some(t => t.id === data.active && t.project === p.id)).map(p => p.id))
   const [showArchive, setShowArchive] = useState(false)
   const [search, setSearch] = useState<string>()
+  const [filter, setFilter] = useState('全部')
   const [resultClosed, setResultClosed] = useState<string[]>([])
   const keyword = search?.trim().toLowerCase() ?? ''
-  const folded = keyword ? resultClosed : closed
+  const filtering = !!keyword || filter !== '全部'
+  const folded = filtering ? resultClosed : closed
   function changeSearch(value?: string) {
+    if (value === undefined) setFilter('全部')
     setSearch(value)
     setResultClosed([])
     setActions('')
@@ -52,8 +55,13 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   const results = visible.flatMap(project => {
     const all = groups.get(project.id) ?? []
     const match = project.name.toLowerCase().includes(keyword)
-    const tasks = match ? all : all.filter(t => taskTitle(t).toLowerCase().includes(keyword))
-    return match || tasks.length ? [{ project, tasks, all }] : []
+    const tasks = !filtering ? all : all.filter(t => {
+      if (!match && !taskTitle(t).toLowerCase().includes(keyword)) return false
+      if (filter === '草稿') return !!t.draft.trim()
+      if (filter === '有回复') return t.turns.some(turn => !!turn.answer.trim())
+      return true
+    })
+    return !filtering || (match && filter === '全部') || tasks.length ? [{ project, tasks, all }] : []
   })
   const archiveCount = hidden.length + archived.length
   const recent = available.filter(t => !t.archived && t.opened && (t.title || t.draft || t.turns.length))
@@ -89,6 +97,10 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
           e.stopPropagation()
           if (e.key === 'Escape' && !e.nativeEvent.isComposing) changeSearch()
         }} />
+      <div role="group" aria-label="按任务状态筛选">
+        {['全部', '草稿', '有回复'].map(label => <button key={label} aria-pressed={filter === label}
+          onClick={() => { setFilter(label); changeSearch(search) }}>{label}</button>)}
+      </div>
       {!results.length && <small role="status">没有匹配的项目或任务</small>}
     </div>}
     {editing && <form className="ats-create" onKeyDown={e => {
@@ -114,7 +126,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
           visible.length === 1 ? '至少保留一个项目' : ''
         return <div key={project.id}>
           <div className="ats-project">
-            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => (keyword ? setResultClosed : setClosed)(expanded
+            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => (filtering ? setResultClosed : setClosed)(expanded
               ? [...folded, project.id] : folded.filter(id => id !== project.id))}>
               <Icon name={project.pinned ? 'pin' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
               <Icon name={expanded ? 'down' : 'right'} />
@@ -154,7 +166,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
           </div>}
         </div>
       })}
-      {!keyword && <div className="ats-recents">
+      {!filtering && <div className="ats-recents">
         {!!recent.length && <><div className="ats-label">最近任务</div>{recent.map(shortcut)}</>}
         {!!archiveCount && <>
           <button className="ats-n" aria-expanded={showArchive} onClick={() => setShowArchive(!showArchive)}>

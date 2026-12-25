@@ -36,6 +36,23 @@ function render() {
 }
 afterEach(() => act(() => root.unmount()))
 
+it('combines draft or answer filters with title search and clears them on exit', () => {
+  render()
+  click('搜索')
+  click('草稿')
+  expect(host.textContent).toContain('海报')
+  expect(host.textContent).not.toContain('Video')
+  type('mv')
+  expect(host.textContent).toContain('没有匹配')
+  click('有回复')
+  type('')
+  expect(host.textContent).toContain('MV 开头')
+  expect(host.textContent).not.toContain('结尾')
+  expect(host.textContent).not.toContain('海报')
+  click('退出搜索')
+  expect(host.textContent).toContain('海报')
+})
+
 it('finds collapsed task titles, protects hidden running tasks and restores the tree on Escape', () => {
   render()
   click('搜索')
