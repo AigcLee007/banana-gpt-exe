@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, expect, it, vi } from 'vitest'
+import { ProjectTree } from './ProjectTree'
+import type { WorkspaceData } from './runtime/contracts'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+const host = document.createElement('div')
+document.body.append(host)
+let root: ReturnType<typeof createRoot>
+const button = (text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === text || b.getAttribute('aria-label') === text)!
+const click = (text: string) => act(() => button(text).click())
+function type(value: string) {
+  const input = host.querySelector('input')!
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+function render() {
+  root = createRoot(host)
+  const data: WorkspaceData = {
+    active: '1',
+    projects: [{ id: 'a', name: '图片' }, { id: 'b', name: 'Video' }],
+    tasks: [
+      { id: '1', project: 'a', draft: 'abc', turns: [], title: '海报' },
+      { id: '2', project: 'b', draft: '', turns: [{ prompt: 'MV 开头', status: 'done', answer: '好', error: '' }] },
+      { id: '3', project: 'b', draft: '', turns: [{ prompt: '结尾', status: 'running', answer: '', error: '' }] },
+      { id: '4', project: 'a', draft: '', turns: [], archived: true, title: '旧海报' },
+    ],
+  }
+  const handlers = { select: vi.fn(), create: vi.fn(), rename: vi.fn(), archive: vi.fn(), projectAction: vi.fn() }
+  act(() => root.render(<ProjectTree data={data} {...handlers} />))
+  return handlers
+}
+afterEach(() => act(() => root.unmount()))
+
+it('finds collapsed task titles, protects hidden running tasks and restores the tree on Escape', () => {
+  render()
+  click('搜索')
+  type(' mv ')
+  expect(host.textContent).toContain('MV 开头')
+  expect(host.textContent).not.toContain('结尾')
+  click('项目操作Video')
+  expect(button('归档项目').title).toContain('停止')
+  type('video')
+  expect(host.textContent).toContain('结尾')
+  type('旧海报')
+  expect(host.textContent).toContain('没有匹配')
+  act(() => { host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(host.textContent).not.toContain('MV 开头')
+  expect(host.textContent).toContain('海报')
+})

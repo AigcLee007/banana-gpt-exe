@@ -1,0 +1,8 @@
+#atstudio .ats-label .ats-tree-search { margin-left: auto; padding: 4px 6px; font-size: var(--xs); }
+#atstudio .ats-tree-search[aria-expanded="true"] { color: var(--ac); }
+#atstudio .ats-tree-filters { padding: 2px 6px 6px; font-size: var(--xs); color: var(--mute); }
+#atstudio .ats-tree-filters input {
+  width: 100%; min-width: 0; border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  padding: 6px 8px; border-radius: 7px; font-size: var(--xs);
+}
+#atstudio .ats-tree-filters small { display: block; padding: 6px 2px; }

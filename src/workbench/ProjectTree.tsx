@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { taskTitle, type ProjectAction } from './useTextWorkspace'
 import type { TextTask, WorkspaceData } from './runtime/contracts'
+import './projectTree.css'
 
 type Kind = 'project' | 'task'
 type Props = {
@@ -20,6 +21,15 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   const [closed, setClosed] = useState(() => data.projects.filter(p =>
     !data.tasks.some(t => t.id === data.active && t.project === p.id)).map(p => p.id))
   const [showArchive, setShowArchive] = useState(false)
+  const [search, setSearch] = useState<string>()
+  const [resultClosed, setResultClosed] = useState<string[]>([])
+  const keyword = search?.trim().toLowerCase() ?? ''
+  const folded = keyword ? resultClosed : closed
+  function changeSearch(value?: string) {
+    setSearch(value)
+    setResultClosed([])
+    setActions('')
+  }
   const duplicate = editing?.kind === 'project' && data.projects.some(p => p.id !== editing.id && p.name === name.trim())
   const projects = new Map(data.projects.map(p => [p.id, p.name]))
   const activeProject = data.tasks.find(t => t.id === data.active)?.project
@@ -32,10 +42,24 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   const hiddenIds = new Set(hidden.map(p => p.id))
   const available = data.tasks.filter(t => !hiddenIds.has(t.project))
   const archived = available.filter(t => t.archived)
+  const groups = new Map<string, TextTask[]>()
+  for (const task of available) {
+    if (task.archived) continue
+    const group = groups.get(task.project) ?? []
+    group.push(task)
+    groups.set(task.project, group)
+  }
+  const results = visible.flatMap(project => {
+    const all = groups.get(project.id) ?? []
+    const match = project.name.toLowerCase().includes(keyword)
+    const tasks = match ? all : all.filter(t => taskTitle(t).toLowerCase().includes(keyword))
+    return match || tasks.length ? [{ project, tasks, all }] : []
+  })
   const archiveCount = hidden.length + archived.length
   const recent = available.filter(t => !t.archived && t.opened && (t.title || t.draft || t.turns.length))
     .sort((a, b) => b.opened! - a.opened!).slice(0, 5)
   function edit(kind: Kind, id?: string, value = '') {
+    changeSearch()
     setActions('')
     setEditing({ kind, id })
     setName(value)
@@ -55,8 +79,18 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   }
   return <>
     <div className="ats-label">项目
+      <button className="ats-tree-search" aria-expanded={search !== undefined}
+        onClick={() => changeSearch(search === undefined ? '' : undefined)}>{search === undefined ? '搜索' : '退出搜索'}</button>
       <button className="ats-icon" aria-label="新建项目" onClick={() => edit('project')}><Icon name="plus" /></button>
     </div>
+    {search !== undefined && <div className="ats-tree-filters">
+      <input autoFocus type="search" aria-label="搜索项目或任务" placeholder="项目名或任务标题" value={search}
+        onChange={e => changeSearch(e.target.value)} onKeyDown={e => {
+          e.stopPropagation()
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) changeSearch()
+        }} />
+      {!results.length && <small role="status">没有匹配的项目或任务</small>}
+    </div>}
     {editing && <form className="ats-create" onKeyDown={e => {
       e.stopPropagation()
       if (e.key === 'Escape') setEditing(undefined)
@@ -73,20 +107,20 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
       <button type="submit" disabled={!name.trim() || duplicate}>{editing.id ? '保存' : '创建'}</button>
     </form>}
     <div className="ats-tree" onKeyDown={e => { if (e.key === 'Escape') setActions('') }}>
-      {visible.map(project => {
-        const expanded = !closed.includes(project.id)
-        const tasks = available.filter(t => t.project === project.id && !t.archived)
+      {results.map(({ project, tasks, all }) => {
+        const expanded = !folded.includes(project.id)
         const menu = `project:${project.id}`
-        const reason = tasks.some(t => t.turns.at(-1)?.status === 'running') ? '请先停止项目中的生成' :
+        const reason = all.some(t => t.turns.at(-1)?.status === 'running') ? '请先停止项目中的生成' :
           visible.length === 1 ? '至少保留一个项目' : ''
         return <div key={project.id}>
           <div className="ats-project">
-            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => setClosed(expanded
-              ? [...closed, project.id] : closed.filter(id => id !== project.id))}>
+            <button className="ats-n" title={project.name} aria-expanded={expanded} onClick={() => (keyword ? setResultClosed : setClosed)(expanded
+              ? [...folded, project.id] : folded.filter(id => id !== project.id))}>
               <Icon name={project.pinned ? 'pin' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
               <Icon name={expanded ? 'down' : 'right'} />
             </button>
             <button className="ats-icon" aria-label={`在${project.name}新建任务`} onClick={() => {
+              changeSearch()
               setClosed(closed.filter(id => id !== project.id))
               create(project.id)
             }}><Icon name="plus" /></button>
@@ -120,7 +154,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
           </div>}
         </div>
       })}
-      <div className="ats-recents">
+      {!keyword && <div className="ats-recents">
         {!!recent.length && <><div className="ats-label">最近任务</div>{recent.map(shortcut)}</>}
         {!!archiveCount && <>
           <button className="ats-n" aria-expanded={showArchive} onClick={() => setShowArchive(!showArchive)}>
@@ -132,7 +166,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
           </button>)}
           {showArchive && archived.map(shortcut)}
         </>}
-      </div>
+      </div>}
     </div>
   </>
 }
