@@ -32,11 +32,15 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
     hasActiveTasks: () => activeTasks > 0,
     async agentsFor(ids) {
       const agents = []
+      let verifiedCore
       for (const route of routes) {
         if (!ids.has(route.modelId)) continue
         const mode = engine(route)
         if (!mode) continue
-        if (mode === 'codex' && (!core || !await core.resolve().catch(() => false))) continue
+        if (mode === 'codex') {
+          verifiedCore ??= Boolean(core && await core.resolve().catch(() => false))
+          if (!verifiedCore) continue
+        }
         agents.push({ modelId: route.modelId, mode, preview: previewIds.has(route.modelId) })
       }
       return agents
@@ -54,7 +58,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
       const runs = running.get(lifetime) ?? new Map()
       if (project !== activeProject || runs.has(task)) throw Error('STALE_PROFILE')
       const route = routes.find(row => row.modelId === model)
-      if (!route || (mode !== 'chat' && engine(route) !== mode)) throw Error('MODEL_UNAVAILABLE')
+      if (!route || (mode === 'chat' ? !route.engines.includes('general') : engine(route) !== mode))
+        throw Error('MODEL_UNAVAILABLE')
       if (mode === 'codex' && !core) throw Error('CODEX_UNAVAILABLE')
       const key = selected(accountId)
       const turns = storage.taskHistory(task)

@@ -11,10 +11,11 @@ import { TaskRun, toolLabel, type RunProps } from './TaskRun'
 import './textTimeline.css'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string
-  engine?: Exclude<TaskMode, 'chat'>; preview?: boolean }
+  engine?: Exclude<TaskMode, 'chat'>; preview?: boolean; agentOnly?: boolean; coreUnavailable?: boolean }
 const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
 
 type Props = {
+  chatOnly?: boolean
   running: boolean
   session: string
   choice?: TextChoice
@@ -22,7 +23,7 @@ type Props = {
   connect: () => void
 }
 
-export function TextPicker({ running, session, choice, select, connect }: Props) {
+export function TextPicker({ running, session, choice, select, connect, chatOnly }: Props) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<TextChoice[]>([])
   const [notice, setNotice] = useState('')
@@ -41,21 +42,23 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
     document.addEventListener('pointerdown', outside)
     void window.workbench!.textOptions(session).then(({ accountId, mask, options, agents = [], preview = [] }) => {
       if (!active) return
-      const next = options.map(({ modelId, displayName, protocol }) => ({
+      const next = options.filter(row => !chatOnly || !row.agentOnly).map(({ modelId, displayName, protocol, agentOnly, coreUnavailable }) => ({
         model: modelId, label: displayName, protocol, accountId, mask, preview: preview.includes(modelId),
-        engine: agents.find(agent => agent.modelId === modelId)?.mode,
+        engine: agents.find(agent => agent.modelId === modelId)?.mode, agentOnly, coreUnavailable,
       }))
       setRows(next)
       if (choice && !next.some(item => item.model === choice.model && item.accountId === choice.accountId &&
-        item.engine === choice.engine && item.protocol === choice.protocol && item.preview === !!choice.preview)) select(undefined)
+        item.engine === choice.engine && item.protocol === choice.protocol && item.preview === !!choice.preview &&
+        !!item.agentOnly === !!choice.agentOnly && !!item.coreUnavailable === !!choice.coreUnavailable)) select(undefined)
       setNotice(next.length ? '' : '当前账户暂无可用文本模型')
-    }, () => {
+    }, error => {
       if (!active) return
       select(undefined)
-      setNotice('无法获取模型，请检查连接')
+      setNotice(/(UNAUTHORIZED|FORBIDDEN|NO_CREDENTIAL|STALE_PROFILE)$/.test(String(error))
+        ? '账户或权限已变化，请重新连接后选择模型。' : '无法获取模型，请检查网络后重试。')
     })
     return () => { active = false; document.removeEventListener('pointerdown', outside) }
-  }, [open, choice, select, session])
+  }, [open, choice, select, session, chatOnly])
   useEffect(() => {
     if (open) (menu.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]') ?? menu.current?.querySelector('button'))?.focus()
   }, [open, rows, notice])
@@ -79,10 +82,10 @@ export function TextPicker({ running, session, choice, select, connect }: Props)
       {notice && <p role="status">{notice}</p>}
       {rows.length > 0 && <p>账户 {rows[0].mask} · 按本次授权显示</p>}
       {rows.map(item => <button title={item.model} key={item.model} aria-pressed={choice?.model === item.model}
-        aria-description={`${protocols[item.protocol]} · ${toolLabel(item.protocol, item.engine)}${item.preview ? ' · 预览' : ''}`}
+        aria-description={`${protocols[item.protocol]} · ${toolLabel(item.protocol, item.engine)}${item.preview ? ' · 预览' : ''}${item.agentOnly ? ' · 仅智能体' : ''}${item.coreUnavailable ? ' · 核心未就绪' : ''}`}
         onClick={() => { select(item); close() }}>{item.label}<small aria-hidden="true">
           {protocols[item.protocol]}{item.preview ? ' · 预览' : ''}
-          <b>{toolLabel(item.protocol, item.engine)}</b>
+          <b>{toolLabel(item.protocol, item.engine)}{item.agentOnly && ' · 仅智能体'}{item.coreUnavailable && ' · 核心未就绪'}</b>
         </small></button>)}
       <button className="ats-manage" onClick={() => { close(); connect() }}>管理连接</button>
     </div>}

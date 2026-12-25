@@ -104,13 +104,15 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const agent = agentScope === scope
   const grant = JSON.stringify([scope, choice?.accountId, choice?.model, agent])
   const documents = agent && consent === grant
-  const ready = !!choice && (!agent || !!choice.engine)
+  const ready = !!choice && (agent ? !!choice.engine : !choice.agentOnly)
+  const chatChoice = choice?.agentOnly ? undefined : choice
   useEffect(() => { setAgentScope(undefined) }, [scope])
   useEffect(() => { setConsent(undefined) }, [grant, mode])
   function submit(resume?: string) {
     if (!ready || !choice || running) return
     setConsent(undefined)
-    void workspace.send(choice, { agent, documents, resume })
+    void workspace.send(choice, { agent, documents, resume,
+      onUnavailable: () => setChoice(selected => selected === choice ? undefined : selected) })
   }
   const [local, setLocal] = useState(false)
   const [pages, setPages] = useState<{scope:string; image?:Launch; video?:Launch}>({scope})
@@ -209,13 +211,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         mode={mode}
         navigate={navigate}
         decorations={identity && active && snapshot && <>
-          <CreativePlan selectModel={setChoice} connect={connect} key={'plan'+scope} identity={identity} choice={choice} queue={queue} draft={active.draft}
+          <CreativePlan selectModel={setChoice} connect={connect} key={'plan'+scope} identity={identity} choice={chatChoice} queue={queue} draft={active.draft}
             launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id,false,{count:step.count,seconds:step.seconds})} />
           <TaskCenter key={'tasks'+scope} identity={identity} data={snapshot} queue={queue} navigate={locate} stop={workspace.stop}
             select={id=>{ setChoice(undefined); workspace.select(id) }} />
         </>}
         editor={open => {
-          const shared = { choice, onEdit: editResult, onVideo: (file:File, text:string) => transfer('video',text,file), onLibrary: () => open('library') }
+          const shared = { choice: chatChoice, onEdit: editResult, onVideo: (file:File, text:string) => transfer('video',text,file), onLibrary: () => open('library') }
           return <>
             <Studio ref={studio} key={scope} identity={identity} sendFrame={identity ? transfer : undefined} mode={ai ? undefined : mode} navigate={edit} generate={kind => identity ? navigate(kind) : connect()}
               draft={active?.draft ?? prompt} classic={classic} />
@@ -242,8 +244,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           running,
           agent, ready,
           onMode: enabled => setAgentScope(enabled ? scope : undefined),
-          consent: agent && !running && <div className="ats-tool-consent">
-            {!ready ? <strong role="status">{choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
+          consent: (agent || choice?.agentOnly) && !running && <div className="ats-tool-consent">
+            {!ready ? <strong role="status">{choice?.agentOnly ? '该模型仅支持智能体，请切换模式。'
+              : choice?.coreUnavailable ? 'Codex 核心未就绪，请检查安装或选择其他模型。'
+              : choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
               <strong>{toolLabel(choice!.protocol, choice!.engine)}{choice!.preview ? ' · 预览' : ''}</strong>
               <span>最多 9 次模型请求，按次计费。切换任务将暂停。</span>
               <label><input type="checkbox" checked={documents}

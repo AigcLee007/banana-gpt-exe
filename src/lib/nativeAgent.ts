@@ -5,6 +5,7 @@ import type { AgentApiResult } from './agentApi'
 import type { TaskProgress, TaskSubmission, WorkbenchBridge } from '../workbench/runtime/contracts'
 
 export const AGENT_INTERRUPTED_MESSAGE = '上次请求已中断'
+export class ModelSelectionError extends Error {}
 
 // The native text path bills the explicit account handle. Build its local
 // rendering settings without copying legacy profiles, keys or provider headers.
@@ -87,13 +88,14 @@ async function streamText(signal: AbortSignal, onDelta: (text: string) => void,
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
+    if (code === 'CODEX_UNAVAILABLE') throw new ModelSelectionError(taskErrors.get(code))
     if (code && taskErrors.has(code)) throw Error(taskErrors.get(code))
     if (code === 'AGENT_INTERRUPTED') throw Error(AGENT_INTERRUPTED_MESSAGE)
     if (code === 'STALE_PROFILE') throw Error('工作台连接已变更，请核对账户和请求记录后重新选择。')
-    if (code === 'MODEL_UNAVAILABLE') throw Error('当前账户未授权此文本模型，请更换模型。')
+    if (code === 'MODEL_UNAVAILABLE') throw new ModelSelectionError('当前账户未授权此文本模型，请更换模型。')
     if (code === 'BAD_REQUEST') throw Error('文本格式或长度超限，请缩短内容或新建对话。')
     if (code === 'INSUFFICIENT_BALANCE') throw Error('工作台账户余额不足。')
-    if (code === 'UNAUTHORIZED' || code === 'FORBIDDEN') throw Error('请检查工作台密钥与模型权限。')
+    if (code === 'UNAUTHORIZED' || code === 'FORBIDDEN') throw new ModelSelectionError('请检查工作台密钥与模型权限。')
     if (code === 'RATE_LIMITED') throw Error('请求过于频繁，请稍后重试。')
     if (code === 'TIMEOUT') throw Error('工作台文本请求超时，未自动重发。请先核对本站记录，避免重复扣费。')
     if (code === 'AGENT_SERVICE_UNAVAILABLE') throw Error('工作台文本服务暂不可用（503），未自动重发。请先核对本站记录，避免重复扣费。')

@@ -89,7 +89,9 @@ export interface WorkbenchBridge {
   saveReply(session: string, id: string, patch: { count: number; offset: number; delta: string; status: TextTurn['status']; error: string }): Promise<void>
   textOptions(session: string): Promise<{
     accountId: string; mask: string; models: string[]
-    options: Pick<ModelDescriptor, 'modelId' | 'displayName' | 'protocol'>[]
+    options: (Pick<ModelDescriptor, 'modelId' | 'displayName' | 'protocol'> & {
+      agentOnly?: boolean; coreUnavailable?: boolean
+    })[]
     agents: { modelId: string; mode: Exclude<TaskMode,'chat'>; preview: boolean }[]
     preview: string[]
   }>

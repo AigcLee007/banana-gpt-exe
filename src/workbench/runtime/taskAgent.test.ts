@@ -28,7 +28,7 @@ function gemini(name?: string, args = {}) {
     usageMetadata: { promptTokenCount: 11, totalTokenCount: 15 } })
 }
 
-async function setup(preview = true, core?: object) {
+async function setup(preview = true, core?: object, verified?: object[]) {
   const db = new DatabaseSync(':memory:')
   onTestFinished(() => db.close())
   const store = () => workspaceStorage(db, {
@@ -45,7 +45,7 @@ async function setup(preview = true, core?: object) {
     if (url.endsWith('/models')) return Response.json({ data: allowed.map(id => ({ id, protocol: 'untrusted' })) })
     return replies.shift() ?? new Response('', { status: 503 })
   })
-  const conn = createConnection({ vault, request, preview, core })
+  const conn = createConnection({ vault, request, preview, core, verified })
   const { session } = conn.openWorkspace()
   const options = await conn.textOptions(session)
   const job = { accountId: options.accountId, localId: 'run', session, project: 'p', task: 't', model: models[1],
@@ -64,6 +64,28 @@ it('keeps preview routes out of release, requires a trusted protocol and isolate
     { project: 'other' }, { accountId: 'other' }, { turn: 2 }, { documents: 'yes' }])
     await expect(conn.submitTask({ ...job, ...extra })).rejects.toThrow()
   expect(posts()).toHaveLength(0)
+})
+
+it('allows a verified Codex-only model only through its engine and checks the core just once per menu', async () => {
+  const routes = [models[0], models[3]].map(modelId => ({ modelId, displayName: modelId, protocol: 'responses',
+    engines: ['codex'], capabilities: ['text', 'stream', 'tools'] }))
+  const resolve = vi.fn(async () => 'verified')
+  const run = vi.fn(async () => ({ text: '完成', toolCalls: 0 }))
+  const { conn, job, options, posts } = await setup(false, { resolve, run }, routes)
+  expect(options.options).toEqual(routes.map(({ modelId }) => ({
+    modelId, displayName: modelId, protocol: 'responses', agentOnly: true,
+  })))
+  expect(resolve).toHaveBeenCalledOnce()
+  await expect(conn.submitTask({ ...job, model: models[3], mode: 'chat' })).rejects.toThrow('MODEL_UNAVAILABLE')
+  await expect(conn.submitAgentText({ accountId: job.accountId, localId: job.localId, model: models[3],
+    input: [{ role: 'user', content: '不走普通对话' }] })).rejects.toThrow('BAD_REQUEST')
+  expect(posts()).toHaveLength(0)
+  await conn.submitTask({ ...job, model: models[3], mode: 'codex' })
+  expect(run).toHaveBeenCalledOnce()
+  const unavailable = await setup(false, { resolve: async () => { throw Error() } }, routes)
+  expect(unavailable.options.models).toEqual([])
+  const preview = await setup()
+  expect(preview.options.options.at(-1)).toMatchObject({ modelId: models[3], coreUnavailable: true })
 })
 
 for (const [index, make] of [[1, messages], [2, gemini]] as const) {

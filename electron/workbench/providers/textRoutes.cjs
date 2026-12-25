@@ -9,7 +9,7 @@ const classic = [
 function textRoutes(verified) {
   const rows = [...classic.filter(item => !verified.some(row => row?.modelId === item.modelId)), ...verified]
   return buildCatalog(rows.map(row => ({ id: row?.modelId })), rows).filter(row =>
-    row.engines.includes('general') && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(row.modelId) &&
+    /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(row.modelId) &&
     row.displayName.length <= 100 && (!classic.some(item => item.modelId === row.modelId) || row.protocol === 'responses'))
 }
 module.exports = { classic, textRoutes }

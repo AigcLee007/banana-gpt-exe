@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AGENT_INTERRUPTED_MESSAGE, sendTask } from '../lib/nativeAgent'
+import { AGENT_INTERRUPTED_MESSAGE, ModelSelectionError, sendTask } from '../lib/nativeAgent'
 import { beginDesktopWork } from '../lib/desktopWorkActivity'
 import { useStore } from '../store'
 import type { TaskProgress, TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
@@ -305,13 +305,14 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
     return () => { readTicket.current++ }
   }, [activeId, session])
 
-  async function send(choice: TextChoice, options: { agent?: boolean; documents?: boolean; resume?: string } = {}) {
+  async function send(choice: TextChoice, options: { agent?: boolean; documents?: boolean; resume?: string; onUnavailable?: () => void } = {}) {
     const owner = current.current
     if (!owner || !active || owner.data.active !== active.id || owner.runs.has(active.id)) return
     const prior = active.turns.at(-1)
     if (options.resume && (prior?.status !== 'error' || progress?.turn !== active.turns.length ||
       progress.status !== 'paused' || progress.id !== options.resume)) return setWarning('任务进度已变化，请重新打开任务核对。')
     const mode = options.agent ? choice.engine : 'chat'
+    if (mode === 'chat' && choice.agentOnly) return setWarning('该模型仅支持智能体，请切换模式。')
     if (!mode) return setWarning('该模型仅支持对话，请切换模型或改用对话模式。')
     const prompt = options.resume ? prior!.prompt : active.draft.trim()
     if (!prompt) return
@@ -349,6 +350,8 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       })
       update({ status: 'done', answer: result.text })
     } catch (error) {
+      if (current.current === owner && owner.data.active === active.id && error instanceof ModelSelectionError)
+        options.onUnavailable?.()
       update({ status: 'error', error: controller.signal.aborted ? '已停止生成。已发出的请求仍可能计费。' : (error as Error).message })
       refresh(owner, active.id)
     } finally {

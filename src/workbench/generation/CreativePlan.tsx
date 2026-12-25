@@ -187,7 +187,7 @@ export function CreativePlan({ identity, draft, choice, queue, launch, selectMod
       >
         <header>
           <strong>创作计划</strong>
-          {show && <TextPicker running={busy || review} session={identity.session} choice={choice} select={selectModel}
+          {show && <TextPicker chatOnly running={busy || review} session={identity.session} choice={choice} select={selectModel}
             connect={() => { dialog.current?.close(); connect() }} /> }
           <button onClick={() => dialog.current?.close()}>关闭计划</button>
         </header>

@@ -50,6 +50,29 @@ it('labels model capabilities supplied by the main process and clears a choice w
   expect(select).toHaveBeenCalledWith(undefined)
 })
 
+it('distinguishes a missing core, an agent-only route and account denial from a temporary network failure', async () => {
+  const textOptions = vi.fn().mockResolvedValueOnce({ accountId: 'session', mask: '***',
+    options: [
+      { modelId: 'a', displayName: '甲', protocol: 'responses', coreUnavailable: true },
+      { modelId: 'b', displayName: '乙', protocol: 'responses', agentOnly: true },
+    ], agents: [{ modelId: 'b', mode: 'codex' }] })
+    .mockRejectedValueOnce(Error('FORBIDDEN')).mockRejectedValueOnce(Error('NETWORK_ERROR'))
+  window.workbench = { textOptions } as unknown as WorkbenchBridge
+  root = createRoot(host)
+  act(() => root.render(<TextPicker running={false} session="session" select={vi.fn()} connect={vi.fn()} />))
+  const toggle = () => host.querySelector<HTMLButtonElement>('[data-wb="model"]')!.click()
+  await act(async () => toggle())
+  expect(host.textContent).toContain('核心未就绪')
+  expect(host.textContent).toContain('仅智能体')
+  await act(async () => toggle())
+  await act(async () => toggle())
+  expect(host.textContent).toContain('重新连接')
+  await act(async () => toggle())
+  await act(async () => toggle())
+  expect(host.textContent).toContain('重试')
+  expect(host.textContent).not.toContain('重新连接')
+})
+
 it('shows only actual progress on the matching turn and resumes with explicit confirmation', async () => {
   const progress: TaskProgress = { id: 'run', turn: 2, model: 'new', previousModel: 'old', mode: 'codex', documents: false,
     protocol: 'responses', status: 'paused', requests: 2, inputTokens: 20, outputTokens: 4, compressed: 1,

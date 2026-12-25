@@ -98,6 +98,7 @@ function createAgentText(request, selection) {
       const { key, routes, signal: login } = selection(accountId, classic ? job.imageId : undefined, toolConfig)
       const route = routes.find(row => row.modelId === model)
       if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
+      if (toolConfig?.mode !== 'codex' && !route.engines.includes('general')) throw Error('BAD_REQUEST')
       if (toolConfig && classic) throw Error('BAD_REQUEST')
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(toolConfig?.mode && toolConfig.mode !== 'chat' ? 300000 : 120000)

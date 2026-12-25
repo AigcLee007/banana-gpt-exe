@@ -405,9 +405,14 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       activeStorage(session)
       if (signal.aborted || selections.get('text')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
       const ids = new Set(allowed.map(item => item.id))
-      const options = routes.filter(row => ids.has(row.modelId))
-        .map(({ modelId, displayName, protocol }) => ({ modelId, displayName, protocol }))
       const agents = await agentsFor(ids)
+      const capable = new Set(agents.map(row => row.modelId))
+      const options = routes.filter(row => ids.has(row.modelId) &&
+        (row.engines.includes('general') || capable.has(row.modelId)))
+        .map(({ modelId, displayName, protocol, engines }) => ({ modelId, displayName, protocol,
+          ...(!engines.includes('general') && { agentOnly: true }),
+          ...(engines.includes('codex') && !capable.has(modelId) && { coreUnavailable: true }),
+        }))
       activeStorage(session)
       if (signal.aborted || selections.get('text')?.accountId !== selected.accountId) throw Error('STALE_PROFILE')
       return { ...selected, models: options.map(row => row.modelId), options, agents,
