@@ -300,7 +300,7 @@ function AssetPage({ session, task, projectId }: Scope) {
         {window.workbench?.removeProjectAsset && <RemoveLink session={session} task={task} projectId={projectId}
           assetId={asset.assetId} done={() => {
             setReport('已移出项目，本机原件保留')
-            show(index > 0 && result.items.length === 1 && !result.more ? index - 1 : index)
+            show(index > 0 && result?.items.length === 1 && !result.more ? index - 1 : index)
           }} />}
       </>}
     </figure>)}
