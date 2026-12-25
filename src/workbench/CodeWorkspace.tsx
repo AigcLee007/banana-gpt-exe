@@ -160,20 +160,25 @@ function Command({ item, first, stop }: {
     item.timedOut ? '超时' : item.exitCode == null ? '无退出码' : `退出码 ${item.exitCode}`
   const duration = live || item.durationMs === undefined ? '' : ` · ${item.durationMs} ms`
   const truncated = !live && item.truncated
-  const ok = !live && item.exitCode === 0 && !item.timedOut && !item.cancelled && !truncated
+  const ok = !live && item.exitCode === 0 && !item.timedOut && !item.cancelled && !truncated &&
+    !item.incomplete && !item.tests?.failed && !!item.summary
+  const range = (!live && item.summary) || (item.files == null ? '未记录副本范围' :
+    `复制 ${item.files} 个文件${item.skipped ? ` · 跳过 ${item.skipped} 个文件` : ''}`)
+  const caution = !live && item.incomplete ? ' · 范围不完整' : ''
   const copy = async () => {
-    const data = [`$ ${line}`, `${status}${duration}${truncated ? ' · 输出已截断' : ''}`,
+    const data = [`$ ${line}`, `${status}${duration}`, range,
       `stdout\n${item.stdout ?? ''}`, `stderr\n${item.stderr ?? ''}`].join('\n')
     try { await navigator.clipboard.writeText(displayedText(data)); setCopied('已复制') }
     catch { setCopied('复制失败，请手动选择') }
   }
   return <details className="ats-code-command" open={first || live} data-result={live ? 'running' : ok ? 'ok' : 'warn'}>
-    <summary><Icon name="right" /><code dir="ltr">{line}</code><span>{status}{duration}</span></summary>
+    <summary><Icon name="right" /><code dir="ltr">{line}</code><span>{status}{duration}{caution}</span></summary>
     <div className="ats-code-row"><small>{timestamp(item.at)}</small>
       {live && <button onClick={stop}>停止执行</button>}
       <button onClick={() => void copy()}><Icon name="copy" />{copied || '复制日志'}</button>
     </div>
-    {truncated && <p className="ats-code-warn">输出超过限制，已截断。</p>}
+    <p className={caution || item.skipped ? 'ats-code-warn' : undefined}>{range}</p>
+    {truncated && !item.summary && <p className="ats-code-warn">输出超过限制，已截断。</p>}
     {(['stdout', 'stderr'] as const).map(key => item[key] && <div key={key}>
       <small>{key === 'stdout' ? '标准输出' : '标准错误'} · {key}</small>
       <pre className="ats-console" data-stream={key} tabIndex={0} dir="ltr">{displayedText(item[key])}</pre>

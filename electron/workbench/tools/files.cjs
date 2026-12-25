@@ -184,7 +184,7 @@ function projectFiles(project, key) {
       versions.push([path, version])
     })
     if (result.truncated) deny('CODE_SNAPSHOT_LIMIT')
-    return { files, skipped: result.skipped, version: digest(JSON.stringify(versions)) }
+    return { files, skipped: result.skipped, version: digest(JSON.stringify([versions, result.skipped])) }
   }
   async function propose({ path, version, find, replace }) {
     const current = load(path, version === 'new')

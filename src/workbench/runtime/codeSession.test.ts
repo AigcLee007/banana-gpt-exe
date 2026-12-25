@@ -118,6 +118,51 @@ it.runIf(win)('keeps secrets out of both live streams and local command history'
   })
 }, 20000)
 
+it.runIf(win).each(['some', 'none', 'skip'])('reports %s test coverage in the model response, activity and local journal', async coverage => {
+  const { root, job, steps, submit, decide, view, store } = await setup()
+  writeFileSync(join(root, path), before.replace('a - b', 'a + b'))
+  if (coverage === 'skip') writeFileSync(join(root, 'sum.test.js'), "require('node:test').skip('待验证', () => {})\n")
+  else writeFileSync(join(root, coverage === 'none' ? 'sum.test.js' : 'hidden.test.js'), Buffer.from([0xff, 0]))
+  const copied = coverage === 'none' ? 1 : 2
+  const expected = { files: copied, skipped: coverage === 'skip' ? 0 : 1 }
+  const tests = { total: coverage === 'none' ? 0 : 1, passed: coverage === 'some' ? 1 : 0,
+    skipped: coverage === 'skip' ? 1 : 0, failed: 0, cancelled: 0, todo: 0 }
+  const progress = vi.fn()
+  let response
+  steps.push(() => reply(job.model, 'run_command', command), result => { response = result; return reply(job.model) })
+  await submit(p => { expect(p).toMatchObject(expected); decide(p) }, progress)
+  expect(response).toMatchObject({ ...expected, exitCode: 0, tests, incomplete: true })
+  expect(progress.mock.calls.find(([state]) => state.liveCommand)?.[0].liveCommand).toMatchObject(expected)
+  expect((await view({ kind: 'review' })).commands[0]).toMatchObject({ ...expected, exitCode: 0, tests, incomplete: true })
+  const detail = store().checkpoint('p', 't').activity.at(-1).detail
+  expect(detail).toContain(`复制 ${copied} 个文件`)
+  expect(detail).toContain(coverage === 'none' ? '未发现测试' : coverage === 'skip' ? '跳过 1 项测试' : '跳过 1 个文件')
+}, 30000)
+
+it.runIf(win)('stops a command when its approved snapshot changes before execution', async () => {
+  const { root, job, steps, submit, decide, view } = await setup()
+  let response
+  steps.push(() => reply(job.model, 'run_command', command), result => { response = result; return reply(job.model) })
+  await submit(p => {
+    writeFileSync(join(root, 'sum.test.js'), 'throw Error("new test")')
+    decide(p)
+  })
+  expect(response).toMatchObject({ error: expect.stringContaining('版本变化') })
+  expect((await view({ kind: 'review' })).commands).toEqual([])
+})
+
+it.runIf(win)('explains absent test targets before requesting approval or recording a running command', async () => {
+  const { job, steps, submit, decide, view } = await setup()
+  let response
+  steps.push(() => reply(job.model, 'run_command', { program: 'node', args: ['--test', 'missing.test.js'] }),
+    result => { response = result; return reply(job.model) })
+  const approve = vi.fn((p: Pending) => { decide(p) })
+  await submit(approve)
+  expect(response).toMatchObject({ error: expect.stringContaining('未启动') })
+  expect(approve).not.toHaveBeenCalled()
+  expect((await view({ kind: 'review' })).commands).toEqual([])
+})
+
 it.runIf(win).each(models)('uses %s native tools for a failed test, reviewed repair, successful rerun and separately approved undo', async model => {
   const { conn, root, steps, submit, view, decide, selected, frame, bodies, session, store, confirmUndo } = await setup(model)
   const progress = vi.fn()

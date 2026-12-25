@@ -37,25 +37,30 @@ function validateCommand(input) {
   return { program: 'node', args }
 }
 
-// Recheck and copy the approved bytes before yielding. Do not consult the original
-// directory during execution, and never copy worker-created files back into it.
-function freezeFiles(snapshot, args) {
+// Reject missing targets before asking for approval or recording a command.
+function checkSnapshot(snapshot, args) {
   const invalid = () => { throw Error('INVALID_SNAPSHOT') }
   if (!Array.isArray(snapshot?.files) || snapshot.files.length > 1000) invalid()
   let bytes = 0
   const names = new Set()
-  const files = []
   for (const file of snapshot.files) {
     if (!projectPath(file?.path) || !Buffer.isBuffer(file.data) || file.data.length > 512 * 1024 ||
         (bytes += file.data.length) > 16 * 1024 * 1024 || names.has(file.path.toLowerCase())) invalid()
-    const data = Buffer.from(file.data)
-    try { decode(data) } catch { invalid() }
-    files.push({ relative: file.path, data })
     names.add(file.path.toLowerCase())
   }
   const required = args[0].startsWith('--') ? args.slice(1) : args.slice(0, 1)
   if (!required.every(relative => names.has(relative.toLowerCase()))) invalid()
-  return files
+}
+
+// Recheck and copy the approved bytes before yielding. Do not consult the original
+// directory during execution, and never copy worker-created files back into it.
+function freezeFiles(snapshot, args) {
+  checkSnapshot(snapshot, args)
+  return snapshot.files.map(file => {
+    const data = Buffer.from(file.data)
+    try { decode(data) } catch { throw Error('INVALID_SNAPSHOT') }
+    return { relative: file.path, data }
+  })
 }
 
 function capture(dir, onOutput) {
@@ -198,4 +203,4 @@ async function runCommand({ program, args, snapshot, signal, onOutput, timeoutMs
   }
 }
 
-module.exports = { terminalAvailable, validateCommand, runCommand }
+module.exports = { terminalAvailable, validateCommand, checkSnapshot, runCommand }

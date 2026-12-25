@@ -22,10 +22,12 @@ export type CodeChange = CodeDiff & {
   id: string; runId: string; at: number; path: string; created: boolean
   status: 'ready' | 'conflict' | 'unknown' | 'undone'
 }
-export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[] }
+export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[]; files?: number; skipped?: number }
 export type CodeCommand = CommandInfo & {
   status: 'unknown' | 'done'; stdout?: string; stderr?: string; exitCode?: number | null
   cancelled?: boolean; timedOut?: boolean; truncated?: boolean; durationMs?: number
+  tests?: { total: number; passed: number; failed: number; skipped: number; cancelled: number; todo: number } | null
+  incomplete?: boolean; summary?: string
 }
 export type CodeReview = {
   git: { status: 'ready' | 'none' | 'unavailable'; changes: GitChange[]; skipped: number; truncated: boolean }

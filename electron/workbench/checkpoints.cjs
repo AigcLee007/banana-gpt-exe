@@ -57,14 +57,14 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     } : {}) })
     return afterVersion
   }
-  function beginCommand(runId, callId, { program, args }) {
-    return begin(runId, callId, { kind: 'command', program, args }).id
+  function beginCommand(runId, callId, { program, args, files, skipped }) {
+    return begin(runId, callId, { kind: 'command', program, args, files, skipped }).id
   }
   function finishCommand(id, result) {
     const item = get(id)
     if (item.kind !== 'command' || item.status !== 'unknown') throw Error('BAD_REQUEST')
-    const { exitCode, stdout, stderr, cancelled, timedOut, truncated, durationMs } = result
-    update(item, { status: 'done', exitCode, stdout, stderr, cancelled, timedOut, truncated, durationMs })
+    const { exitCode, stdout, stderr, cancelled, timedOut, truncated, durationMs, tests, incomplete, summary } = result
+    update(item, { status: 'done', exitCode, stdout, stderr, cancelled, timedOut, truncated, durationMs, tests, incomplete, summary })
   }
   async function matches(item) {
     try { return canUndo(item, item.runId, (await files.read(item.path)).version) }

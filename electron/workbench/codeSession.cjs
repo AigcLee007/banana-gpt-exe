@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto')
 const { createApprovals } = require('./approval.cjs')
 const { projectFiles, safePath } = require('./tools/files.cjs')
 const { gitReview, patch } = require('./tools/git.cjs')
-const { terminalAvailable, validateCommand, runCommand } = require('./tools/terminal.cjs')
+const { terminalAvailable, validateCommand, checkSnapshot, runCommand } = require('./tools/terminal.cjs')
 
 const exact = (obj, ...keys) => obj && typeof obj === 'object' && !Array.isArray(obj) &&
   Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k))
@@ -113,7 +113,35 @@ function forModel(result) {
     return { ...result, changes, truncated: true }
   }
   const clip = value => value.length <= 4800 ? value : (value.slice(0, 3000) + '\n…\n' + value.slice(-1800)).toWellFormed()
-  return { ...result, stdout: clip(result.stdout), stderr: clip(result.stderr), truncated: true }
+  return { ...result, stdout: clip(result.stdout), stderr: clip(result.stderr), truncated: true, incomplete: true }
+}
+
+// Node's text reporter is advisory. Only use a complete, internally consistent
+// footer from this run. An exit code remains independent of reported test counts.
+function nodeTests(stdout) {
+  const footer = /(?:^|\n)ℹ tests (\d+)\nℹ suites \d+\nℹ pass (\d+)\nℹ fail (\d+)\nℹ cancelled (\d+)\nℹ skipped (\d+)\nℹ todo (\d+)\nℹ duration_ms [\d.]+\n?$/.exec(stdout.replaceAll('\r\n', '\n'))
+  if (!footer) return null
+  const counts = footer.slice(1).map(Number)
+  const [total, passed, failed, cancelled, skipped, todo] = counts
+  if (!counts.every(Number.isSafeInteger) || total !== passed + failed + cancelled + skipped + todo) return null
+  return { total, passed, failed, cancelled, skipped, todo }
+}
+function commandReport(result, range, testing) {
+  const { files, skipped } = range
+  const tests = testing && !result.truncated ? nodeTests(result.stdout) : null
+  const incomplete = Boolean(skipped || result.truncated || result.cancelled || result.timedOut ||
+    (testing && (!tests?.total || tests.skipped || tests.todo || tests.cancelled)))
+  const details = [`复制 ${files} 个文件`]
+  if (skipped) details.push(`跳过 ${skipped} 个文件`)
+  if (testing) {
+    details.push(!tests ? '测试数量未确认' : !tests.total ? '未发现测试' : `报告通过 ${tests.passed}/${tests.total} 项`)
+    if (tests?.skipped) details.push(`跳过 ${tests.skipped} 项测试`)
+    if (tests?.todo) details.push(`待办 ${tests.todo} 项`)
+    if (tests?.cancelled) details.push(`取消 ${tests.cancelled} 项`)
+  }
+  if (result.truncated) details.push('输出已截断')
+  if (incomplete) details.push('验证范围不完整')
+  return { ...result, ...range, ...(testing ? { tests } : {}), incomplete, summary: details.join(' · ') }
 }
 
 function createCodeSession({ context, access, accountId, runId, frame, check, authorize, budget, notify }) {
@@ -218,12 +246,13 @@ function createCodeSession({ context, access, accountId, runId, frame, check, au
       case 'run_command': {
         const cmd = validateCommand(args)
         const snap = await files.snapshot(signal)
-        await ask(id, 'shell', cmd, snap.version, { kind: 'command', ...cmd,
-          files: snap.files.length, skipped: snap.skipped, timeoutMs: 15000 }, signal)
+        checkSnapshot(snap, cmd.args)
+        const range = { files: snap.files.length, skipped: snap.skipped }
+        await ask(id, 'shell', cmd, snap.version, { kind: 'command', ...cmd, ...range, timeoutMs: 15000 }, signal)
         if ((await files.snapshot(signal)).version !== snap.version) throw Error('CODE_WRITE_CONFLICT')
         current(signal)
-        const commandId = journal.beginCommand(runId, id, cmd)
-        const state = { ...cmd, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
+        const commandId = journal.beginCommand(runId, id, { ...cmd, ...range })
+        const state = { ...cmd, ...range, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: { ...state } })
         current(signal)
         const redact = data => {
@@ -241,12 +270,14 @@ function createCodeSession({ context, access, accountId, runId, frame, check, au
             notify({ liveCommand: redact(state) })
           }
         } })
-        const safeResult = redact(result)
+        const safeResult = commandReport(redact(result), range, cmd.args[0] === '--test')
         journal.finishCommand(commandId, safeResult)
         current(signal)
         notify({})
-        return [forModel(safeResult), result.timedOut ? '命令超时' : result.cancelled ? '命令已停止'
-          : `退出码 ${result.exitCode ?? '未知'} · ${result.durationMs} ms`, result.exitCode !== 0]
+        const outcome = result.timedOut ? '命令超时' : result.cancelled ? '命令已停止'
+          : `退出码 ${result.exitCode ?? '未知'} · ${result.durationMs} ms`
+        return [forModel(safeResult), `${outcome} · ${safeResult.summary}`,
+          result.exitCode !== 0 || safeResult.incomplete || !!safeResult.tests?.failed]
       }
       default: throw Error('BAD_TOOL_ARGUMENTS')
     }
