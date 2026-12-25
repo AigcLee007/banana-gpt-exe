@@ -19,7 +19,7 @@ function canUseTools(route) {
     Array.isArray(route.capabilities) && ['text', 'stream', 'tools'].every(c => route.capabilities.includes(c))
 }
 
-// Only the main process supplies definitions and the executor. No IPC handler.
+// Only the main process supplies definitions and the executor.
 async function runTools({ route, config, signal, check, turn, key }) {
   const { execute, maxCalls = 8, maxRounds = 4, maxTokens = 32768 } = config
   const tools = structuredClone(config.tools)
@@ -88,4 +88,4 @@ async function runTools({ route, config, signal, check, turn, key }) {
     stop.abort()
   }
 }
-module.exports = { canUseTools, runTools }
+module.exports = { canUseTools, runTools, compileTools }
