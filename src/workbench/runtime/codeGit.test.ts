@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
+  rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 
@@ -49,7 +52,7 @@ it('reviews HEAD, index, local and untracked text independently without modifyin
     expect.objectContaining({ path: '计算.js', kind: 'staged', added: 1, removed: 1, diff: expect.stringContaining('-old\n+staged') }),
     expect.objectContaining({ path: '计算.js', kind: 'unstaged', added: 1, removed: 0, diff: expect.stringContaining('+manual') }),
     expect.objectContaining({ path: 'gone.js', kind: 'unstaged', added: 0, removed: 1 }),
-    expect.objectContaining({ path: 'new file.js', kind: 'untracked', added: 1, removed: 0 }),
+    expect.objectContaining({ path: 'new file.js', kind: 'untracked', status: '?', added: 1, removed: 0 }),
   ]))
   expect(JSON.stringify(result)).not.toMatch(/\.env|ignored\.js|personal|private-key-value|binary|review-test-/)
   expect(existsSync(join(root, 'invoked'))).toBe(false)
@@ -57,6 +60,112 @@ it('reviews HEAD, index, local and untracked text independently without modifyin
   file('计算.js', 'staged\nsame\n')
   expect((await review()).changes).not.toContainEqual(expect.objectContaining({ path: '计算.js', kind: 'unstaged' }))
 }, 20000)
+
+it('keeps index deletions when an entire working directory disappears, including empty files', async () => {
+  const { git, root, file, review } = await fixture()
+  git('init', '-q')
+  mkdirSync(join(root, 'src', 'sub', 'nested'), { recursive: true })
+  file('src/sub/empty.js', '')
+  file('src/sub/nested/old.js', 'base\n')
+  git('add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base')
+  file('src/sub/nested/old.js', 'base\nadded to index\n')
+  git('add', '.')
+  renameSync(join(root, 'src', 'sub'), join(root, '..', 'removed'))
+  expect(git('diff', '--name-status').toString()).toBe('D\tsrc/sub/empty.js\nD\tsrc/sub/nested/old.js\n')
+  const index = readFileSync(join(root, '.git', 'index'))
+  expect(await review()).toMatchObject({
+    status: 'ready', skipped: 0, truncated: false,
+    changes: [
+      { path: 'src/sub/nested/old.js', kind: 'staged', status: 'M', added: 1, removed: 0 },
+      { path: 'src/sub/empty.js', kind: 'unstaged', status: 'D', added: 0, removed: 0 },
+      { path: 'src/sub/nested/old.js', kind: 'unstaged', status: 'D', added: 0, removed: 2,
+        diff: expect.stringContaining('-base\n-added to index') },
+    ],
+  })
+  expect(existsSync(join(root, 'src', 'sub'))).toBe(false)
+  expect(readFileSync(join(root, '.git', 'index'))).toEqual(index)
+}, 15000)
+
+it('skips replaced directories, unsafe targets and sensitive deletions', async () => {
+  const { git, root, file, review } = await fixture()
+  git('init', '-q')
+  mkdirSync(join(root, 'src'))
+  file('src/old.js', 'old project file\n')
+  file('replaced.js', 'old file\n')
+  file('hidden.js', 'private-key-value\n')
+  git('add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base')
+  renameSync(join(root, 'src'), join(root, '..', 'removed'))
+  symlinkSync(join(root, '..', 'state'), join(root, 'src'), 'junction')
+  unlinkSync(join(root, 'replaced.js'))
+  mkdirSync(join(root, 'replaced.js'))
+  unlinkSync(join(root, 'hidden.js'))
+  const result = await review()
+  expect(result).toMatchObject({ status: 'ready', changes: [] })
+  expect(result.skipped).toBeGreaterThanOrEqual(3)
+}, 15000)
+
+it('compares CRLF checkouts to LF blobs under text attributes and automatic conversion without running filters', async () => {
+  const { git, root, file, review } = await fixture()
+  git('init', '-q')
+  const original = 'first\r\nold\r\nlast\r\n'
+  const edited = 'first\r\nedited\r\nlast\r\n'
+  file('.gitattributes', '*.js text eol=crlf filter=local\r\n*.md text=auto\r\n')
+  file('script.js', original)
+  file('auto.ts', original)
+  file('guide.md', original)
+  file('touched.ts', original)
+  file('initial.ts', original.replaceAll('\r\n', '\n'))
+  utimesSync(join(root, 'initial.ts'), 1, 1)
+  utimesSync(join(root, 'touched.ts'), 1, 1)
+  git('add', 'initial.ts')
+  git('-c', 'core.autocrlf=true', 'add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base')
+  const paths = ['auto.ts', 'guide.md', 'initial.ts', 'script.js']
+  for (const name of paths) {
+    expect(git('show', `:${name}`).toString()).toBe('first\nold\nlast\n')
+    file(name, edited)
+  }
+  // Simulate Git dropping cached stat information for a recently edited file.
+  git('update-index', '--cacheinfo', `100644,${git('rev-parse', ':auto.ts').toString().trim()},auto.ts`)
+  expect(git('-c', 'core.autocrlf=true', 'diff', '--numstat').toString())
+    .toBe(paths.map(name => `1\t1\t${name}\n`).join(''))
+  utimesSync(join(root, 'touched.ts'), 10, 10)
+  git('config', 'core.autocrlf', 'true')
+  git('config', 'filter.local.clean', 'echo unexpected > invoked')
+  const index = readFileSync(join(root, '.git', 'index'))
+  expect(await review()).toMatchObject({
+    status: 'ready', skipped: 0,
+    changes: paths.map(path => ({
+      path, kind: 'unstaged', status: 'M', added: 1, removed: 1,
+      diff: '@@ -1,3 +1,3 @@\n first\n-old\n+edited\n last',
+    })),
+  })
+  expect(existsSync(join(root, 'invoked'))).toBe(false)
+  expect(readFileSync(join(root, '.git', 'index'))).toEqual(index)
+  for (const name of paths) expect(readFileSync(join(root, name), 'utf8')).toBe(edited)
+  expect(readFileSync(join(root, 'touched.ts'), 'utf8')).toBe(original)
+}, 20000)
+
+it('shows actual line ending changes when conversion is disabled or the checkout used LF', async () => {
+  const { git, root, file, review } = await fixture()
+  git('init', '-q')
+  file('.gitattributes', '*.js -text\n')
+  file('raw.js', 'first\nlast\n')
+  file('raw.ts', 'first\nlast\n')
+  utimesSync(join(root, 'raw.ts'), 1, 1)
+  git('add', '.')
+  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'base')
+  file('raw.js', 'first\r\nlast\r\n')
+  file('raw.ts', 'first\r\nlast\r\n')
+  expect(await review()).toMatchObject({
+    status: 'ready', skipped: 0,
+    changes: ['raw.js', 'raw.ts'].map(path => ({
+      path, kind: 'unstaged', added: 2, removed: 2, diff: expect.stringContaining('+first␍'),
+    })),
+  })
+}, 15000)
 
 it('handles unborn HEAD and never climbs to a parent repo or follows a gitdir pointer', async () => {
   const { git, file, review, project } = await fixture()
@@ -66,8 +175,12 @@ it('handles unborn HEAD and never climbs to a parent repo or follows a gitdir po
   unlinkSync(join(project.directory().root, '.git'))
   git('init', '-q')
   file('new.js', 'line')
-  git('add', 'new.js')
-  expect((await review()).changes).toMatchObject([{ path: 'new.js', kind: 'staged', added: 1 }])
+  file('empty.js', '')
+  git('add', 'new.js', 'empty.js')
+  expect((await review()).changes).toMatchObject([
+    { path: 'empty.js', kind: 'staged', status: 'A', added: 0, removed: 0 },
+    { path: 'new.js', kind: 'staged', status: 'A', added: 1 },
+  ])
   project.revoke()
   await expect(review()).rejects.toThrow()
 }, 15000)

@@ -9,6 +9,8 @@ const { safePath, decode, sensitive } = require('./files.cjs')
 const lines = text => text.match(/[^\n]*\n|[^\n]+$/g) || []
 function patch(before, after) {
   const a = lines(before), b = lines(after)
+  const mixedEndings = (before.includes('\r\n') || after.includes('\r\n')) &&
+    (/(^|[^\r])\n/.test(before) || /(^|[^\r])\n/.test(after))
   let first = 0, endA = a.length, endB = b.length
   while (first < endA && first < endB && a[first] === b[first]) first++
   while (endA > first && endB > first && a[endA - 1] === b[endB - 1]) { endA--; endB-- }
@@ -24,7 +26,8 @@ function patch(before, after) {
   let added = 0, removed = 0, i = Math.max(0, first - 3), j = i
   const rows = [], chunks = []
   function row(sign, text) {
-    rows.push({ i, j, sign, text: sign + text.replace(/\r?\n$/, '') + (text.endsWith('\n') ? '' : '\n\\ No newline at end of file') })
+    const marker = mixedEndings && sign !== ' ' && text.endsWith('\r\n') ? '␍' : ''
+    rows.push({ i, j, sign, text: sign + text.replace(/\r?\n$/, marker) + (text.endsWith('\n') ? '' : '\n\\ No newline at end of file') })
     if (sign !== '+') i++
     if (sign !== '-') j++
   }
@@ -61,6 +64,62 @@ function stat(file, dir = false) {
   if (info.isSymbolicLink() || fs.realpathSync.native(file) !== file ||
       (dir ? !info.isDirectory() : !info.isFile() || info.nlink !== 1n || info.size > 8 * 1024 * 1024)) refuse()
   return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':')
+}
+
+// Git also reports D when a directory or link replaces a tracked path.
+// Stop at the first missing component. Existing ancestors must be real directories.
+function deleted(root, name) {
+  let current = root
+  for (const part of name.split('/')) {
+    current = path.join(current, part)
+    if (!stat(current, true)) return true
+  }
+  return false
+}
+
+// Only clean the worktree side. The two sides of a staged diff are already
+// blobs, and checkpoint previews must keep comparing their original text.
+async function checkoutRules(run, requests) {
+  const rules = new Map()
+  for (const { name, kind, status } of requests) {
+    if (kind === 'unstaged' && status === 'M') rules.set(name, {})
+  }
+  if (!rules.size) return rules
+  const input = [...rules.keys()].join('\0') + '\0'
+  const values = (await run(['check-attr', '-z', '--stdin', 'text', 'eol', 'crlf'], input)).toString().split('\0')
+  for (let i = 0; i + 2 < values.length; i += 3) rules.get(values[i])[values[i + 1]] = values[i + 2]
+
+  // Never import core.autocrlf. The cached working size gives evidence of
+  // earlier CRLF conversion when the path has no explicit attributes.
+  const automatic = [...rules.keys()].filter(name => Object.values(rules.get(name)).every(v => v === 'unspecified'))
+  if (automatic.length) {
+    const records = (await run(['--literal-pathspecs', 'ls-files', '--debug', '-z', '--', ...automatic])).toString().split('\0')
+    for (let i = 0; i + 1 < records.length; i++) {
+      const rule = rules.get(records[i].split('\n').at(-1))
+      if (rule) rule.size = Number(/^  size: (\d+)\tflags:/m.exec(records[i + 1])?.[1])
+    }
+  }
+  return rules
+}
+
+function cleanCheckout(before, after, rule, bytes) {
+  if (!rule || !after.includes('\r\n') || rule.text === 'unset') return after
+  const { text, eol, crlf, size } = rule
+  const legacy = text === 'unspecified' && crlf !== 'unspecified'
+  if (legacy && crlf === 'unset') return after
+  const explicit = text === 'set' || legacy || (text !== 'auto' && (eol === 'lf' || eol === 'crlf'))
+  const clean = after.replace(/\r\n/g, '\n')
+  if (explicit) return clean
+  if (before.includes('\r\n') || /\r(?!\n)/.test(after)) return after
+  if (text === 'auto') return clean
+  if (before.includes('\n') && !before.includes('\r')) {
+    if (size === bytes + (before.match(/\n/g) || []).length) return clean
+    // A previous LF checkout or an empty stat cache cannot reveal autocrlf.
+    // In that case keep EOL-only edits visible, but do not inflate an actual
+    // content edit when a Windows editor saved the whole file with CRLF.
+    if (clean !== before && !/(^|[^\r])\n/.test(after)) return clean
+  }
+  return after
 }
 
 // Build an isolated metadata directory. Never execute Git in the repository,
@@ -131,10 +190,10 @@ async function gitReview(project, files, key, signal) {
     const result = empty('ready')
     const requests = [], objects = new Set()
     const accept = name => safePath(name) && !sensitive.test(name) && (!key || !name.includes(key))
-    const enqueue = (name, kind, left, right) => {
+    const enqueue = (name, kind, status, left, right, modeChanged = false) => {
       if (!accept(name)) { result.skipped++; return }
       if (requests.length >= 100) { result.truncated = true; return }
-      requests.push({ name, kind, left, right })
+      requests.push({ name, kind, status, left, right, modeChanged })
       for (const id of [left, right]) if (id && !/^0+$/.test(id)) objects.add(id)
     }
     for (const kind of ['staged', 'unstaged']) {
@@ -142,14 +201,15 @@ async function gitReview(project, files, key, signal) {
         '--ignore-submodules=all', '--no-renames', '--raw', '--abbrev=40', '-z', '--'])
       const items = data.toString('utf8').split('\0')
       for (let k = 0; k + 1 < items.length; k += 2) {
-        const match = /^:(?:100[67]55|100644|000000) (?:100[67]55|100644|000000) ([0-9a-f]{40}) ([0-9a-f]{40}) [AMD]$/.exec(items[k])
+        const match = /^:(100[67]55|100644|000000) (100[67]55|100644|000000) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMD])$/.exec(items[k])
         if (!match) { result.skipped++; continue }
-        enqueue(items[k + 1], kind, match[1], kind === 'staged' ? match[2] : null)
+        const [, from, to, left, right, status] = match
+        enqueue(items[k + 1], kind, status, left, kind === 'staged' ? right : null, from !== to)
       }
     }
     const others = await run(['ls-files', '--others', '--exclude-standard', '-z', '--'])
-    for (const name of others.toString('utf8').split('\0')) if (name) enqueue(name, 'untracked', null, null)
-    const blobs = new Map()
+    for (const name of others.toString('utf8').split('\0')) if (name) enqueue(name, 'untracked', '?', null, null)
+    const blobs = new Map(), blobSizes = new Map()
     if (objects.size) {
       const list = [...objects].join('\n') + '\n'
       const sizes = (await run(['cat-file', '--batch-check'], list)).toString().trim().split('\n')
@@ -168,24 +228,37 @@ async function gitReview(project, files, key, signal) {
           const [got, type, size] = data.toString('utf8', pos, end).split(' ')
           if (id !== got || type !== 'blob' || end === -1) refuse()
           pos = end + 1 + Number(size)
-          try { blobs.set(id, decode(data.subarray(end + 1, pos)).text) } catch { /* unavailable */ }
+          try {
+            blobs.set(id, decode(data.subarray(end + 1, pos)).text)
+            blobSizes.set(id, Number(size))
+          } catch { /* unavailable */ }
           pos++
         }
       }
     }
     const blob = id => !id || /^0+$/.test(id) ? '' : blobs.get(id)
+    const rules = await checkoutRules(run, requests)
     let total = 0
-    for (const { name, kind, left, right } of requests) {
+    for (const { name, kind, status, left, right, modeChanged } of requests) {
       lifetime.throwIfAborted()
       const before = blob(left)
       let after
-      try { after = right ? blob(right) : files.comparison(name) ?? '' } catch { result.skipped++; continue }
+      try {
+        if (kind === 'staged') after = blob(right)
+        else if (status === 'D') after = deleted(root, name) ? '' : undefined
+        else after = files.comparison(name) ?? undefined
+      } catch { result.skipped++; continue }
       if (before === undefined || after === undefined || (key && (before.includes(key) || after.includes(key)))) {
         result.skipped++; continue
       }
+      if (kind === 'unstaged' && status === 'M') {
+        const clean = cleanCheckout(before, after, rules.get(name), blobSizes.get(left))
+        if (!modeChanged && clean !== after && clean === before) continue
+        after = clean
+      }
       const change = patch(before, after)
       if ((total += change.diff.length) > 512 * 1024) { result.truncated = true; break }
-      result.changes.push({ path: name, kind, ...change })
+      result.changes.push({ path: name, kind, status, ...change })
     }
     state.verify()
     files.verify()
