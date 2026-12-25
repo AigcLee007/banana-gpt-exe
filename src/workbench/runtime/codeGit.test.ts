@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync,
+  existsSync, mkdirSync, readFileSync, renameSync,
   rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
+import { projectFixture } from './projectFixture'
 
 const load = createRequire(import.meta.url)
 const { chooseProject } = load('../../../electron/workbench/projects.cjs')
@@ -13,7 +14,7 @@ const { projectFiles } = load('../../../electron/workbench/tools/files.cjs')
 const { gitReview, patch } = load('../../../electron/workbench/tools/git.cjs')
 
 async function fixture() {
-  const base = realpathSync.native(mkdtempSync(join(process.cwd(), 'review-test-')))
+  const base = projectFixture('review-test-')
   onTestFinished(() => rmSync(base, { recursive: true, force: true }))
   const root = join(base, '代码 项目')
   mkdirSync(root)

@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { projectFixture } from './projectFixture'
 
 const load = createRequire(import.meta.url)
 const { createConnection } = load('../../../electron/workbench/connection.cjs')
@@ -33,7 +34,7 @@ const command = { program: 'node', args: ['--test'] }
 const proposal = { path: 'fix.js', version: 'new', find: '', replace: 'module.exports = 5' }
 type Pending = { runId:string; approvalId:string; kind:string; diff?:string; args?:string[] }
 async function setup(model = models[0]) {
-  const base = realpathSync.native(mkdtempSync(join(process.cwd(), 'code-session-')))
+  const base = projectFixture('code-session-')
   const root = join(base, 'sample')
   mkdirSync(root)
   mkdirSync(join(base, 'state'))

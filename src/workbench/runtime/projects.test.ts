@@ -1,14 +1,15 @@
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
-import { linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, parse } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { projectFixture } from './projectFixture'
 
 const load = createRequire(import.meta.url)
 const { chooseProject, createProjectSelection } = load('../../../electron/workbench/projects.cjs')
 let base: string, root: string, sibling: string, userData: string
 beforeEach(() => {
-  base = realpathSync.native(mkdtempSync(join(process.cwd(), 'scope-test-')))
+  base = projectFixture('scope-test-')
   root = join(base, 'project')
   sibling = join(base, 'project-other')
   userData = join(base, 'private')

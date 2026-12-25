@@ -1,8 +1,9 @@
 import { createRequire } from 'node:module'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
+import { projectFixture } from './projectFixture'
 
 const load = createRequire(import.meta.url)
 const { chooseProject } = load('../../../electron/workbench/projects.cjs')
@@ -12,7 +13,7 @@ const { createJournal } = load('../../../electron/workbench/checkpoints.cjs')
 const win = process.platform === 'win32' && process.arch === 'x64'
 
 async function fixture() {
-  const base = realpathSync.native(mkdtempSync(join(process.cwd(), 'journal-test-')))
+  const base = projectFixture('journal-test-')
   const root = join(base, 'example')
   mkdirSync(root)
   mkdirSync(join(base, 'state'))
