@@ -63,3 +63,69 @@ test('never accepts an unverified executable or resolves a global Codex', async 
     rmdirSync(home)
   }
 })
+
+test('only a menu can reuse a successful check, and changing or removing the file invalidates it', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'menu-probe-'))
+  const path = join(directory, 'codex.exe')
+  let reads = 0
+  try {
+    const available = binaries.createAvailability(async () => {
+      reads++
+      if (reads === 2) throw Error('CODEX_UNAVAILABLE')
+      return path
+    })
+    assert.equal(await available(directory, 'win32-x64'), false)
+    writeFileSync(path, 'test only', { mode: 0o700 })
+    assert.equal(await available(directory, 'win32-x64'), true)
+    assert.equal(await available(directory, 'win32-x64'), true)
+    assert.equal(reads, 1)
+    await assert.rejects(binaries.resolveCore(directory, 'win32-x64'), /CODEX_UNAVAILABLE/)
+    writeFileSync(path, 'replacement')
+    assert.equal(await available(directory, 'win32-x64'), false)
+    assert.equal(await available(directory, 'win32-x64'), true)
+    assert.equal(reads, 3)
+    unlinkSync(path)
+    assert.equal(await available(directory, 'win32-x64'), false)
+  } finally {
+    try { unlinkSync(path) } catch (error) { if (error.code !== 'ENOENT') throw error }
+    rmdirSync(directory)
+  }
+})
+
+test('a binary replaced during menu verification is not cached as available', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'menu-replace-'))
+  const path = join(directory, 'codex.exe')
+  let reads = 0
+  try {
+    writeFileSync(path, 'first', { mode: 0o700 })
+    const available = binaries.createAvailability(async () => {
+      if (++reads === 1) writeFileSync(path, 'new contents')
+      return path
+    })
+    assert.equal(await available(directory, 'win32-x64'), false)
+    assert.equal(await available(directory, 'win32-x64'), true)
+    assert.equal(reads, 2)
+  } finally {
+    unlinkSync(path)
+    rmdirSync(directory)
+  }
+})
+
+test('concurrent menu checks of the same core share a single verification', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'menu-concurrent-'))
+  const path = join(directory, 'codex.exe')
+  let reads = 0
+  try {
+    writeFileSync(path, 'test only', { mode: 0o700 })
+    const available = binaries.createAvailability(async () => {
+      reads++
+      return path
+    })
+    assert.deepEqual(await Promise.all(Array.from({ length: 5 }, () => available(directory, 'win32-x64'))),
+      [true, true, true, true, true])
+    assert.equal(reads, 1)
+  } finally {
+    unlinkSync(path)
+    rmdirSync(directory)
+  }
+})

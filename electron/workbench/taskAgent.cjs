@@ -38,7 +38,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds }) {
         const mode = engine(route)
         if (!mode) continue
         if (mode === 'codex') {
-          verifiedCore ??= Boolean(core && await core.resolve().catch(() => false))
+          verifiedCore ??= Boolean(core && await (core.available ? core.available() : core.resolve()).catch(() => false))
           if (!verifiedCore) continue
         }
         agents.push({ modelId: route.modelId, mode, preview: previewIds.has(route.modelId) })

@@ -50,4 +50,41 @@ async function resolveCore(directory, platform = target) {
     return path
   } catch { throw Error('CODEX_UNAVAILABLE') }
 }
-module.exports = { target, pin, coreDirectory, resolveCore }
+
+// A menu can reuse an earlier result for the same file. Never return a path
+// here: launching the child always goes through resolveCore again.
+function createAvailability(verify = resolveCore) {
+  let verified, pending
+  async function identity(directory, platform) {
+    const path = join(directory, pin(platform).name)
+    if (!isAbsolute(path)) throw Error()
+    const stat = await fs.lstat(path, { bigint: true })
+    if (!stat.isFile()) throw Error()
+    await fs.access(path, fs.constants.X_OK)
+    return [path, platform, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('\0')
+  }
+  return async (directory, platform = target) => {
+    try {
+      const id = await identity(directory, platform)
+      if (id === verified) return true
+      verified = undefined
+      if (pending?.id === id) return pending.result
+      const entry = { id }
+      pending = entry
+      entry.result = (async () => {
+        try {
+          await verify(directory, platform)
+          if (id !== await identity(directory, platform) || pending !== entry) return false
+          verified = id
+          return true
+        } catch { return false }
+        finally { if (pending === entry) pending = undefined }
+      })()
+      return entry.result
+    } catch {
+      verified = pending = undefined
+      return false
+    }
+  }
+}
+module.exports = { target, pin, coreDirectory, resolveCore, createAvailability }

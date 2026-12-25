@@ -54,6 +54,8 @@ function getConnection() {
   const { openVault } = require('./workbench/credentials.cjs')
   const { createConnection } = require('./workbench/connection.cjs')
   const binary = require('./workbench/coreBinary.cjs')
+  const directory = () => binary.coreDirectory(app.isPackaged ? process.resourcesPath : undefined)
+  const available = binary.createAvailability()
   const vault = openVault({
     filename: path.join(app.getPath('userData'), 'workbench', 'credentials.sqlite'),
     safeStorage: require('electron').safeStorage,
@@ -61,7 +63,8 @@ function getConnection() {
   connection = createConnection({ vault, waitForProfileStorage,
     preview,
     core: {
-      resolve: async () => binary.resolveCore(binary.coreDirectory(app.isPackaged ? process.resourcesPath : undefined)),
+      available: async () => available(directory()),
+      resolve: async () => binary.resolveCore(directory()),
       run: require('./workbench/codex.cjs').runCodex,
     },
     projectAssets: page => getRuntime().assets().page(page),

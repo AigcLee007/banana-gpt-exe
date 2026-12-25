@@ -69,6 +69,20 @@ it('keeps preview routes out of release, requires a trusted protocol and isolate
   expect(posts()).toHaveLength(0)
 })
 
+it('never uses the model menu availability check as authorization to start the core', async () => {
+  const available = vi.fn(async () => true)
+  const resolve = vi.fn(async () => { throw Error('CODEX_UNAVAILABLE') })
+  const run = vi.fn()
+  const { conn, job, options, posts } = await setup(true, { available, resolve, run })
+  expect(options.agents.at(-1)).toMatchObject({ mode: 'codex' })
+  expect(available).toHaveBeenCalledOnce()
+  expect(resolve).not.toHaveBeenCalled()
+  await expect(conn.submitTask({ ...job, mode: 'codex', model: models[3] })).rejects.toThrow('CODEX_UNAVAILABLE')
+  expect(resolve).toHaveBeenCalledOnce()
+  expect(run).not.toHaveBeenCalled()
+  expect(posts()).toHaveLength(0)
+})
+
 it('allows a verified Codex-only model only through its engine and checks the core just once per menu', async () => {
   const routes = [models[0], models[3]].map(modelId => ({ modelId, displayName: modelId, protocol: 'responses',
     engines: ['codex'], capabilities: ['text', 'stream', 'tools'] }))
