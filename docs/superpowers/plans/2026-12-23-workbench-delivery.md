@@ -14,6 +14,13 @@
 
 Q1–Q3 是正式发布前的集成与验收，合计 12–20 人日。A1–A2 为建议的后续增强，另计 10–18 人日。开发分支备份和本地测试构建按实际记录核对。正式发布和站点切换均未执行。
 
+## 2026-12-26 · 第二阶段，编程执行
+
+- [x] Q1 `agent-fixture.mjs` 与 `phase-two.integration.mjs` 在源码和 Windows 独立体验包中各通过 4 个编程场景。第一阶段 2 个场景各自通过。真实目录、索引、文件写入、进程和加密记录配合离线三协议响应。`3147f26` 补验无 Git、审批中外部保存及撤销前后 BOM 和 CRLF。详见[第二阶段交付记录](../../workbench-phase-two.md)。
+- [x] Q1 `6d56610` 解决并行 Vite 监听临时 Git 项目的改名冲突。190 个文件、2,699 项通过，3 项 Linux 专用测试跳过。Windows 专项通过 84 项，2 项因符号链接权限跳过。真实 Codex 进程 15 项、脚本 26 项通过。分开构建和回归后刷新专项连续 3 次通过，Playwright 全量 67 项通过。
+- [x] Q3 Windows `--dir` 体验包核对 153 份应用文件、核心、许可与预览标志，按独立资料目录启动。验收页 25 张图均来自该包，手动步骤可在本机独立示例中复现。
+- [ ] Q2/Q3 真实网关、账单、商业权限、三平台安装及升级回滚待验。未开放正式线路、构建第二阶段 NSIS 或 DMG、递增版本、发布或切换下载清单。
+
 ## 2026-12-26 · 第一阶段，接通智能体
 
 - [x] Q1 工作台 Playwright 67 项连续通过。固定 Windows 核心进程 15 项通过。`scripts/workbench/phase-one.integration.mjs` 在源码和体验包中各通过 2 个场景，验证单账户三引擎、工具结果、压缩、停止、冷启和强制退出。详情见[第一阶段记录](../../workbench-phase-one.md)。
@@ -30,6 +37,8 @@ Q1–Q3 是正式发布前的集成与验收，合计 12–20 人日。A1–A2 �
 | A1–A2 | 新增 `electron/workbench/delegation.cjs`、`electron/workbench/schedule.cjs`、`src/workbench/Automation.tsx` 及对应测试；扩展 `electron/workbench/journal.cjs` | 运行时与前端工程师 |
 
 ## Q1 · 离线集成和失败演练（4–6 人日）
+
+- [x] P04 的失败复现、逐次审批、修改、原命令复测、冲突保护、停止、重启及撤销按原文件和 Git 索引字节核对。使用 `WORKBENCH_PACKED_EXE` 切换源码或独立包。运行 Electron 回归期间不重建其 `dist` 目录。
 
 - [x] 第 74 批 `552fe78` 先在 `scripts/workbench/gate.test.mjs` 创建发布前判定测试，执行 `node --test scripts/workbench/gate.test.mjs`，已观察到缺少 gate 模块。
 

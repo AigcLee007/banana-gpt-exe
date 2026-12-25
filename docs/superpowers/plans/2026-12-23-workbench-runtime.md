@@ -1,11 +1,17 @@
 # 艾特智绘桌面执行与权限 Implementation Plan
 
+### 2026-12-26 · 第二阶段，编程执行
+
+- [x] R2/R4 `ea2f844`、`695e6bd`、`5ac38d7` 为 Codex、Claude、Gemini 按轮注册只读或逐项确认的项目工具。项目路径由主进程保管，切换任务释放绑定。手动操作用 `d5029a8`、`0cf48d9` 共用执行与审批逻辑，独立返回结果。
+- [x] R5 在真实 Windows 项目验证文件版本、补丁、Node 进程、测试修复、Git 审阅和重启后撤销。按[第二阶段交付记录](../../workbench-phase-two.md)复验。
+- [ ] macOS 写入和进程隔离、完整网络与多平台验证、真实付费线路和安装环境仍待验收。
+
 ### 2026-12-26 · 第一阶段，接通智能体
 
 - [x] R1/R3 用已选本站账户和当前任务的加密历史，在主窗口接通原生多轮工具调度。`0eaf229`、`b8dd5ce`、`37903c7`、`1085ed9` 覆盖计划、计算、文字检查、历史查询和本轮授权的资料工具。
 - [x] R4 使用固定核心、隔离的临时线程和主进程转发服务。`dd09639`、`ee0a692`、`4293b5f`、`15aeed5`、`5c8215e` 覆盖核心来源、协议、打包、权限变化和指纹检查。真实 Windows 进程通过模拟网关测试。
 - [x] R9 `8ccb563`、`7caa399`、`41ef4e4`、`a8ff247`、`5ab977c`、`eace713`、`e9ce754` 覆盖加密检查点、上下文压缩、异常退出、同轮续做和换模型交接。未确认的请求不会在重启时自动发送。执行期间阻止更新安装。
-- [ ] R2/R4 的实际目录、命令与文件写入审批，三平台干净安装、物理断电和真实上游中断尚未签收。恢复使用本机可见状态，未复用厂商隐藏线程。详见[交付记录](../../workbench-phase-one.md)。
+- [ ] 第一期未开放的目录和操作审批在二期接入 Windows。三平台干净安装、物理断电和真实上游中断尚未签收。恢复使用本机可见状态，未复用厂商隐藏线程。详见[交付记录](../../workbench-phase-one.md)。
 
 ### 2026-12-25 · 全面迁移，本机阶段
 
@@ -284,6 +290,9 @@ module.exports = { snapshot }
 
 ## R2　工作区边界和一次性审批
 
+- [x] 第二阶段 `projects.cjs`、`codeSession.cjs`、`taskAgent.cjs`、`ipc.cjs` 实际接入目录选择、主窗口校验和项目撤权。工具名称和权限由主进程控制。授权项目内容后才将目录工具交给模型，写入和执行每次单独确认，60 秒有效。操作前复核目录、目标版本、账户、窗口与停止信号。拒绝、超时、重放、任务切换和版本变化均有测试。
+- [x] Windows x64 用独立 AppContainer 和作业对象运行隔离副本。实测相邻哨兵文件、IPv4 回环、超时及停止。不可用时没有普通进程回退。早期预检记录保留如下，平台整体签收仍以实机覆盖范围为准。
+
 **新建** `electron/workbench/projects.cjs`、`electron/workbench/policy.cjs`、`electron/workbench/sandbox.cjs`、`electron/workbench/approval.cjs`，由 `runtime.cjs` 统一调用。
 
 S0 第十五批完成离线预检。策略、审批、目录模块各自首次运行均因缺模块失败，随后共 30 项通过。目录测试使用模拟系统对话框和本机临时目录。仅检查已有文件元数据，审批队列仅在内存中存在，默认 60 秒过期。尚未接入运行时、IPC 或真实工具。
@@ -434,9 +443,9 @@ module.exports = { launch }
 
 ## R5　文件差异、终端和 Git
 
-**新建** `electron/workbench/tools/files.cjs`、`electron/workbench/tools/commands.cjs`、`electron/workbench/tools/git.cjs`、`electron/workbench/checkpoints.cjs`。
+**实际文件** `electron/workbench/tools/` 下的 `files.cjs`、`terminal.cjs`、`git.cjs`、`WindowsFiles.cs`、`WindowsTerminal.cs`，以及 `electron/workbench/checkpoints.cjs`、`codeSession.cjs`、`localCode.cjs`。
 
-- [ ] 在 `src/workbench/runtime/checkpoints.test.ts` 写测试，运行 `npx vitest run src/workbench/runtime/checkpoints.test.ts`，预期首次缺模块。
+- [x] `src/workbench/runtime/checkpoints.test.ts` 覆盖自有改动、人工变动、其他运行号和未知版本，已通过。实际复验可运行 `npm test -- src/workbench/runtime/checkpoints.test.ts`。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -450,7 +459,7 @@ it('只撤销当前仍匹配的自有改动', () => {
 })
 ```
 
-- [ ] 实现检查并原命令复跑。版本由执行层生成，含文件身份和内容指纹。实际撤销还需重新检查路径和审批。
+- [x] 实现检查并复跑。版本由执行层生成，含目录、文件身份及内容指纹。系统确认前筛查冲突，逐项恢复前重新检查路径、权限和版本。
 
 ```js
 function canUndo(point, runId, currentVersion) {
@@ -459,9 +468,11 @@ function canUndo(point, runId, currentVersion) {
 module.exports = { canUndo }
 ```
 
-- [ ] 读写保持原文件编码、换行、权限和未提交改动。预览相对路径及补丁，写前记录变更前内容与版本，用户批准后在同文件系统原子替换；并发变动转冲突，不覆盖。多文件部分失败时列出已改和未改项，按文件撤销。未创建 Git 仓库的项目也可用本地版本快照。
-- [ ] 终端接收结构化可执行文件和参数，运行在 R2 沙箱内，流式归集 stdout、stderr、退出码、耗时、截断状态。限制进程树、时间和输出量。停止时结束全部子进程、撤销令牌、释放占用端口，停止失败保持忙碌。依赖安装和测试脚本同样按执行任意项目代码处理。
-- [ ] 只读 Git 状态、变更行数和逐文件 diff 反映工作区实际结果，区分已有用户更改和本次变更。暂存、提交、切换分支、推送独立授权。临时脏仓库预置一个已修改文件和一个新文件，执行「修复 → 测试 → 人工追加 → 撤销」后用户内容完整，冲突可见。提交建议 `feat: add scoped editing terminal and Git review`。
+- [x] `f5d1781`、`cc6118b`、`d935f4d` 支持 UTF-8、BOM、换行处理、唯一文本替换及新建。Windows 在 NTFS 事务内检查句柄和内容再写入。授权前展示补丁，提交前加密记录原文与版本。
+- [x] `c874416`、`118236a`、`3d8abe2`、`68aaefd` 支持无 Git 的本地快照、同轮连续修改合并、重启撤销和部分失败反馈。实测未刷新时在外部追加文字，只撤销仍匹配的文件。大补丁可按需读取，记录有容量上限。
+- [x] `47ef638`、`b521917`、`4e16bf7`、`5b64d60` 支持结构化 Node 命令、进程树限制、实时 stdout/stderr、停止、耗时和退出码。标明跳过文件、零测试、失败统计及截断。模型与本地输出分别限长。
+- [x] `6cdbfba`、`5d92720`、`63ba742` 只读处理标准 Git 工作区，分开列出暂存、未暂存、未跟踪和工作台修改，显示行数和补丁。整目录删除、BOM、换行规则和原始行数已覆盖。修复、复测、人工追加及撤销后验证原有改动和索引字节。
+- [ ] 其余文件编码、macOS、依赖安装、服务端口释放及更广泛的进程与网络验收保留。暂存、提交、分支切换或推送须单独授权，当前工作台没有提供这些操作。
 
 ## R6　隔离预览与网页操作
 
