@@ -1,5 +1,11 @@
 # 艾特智绘桌面执行与权限 Implementation Plan
 
+### 2026-12-25 · V1.0 核心创作体验进展
+
+- [x] 按账号、项目和任务加密保存计划、图片、视频与画布表单。切页丢弃费用确认，重启不重放生成。`credentials.test.ts`、`v1-layout` 与 `v1-plan` 核对。
+- [x] 本机或文字模型规划，限定图像和视频两种工具。逐步确认、图片串行排队、后台按号续查 H3，任务中心按项目展示。
+- [ ] 实际计费查单、用户撤销凭据、跨任务持久调度与崩溃恢复仍需独立验收。参考[对照表](../../workbench-v1-parity.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 用户只配置本站 Key，在已授权的项目内对话、改代码、运行测试、检查页面和操作指定应用，随时能停止并知道哪些动作已经发生。

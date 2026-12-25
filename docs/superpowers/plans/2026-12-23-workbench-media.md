@@ -1,5 +1,10 @@
 # 艾特智绘工作台 · 创作工具与复合任务 Implementation Plan
 
+### 2026-12-25 · V1.0 核心创作体验进展
+
+- [x] 新版 GPT 图片遮罩与画质、图片压缩和批量转码、H3 多参考及估价联动、截帧、本机画布转参考图与项目文件统一整理。离线协议与本机解码见[对照表](../../workbench-v1-parity.md)。
+- [ ] 上游输出格式、Midjourney、非 H3 适配器、真实成片与账单、超大素材及断电恢复待验。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 让 GPT、Claude、Gemini 在同一项目里调用图片、视频和文档工具，把结果交给代码和浏览器工具继续工作，并保留现有创作入口与历史。

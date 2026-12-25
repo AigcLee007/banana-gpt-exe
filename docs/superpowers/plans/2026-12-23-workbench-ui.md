@@ -1,5 +1,11 @@
 # 桌面工作台界面与会话 Implementation Plan
 
+### 2026-12-25 · V1.0 核心创作体验进展
+
+- [x] 新版顶栏可打开创作计划和任务中心。分栏支持鼠标和方向键，宽度与素材页分项目记录，窄窗口支持打开导航。重启用 `v1-layout` 验证键盘调整、恢复与继续创作。
+- [x] 图片拖放、排序、遮罩、压缩、收藏、批量下载，视频多参考排序、截帧与复用，项目内全文检索、标签、收藏与共用下载。证据见[对照表](../../workbench-v1-parity.md)。
+- [ ] 多屏、输入法、长模型名、高 DPI、实机安装视觉走查和全线路参数仍未签收。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在 Electron 中实现三张确认稿的布局和操作，用同一套 React 组件完成离线验收和在线任务。
