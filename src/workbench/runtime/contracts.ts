@@ -20,6 +20,7 @@ export type CodeDiff = { added: number | null; removed: number | null; diff: str
 export type GitChange = CodeDiff & { path: string; kind: 'staged' | 'unstaged' | 'untracked'; status: 'A' | 'M' | 'D' | '?' }
 export type CodeChange = CodeDiff & {
   id: string; runId: string; at: number; path: string; created: boolean
+  deferred?: boolean
   status: 'ready' | 'conflict' | 'unknown' | 'undone'
 }
 export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[]; files?: number; skipped?: number }
@@ -31,11 +32,11 @@ export type CodeCommand = CommandInfo & {
 }
 export type CodeReview = {
   git: { status: 'ready' | 'none' | 'unavailable'; changes: GitChange[]; skipped: number; truncated: boolean }
-  changes: CodeChange[]; commands: CodeCommand[]; truncated: boolean
+  changes: CodeChange[]; commands: CodeCommand[]; truncated: boolean; spaceLow?: boolean
 }
 export type CodeView = { selection: string } & (
   { kind: 'list'; folder: string; offset: number } | { kind: 'read'; path: string; offset: number }
-  | { kind: 'search'; query: string } | { kind: 'review' }
+  | { kind: 'search'; query: string } | { kind: 'review' } | { kind: 'change'; id: string }
 )
 export type CodeApproval = { runId: string; approvalId: string; expires: number; label: string } & (
   ({ kind: 'edit'; path: string; created: boolean } & CodeDiff)
@@ -207,7 +208,8 @@ export interface WorkbenchBridge {
   }>
   chooseProject(session: string, task: string): Promise<SelectedProject | null>
   codeView<A extends CodeView>(session: string, task: string, action: A): Promise<
-    A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile : CodeReview>
+    A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile :
+      A extends {kind:'change'} ? CodeDiff : CodeReview>
   codeDecision(session: string, task: string, reply: Decision): Promise<boolean>
   undoCode(session: string, task: string, request: UndoRequest): Promise<UndoResult[]>
   previewProject(session: string, task: string): Promise<{

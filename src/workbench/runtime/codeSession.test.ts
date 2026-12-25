@@ -263,7 +263,7 @@ it.runIf(win).each(['some', 'all', 'after', 'expired'])('rechecks %s conflicts e
     vi.spyOn(performance, 'now').mockReturnValueOnce(performance.now() + 61000)
     return true
   })
-  onTestFinished(() => vi.restoreAllMocks())
+  onTestFinished(() => { vi.restoreAllMocks() })
   const result = await conn.undoCode(session, 't', undo, frame)
   if (timing === 'expired') {
     expect(result).toEqual([])

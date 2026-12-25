@@ -55,3 +55,15 @@ it('only offers verified own files for undo, excludes conflicts, and blocks writ
   expect(review.refresh).toHaveBeenCalledOnce()
   expect(host.textContent).toContain('已取消撤销')
 })
+
+it('loads a deferred diff on demand by journal ID, keeping file contents out of the request', async () => {
+  const codeView = vi.fn().mockResolvedValue({ diff: '-before\n+after', added: 1, removed: 1, truncated: false })
+  window.workbench = { codeView } as unknown as WorkbenchBridge
+  const review = { refresh: vi.fn(), data: data() }
+  review.data.changes.push({ id: 'item', path: 'example.js', runId: 'r', at: 0, created: false, status: 'ready',
+    diff: '', deferred: true, added: 1, removed: 1, truncated: false })
+  root = createRoot(host)
+  await act(async () => root.render(<CodeWorkspace {...{ scope, review }} running={false} progress={null} />))
+  expect(codeView).toHaveBeenCalledWith('s', 't', { selection: 'project', kind: 'change', id: 'item' })
+  expect(host.querySelector('pre')?.textContent).toContain('+after')
+})

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CodeChange, CodeCommand, CodeReview, GitChange, SelectedProject, TaskProgress } from './runtime/contracts'
+import type { CodeChange, CodeCommand, CodeDiff, CodeReview, GitChange, SelectedProject, TaskProgress } from './runtime/contracts'
 import { Icon } from './Icon'
 import { commandText, Counts, DiffLines, displayedText } from './CodeApproval'
 import { CodeBrowser } from './CodeBrowser'
@@ -46,7 +46,20 @@ type Shared = {
 const states = { ready: '可撤销', undone: '已撤销', conflict: '冲突 · 保留现有文件', unknown: '结果未确认' }
 const gitLabels = { staged: '已暂存', unstaged: '未暂存', untracked: '未跟踪' } as const
 const fileLabels = { A: '新增', D: '删除', M: '修改', '?': '新增' }
-function PatchCard({ item, expanded = false }: { item: CodeChange | GitChange; expanded?: boolean }) {
+function StoredPatch({ scope, id }: { scope: CodeScope; id: string }) {
+  const [detail, setDetail] = useState<CodeDiff | null>()
+  const { session, task, selection } = scope
+  useEffect(() => {
+    let active = true
+    window.workbench!.codeView(session, task, { selection, kind: 'change', id }).then(
+      data => { if (active) setDetail(data) }, () => { if (active) setDetail(null) })
+    return () => { active = false }
+  }, [session, task, selection, id])
+  if (detail === null) return <p role="alert">无法读取这份修改，请刷新变更后重试。</p>
+  return detail ? <DiffLines change={detail} /> : <p role="status">正在加载本机差异…</p>
+}
+
+function PatchCard({ item, expanded = false, scope }: { item: CodeChange | GitChange; expanded?: boolean; scope?: CodeScope }) {
   const [open, setOpen] = useState(expanded)
   return <details className="ats-diff-card" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>
@@ -55,7 +68,8 @@ function PatchCard({ item, expanded = false }: { item: CodeChange | GitChange; e
       <bdi>{item.path}</bdi>
       <Counts change={item} />
     </summary>
-    {open && <DiffLines change={item} />}
+    {open && (scope && 'deferred' in item && item.deferred
+      ? <StoredPatch scope={scope} id={item.id} /> : <DiffLines change={item} />)}
   </details>
 }
 
@@ -134,7 +148,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline }: Sh
                 onClick={() => void undo(id, ready)}>{available.length > 32 ? '撤销此轮最近 32 项' : `撤销此轮可撤销项（${ready.length}）`}</button>}
             </div>
             {items.map(item => <div key={item.id}>
-              <PatchCard item={item} expanded={!index && item === items[0]} />
+              <PatchCard item={item} scope={scope} expanded={!index && item === items[0]} />
               <div className="ats-code-row ats-change-meta">
                 <span data-state={item.status}>{states[item.status]}</span>
                 {item.status === 'ready' && <button disabled={blocked} aria-label={`撤销 ${item.path}`}
@@ -145,6 +159,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline }: Sh
         })}
         {!!groups.size && <p>只撤销版本仍然匹配的工作台修改。遇到冲突会保留当前内容，不操作 Git 暂存区。</p>}
         {review.data?.truncated && <p>当前仅展示最近部分记录，请核对实际文件。</p>}
+        {review.data?.spaceLow && <p className="ats-code-warn">当前任务的编程记录已接近 64 MiB。请先核对改动，新建任务后可重新选择目录继续。</p>}
       </section>
       {review.data && <GitReview git={review.data.git} />}
     </>}

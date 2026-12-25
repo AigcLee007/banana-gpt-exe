@@ -8,6 +8,7 @@ const load = createRequire(import.meta.url)
 const { chooseProject } = load('../../../electron/workbench/projects.cjs')
 const { projectFiles } = load('../../../electron/workbench/tools/files.cjs')
 const { workspaceStorage } = load('../../../electron/workbench/workspaceStorage.cjs')
+const { createJournal } = load('../../../electron/workbench/checkpoints.cjs')
 const win = process.platform === 'win32' && process.arch === 'x64'
 
 async function fixture() {
@@ -79,6 +80,63 @@ it('marks interruptions as unknown without replaying an unverified file edit or 
   expect((await open().review())).toMatchObject({ changes: [{ status: 'unknown' }], commands: [{ status: 'unknown', args: ['--test'] }] })
   expect(() => open().beginCommand('r', 'b', { program: 'node', args: ['--test'] })).toThrow()
   expect(() => journal.beginCommand('r', 'c', { program: 'node', args: ['test-login'] })).toThrow()
+})
+
+it('retains the whole change list and command history when the combined diff exceeds the display budget', async () => {
+  const { open, files } = await fixture()
+  files.apply = async () => 'verified'
+  files.read = async () => ({ version: 'verified' })
+  files.restore = async () => {}
+  const journal = open()
+  const command = journal.beginCommand('r', 'first', { program: 'node', args: ['--test'] })
+  for (let i = 0; i < 10; i++) {
+    const body = 'a'.repeat(30000)
+    await journal.apply('r', `call-${i}`, { path: `${i}.txt`, version: 'original', before: body + '1', after: body + '2' })
+  }
+  const { changes, commands } = await journal.review()
+  expect(changes).toHaveLength(10)
+  expect(commands).toMatchObject([{ id: command }])
+  expect(changes.at(-1)).toMatchObject({ status: 'ready', deferred: true, diff: '', added: 1, removed: 1 })
+  const { id } = changes.at(-1)
+  expect(journal.diff(id).diff).toContain('+' + 'a'.repeat(30000) + '2')
+  expect(() => journal.diff(command)).toThrow()
+  expect(() => open('other').diff(id)).toThrow()
+  expect(await journal.undo('r', [id])).toMatchObject([{ status: 'undone' }])
+})
+
+it('compacts superseded bodies without losing replay protection or the original undo point', async () => {
+  const { open, files, db } = await fixture()
+  const journal = open()
+  let version = '0'
+  files.apply = async () => (version = String(Number(version) + 1))
+  files.read = async () => ({ version })
+  const change = () => ({ path: 'example.js', version, before: 'a'.repeat(10000) + version,
+    after: 'a'.repeat(10000) + (Number(version) + 1) })
+  await journal.apply('r', 'first', change())
+  for (let i = 0; i < 10; i++) await journal.apply('r', `tool-${i}`, change())
+  expect(db.prepare('SELECT SUM(length(sealed)) AS bytes FROM workspace_code').get()!.bytes).toBeLessThan(40000)
+  await expect(journal.apply('r', 'first', change())).rejects.toThrow()
+  expect(version).toBe('11')
+  const { changes } = await journal.review()
+  expect(changes).toHaveLength(1)
+  expect(changes[0].diff).toContain('-' + 'a'.repeat(10000) + '0')
+})
+
+it('enforces the history limit before a mutation and retains room to undo a confirmed edit', async () => {
+  const { db, files } = await fixture()
+  let applied = 0
+  files.apply = async () => { applied++; return 'verified' }
+  files.read = async () => ({ version: 'verified' })
+  files.restore = async () => {}
+  const journal = createJournal({ db, ref: 'ref', key: 'secret', files, maxBytes: 12000,
+    seal: (text: string) => Buffer.from(text), unseal: (bytes: Uint8Array) => Buffer.from(bytes).toString() })
+  await journal.apply('r', 'first', { path: 'one.txt', before: '', after: 'A'.repeat(6000), version: 'new' })
+  const next = { path: 'two.txt', before: '', after: 'B'.repeat(6000), version: 'new' }
+  await expect(journal.apply('r', 'second', next)).rejects.toThrow('CODE_HISTORY_LIMIT')
+  expect(() => journal.beginCommand('r', 'test', { program: 'node', args: ['--test'] })).toThrow('CODE_HISTORY_LIMIT')
+  expect(applied).toBe(1)
+  const { changes } = await journal.review()
+  expect(await journal.undo('r', [changes[0].id])).toMatchObject([{ status: 'undone' }])
 })
 
 it.each(['check', 'write'])('reports completed and untouched files if %s fails midway through undo', async reason => {

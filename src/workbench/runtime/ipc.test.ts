@@ -267,17 +267,20 @@ it('binds local reads, approval replies and undo to the originating frame withou
   for (const [name, valid, invalid] of [
     ['codeView', { kind: 'read', path: 'src/part.js', offset: 0, selection },
       [{ path: '../file' }, { path: 'C:/root.js' }, { path: '.env' }, { offset: -1 }, { kind: 'write' }]],
+    ['codeView', { kind: 'change', id: approvalId, selection }, [{ id: 'old' }, { path: 'file.txt' }]],
     ['codeDecision', { runId, approvalId, decision: 'accept' }, [{ decision: true }, { approvalId: 'old' }, { args: [] }]],
     ['undoCode', { selection, runId, ids: [approvalId] }, [{ ids: [approvalId, approvalId] }, { ids: [] }, { path: 'file.js' }]],
   ] as const) {
     const handler = handlers.get('workbench:' + name)
+    target[name].mockClear()
     for (const extra of [...invalid, { windowId: 33 }, { root: 'D:/' }])
       await expect(call(name, { ...valid, ...extra })).rejects.toThrow('WORKBENCH_DENIED')
     await expect(handler(event, request.runId, 'task', valid, 'extra')).rejects.toThrow('WORKBENCH_DENIED')
     await expect(handler({ ...event, senderFrame: { ...frame } }, request.runId, 'task', valid)).rejects.toThrow('WORKBENCH_DENIED')
     expect(target[name]).not.toHaveBeenCalled()
     await call(name, valid)
-    if (name !== 'codeView') expect(target[name]).toHaveBeenCalledWith(request.runId, 'task', valid,
+    if (name === 'codeView') expect(target[name]).toHaveBeenCalledWith(request.runId, 'task', valid)
+    else expect(target[name]).toHaveBeenCalledWith(request.runId, 'task', valid,
       expect.objectContaining({ windowId: 33, current: expect.any(Function) }))
   }
   const job = { localId: 'turn', session: request.runId, project: 'project', task: 'task', accountId: 'account',

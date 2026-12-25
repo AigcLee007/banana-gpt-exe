@@ -22,6 +22,7 @@ function validView(action) {
     case 'search': return shape('query') && typeof action.query === 'string' && action.query.trim() && action.query.length <= 80
     case 'read': return shape('path', 'offset') && safePath(action.path) && offset(action.offset, 524288)
     case 'review': return shape()
+    case 'change': return shape('id') && uuid(action.id)
     default: return false
   }
 }
@@ -47,6 +48,7 @@ function openProject(scope, task, selection) {
       case 'list': data = await files.list(action.folder, action.offset, projectSignal); break
       case 'read': data = await files.read(action.path, action.offset); break
       case 'search': data = await files.search(action.query, projectSignal); break
+      case 'change': data = journal.diff(action.id); break
       case 'review': {
         const git = await gitReview(project, files, key, projectSignal)
         data = { git, ...await journal.review() }
@@ -95,6 +97,7 @@ const errors = {
   TERMINAL_UNAVAILABLE: '无法确认隔离进程结果，请查看终端，勿自动重试。',
   CODE_REJECTED: '用户已拒绝或确认超时。本轮不要重试该操作。',
   CODE_DIFF_LIMIT: '无法完整展示差异，请缩小单次改动。',
+  CODE_HISTORY_LIMIT: '本任务的编程记录空间不足，未执行。请先核对现有改动，再新建任务并重新选择项目。',
 }
 function forModel(result) {
   if (Buffer.byteLength(JSON.stringify(result)) <= 65536) return result

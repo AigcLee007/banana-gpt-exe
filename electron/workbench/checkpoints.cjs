@@ -7,7 +7,7 @@ function canUndo(point, runId, currentVersion) {
 
 // The directory capability belongs to the current window. The persisted
 // namespace is stable across a new selection of that same physical directory.
-function createJournal({ db, ref, seal, unseal, key, files }) {
+function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024 * 1024 }) {
   db.exec(`CREATE TABLE IF NOT EXISTS workspace_code(
     ref TEXT NOT NULL, id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL, sealed BLOB NOT NULL
   ); CREATE INDEX IF NOT EXISTS workspace_code_ref ON workspace_code(ref)`)
@@ -23,27 +23,41 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     return item
   }
   const get = id => unpack(db.prepare('SELECT * FROM workspace_code WHERE ref=? AND id=?').get(ref, id))
+  const used = () => db.prepare('SELECT COALESCE(SUM(length(sealed)),0) AS bytes FROM workspace_code WHERE ref=?').get(ref).bytes
   function begin(runId, callId, action, executionId = runId) {
     files.verify()
     if (!runId || !callId) throw Error('BAD_REQUEST')
     const id = randomUUID(), token = createHmac('sha256', ref).update(JSON.stringify([executionId, callId])).digest('hex')
     const item = { ref, id, runId, revision: 1, at: Date.now(), status: 'unknown', ...action }
     const bytes = encode(item)
+    // Reserve room for the verified version or the bounded command output
+    // (including JSON escaping) before touching a project.
+    const needed = bytes.length + (action.kind === 'command' ? 320 * 1024 : 2048)
     const saved = db.prepare(`INSERT OR IGNORE INTO workspace_code SELECT ?,?,?,1,? WHERE
-      (SELECT COALESCE(SUM(length(sealed)),0) FROM workspace_code WHERE ref=?) + ? <= 67108864`)
-      .run(ref, id, token, bytes, ref, bytes.length)
+      (SELECT COALESCE(SUM(length(sealed)),0) FROM workspace_code WHERE ref=?) + ? <= ?`)
+      .run(ref, id, token, bytes, ref, needed, maxBytes)
+    if (!saved.changes && used() + needed > maxBytes) throw Error('CODE_HISTORY_LIMIT')
     if (saved.changes !== 1) throw Error('CHECKPOINT_FAILED')
     return item
   }
   function update(item, changes) {
     const next = { ...item, ...changes, revision: item.revision + 1 }
-    const saved = db.prepare('UPDATE workspace_code SET sealed=?,revision=? WHERE ref=? AND id=? AND revision=?')
-      .run(encode(next), next.revision, ref, item.id, item.revision)
+    const bytes = encode(next)
+    const saved = db.prepare(`UPDATE workspace_code SET sealed=?,revision=? WHERE ref=? AND id=? AND revision=?
+      AND (? <= length(sealed) OR (SELECT SUM(length(sealed)) FROM workspace_code WHERE ref=?) - length(sealed) + ? <= ?)`)
+      .run(bytes, next.revision, ref, item.id, item.revision, bytes.length, ref, bytes.length, maxBytes)
     if (saved.changes !== 1) throw Error('CHECKPOINT_FAILED')
     return next
   }
   function recent() {
-    return db.prepare('SELECT * FROM workspace_code WHERE ref=? ORDER BY rowid DESC LIMIT 129').all(ref).map(unpack)
+    const rows = db.prepare('SELECT * FROM workspace_code WHERE ref=? ORDER BY rowid DESC').iterate(ref)
+    const history = []
+    for (const row of rows) {
+      const item = unpack(row)
+      if (item.kind !== 'folded') history.push(item)
+      if (history.length === 129) break
+    }
+    return history
   }
   async function apply(runId, callId, proposal, groupId = runId) {
     // Fold edits only across an exact version chain. An intervening manual
@@ -52,11 +66,23 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     const chained = previous?.status === 'ready' && canUndo(previous, groupId, proposal.version)
     // The edit belongs to the first run in this turn, but tool-call IDs
     // and approvals are unique to the current (possibly resumed) execution.
-    const item = begin(groupId, callId, { kind: 'edit', ...proposal }, runId)
+    const item = begin(groupId, callId, { kind: 'edit', ...proposal,
+      ...(chained ? { before: previous.before, version: previous.version } : {}) }, runId)
     const afterVersion = await files.apply(proposal)
-    update(item, { status: 'ready', afterVersion, ...(chained ? {
-      before: previous.before, version: previous.version, replaces: previous.id,
-    } : {}) })
+    if (!chained) update(item, { status: 'ready', afterVersion })
+    else {
+      // Only compact the superseded body once its successor can restore the
+      // original. Keep both replay tokens, even after many resumed edits.
+      db.exec('SAVEPOINT fold_edit')
+      try {
+        update(previous, { kind: 'folded', status: 'folded', before: undefined, after: undefined })
+        update(item, { status: 'ready', afterVersion })
+        db.exec('RELEASE fold_edit')
+      } catch (error) {
+        db.exec('ROLLBACK TO fold_edit; RELEASE fold_edit')
+        throw error
+      }
+    }
     return afterVersion
   }
   function beginCommand(runId, callId, { program, args, files, skipped }) {
@@ -71,6 +97,12 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
   async function matches(item) {
     try { return canUndo(item, item.runId, (await files.read(item.path)).version) }
     catch { return false }
+  }
+  function diff(id) {
+    files.verify()
+    const item = get(id)
+    if (item.kind !== 'edit') throw Error('BAD_REQUEST')
+    return patch(item.before, item.after)
   }
   async function review() {
     files.verify()
@@ -88,12 +120,15 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
         continue
       }
       const preview = patch(item.before, item.after)
-      if ((bytes += preview.diff.length) > 512 * 1024) { truncated = true; break }
+      if (bytes + preview.diff.length > 512 * 1024) {
+        preview.diff = ''
+        preview.deferred = true
+      } else bytes += preview.diff.length
       changes.push({ ...preview, id, runId, path, at, created: item.version === 'new',
         status: status === 'ready' && !await matches(item) ? 'conflict' : status })
     }
     files.verify()
-    return { changes, commands, truncated }
+    return { changes, commands, truncated, spaceLow: used() > maxBytes * 0.85 }
   }
   function targets(runId, ids) {
     if (!ids.length || ids.length > 32 || new Set(ids).size !== ids.length) throw Error('BAD_REQUEST')
@@ -135,7 +170,7 @@ function createJournal({ db, ref, seal, unseal, key, files }) {
     }
     return results
   }
-  return { apply, review, inspectUndo, undo, beginCommand, finishCommand }
+  return { apply, review, diff, inspectUndo, undo, beginCommand, finishCommand }
 }
 
 module.exports = { canUndo, createJournal }
