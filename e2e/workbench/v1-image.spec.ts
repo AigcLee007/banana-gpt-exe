@@ -98,6 +98,8 @@ test('V1 image: reorder, mask, confirm, search, collect, export and restore offl
     await expect(prompt).toHaveValue('把太阳改成一轮明月')
     await expect(editor.getByLabel('生成画质')).toHaveValue('high')
     await expect(button('取消收藏')).toBeVisible()
+    await expect(button('生成图片')).toBeDisabled()
+    await expect(button('明确改为文生图')).toBeVisible()
     await button('复用参数').click()
     await expect(button('修改遮罩')).toBeVisible()
     await page.screenshot({path:info.outputPath('v1-image.png')})

@@ -10,6 +10,7 @@ export function useCreationDraft<T>(scope: Pick<CreationProps,'session'|'task'|'
   const { session, task, project, launch } = scope
   const [ready, setReady] = useState(false)
   const json = JSON.stringify(value)
+  const failedValue = useRef<string | undefined>(undefined)
   const latest = useRef(json)
   latest.current = json
   const warn = () => useStore.getState().showToast('创作草稿未能保存或恢复，请检查内容和本机空间。')
@@ -21,11 +22,18 @@ export function useCreationDraft<T>(scope: Pick<CreationProps,'session'|'task'|'
       if (!live) return
       if (text && latest.current === json && canPersistDraft(useStore.getState().settings,text)) restore(JSON.parse(text))
       setReady(true)
-    }).catch(() => { if (live) warn() })
+    }).catch(() => {
+      if (!live) return
+      failedValue.current = latest.current
+      setReady(true)
+      warn()
+    })
     return () => { live = false }
   }, [session,task,project,kind,launch?.nonce])
   useEffect(() => {
     if (!ready || !window.workbench?.creationDraft) return
+    if (failedValue.current === json) return
+    failedValue.current = undefined
     const safe = canPersistDraft(useStore.getState().settings,json)
     void window.workbench.creationDraft(session,task,project,kind,safe ? json : '').catch(warn)
   }, [ready,session,task,project,kind,json])

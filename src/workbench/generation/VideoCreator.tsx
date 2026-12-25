@@ -112,7 +112,7 @@ function Job({ row, scope, reuse, busy, capture }: JobProps & { reuse: () => voi
     } catch { setMessage('恢复失败，请核对连接、任务 ID 和本机存储空间。') }
     finally { setWorking(false) }
   }
-  return <article>
+  return <article tabIndex={-1} id={`video-${row.id}`}>
     <div className="av-row"><strong>{formatVideoMode(row.mode)}</strong><span>{describe(row.params)}</span><time>{new Date(row.createdAt).toLocaleString()}</time></div>
     <p>{row.prompt}</p>
     {row.remoteTaskId && <small>任务 ID　{row.remoteTaskId}</small>}
@@ -192,6 +192,13 @@ function Editor(scope: VideoCreatorProps) {
     }).catch(() => { if (live) setError('无法读取本机任务，请检查存储空间并重新打开视频创作。') })
     return () => { live = false; active.current = false }
   }, [owner, project])
+  useEffect(() => {
+    if (!scope.locate || !ready) return
+    setQuery('')
+    setFavorites(false)
+    const frame = requestAnimationFrame(() => document.getElementById(`video-${scope.locate?.id}`)?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [scope.locate, ready])
   async function capture(video: HTMLVideoElement) {
     setBusy(true)
     setError('')

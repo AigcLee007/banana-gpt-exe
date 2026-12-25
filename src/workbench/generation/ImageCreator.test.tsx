@@ -16,7 +16,7 @@ it('requires confirmation for each project, blocks sensitive prompts and never a
   const host = document.createElement('div')
   const root = createRoot(host)
   const render = (project: string, prompt: string) => act(async () => root.render(
-    <ImageCreator running={vi.fn()} project={project} owner="a" session="s" task="t" launch={{ prompt, nonce: prompt }}
+    <ImageCreator project={project} owner="a" session="s" task="t" launch={{ prompt, nonce: prompt }}
       onVideo={vi.fn()} onEdit={vi.fn()} onLibrary={vi.fn()} />))
   const click = (label: string) => act(async () => Array.from(host.querySelectorAll('button')).find(el => el.textContent === label)!.click())
   for (const prompt of ['sk-sensitive1234','test-private']) {
@@ -46,7 +46,7 @@ it('restores only whitelisted image parameters and never an account or approval'
   const params = { model: 'gpt-image-2', prompt: '草稿', count: 3, tier: '2K', ratio: '16:9', quality: 'high' }
   const creationDraft = vi.fn(async (..._args: string[]) => JSON.stringify({ ...params, account: 'unsafe', refs: ['private'], approved: true }))
   vi.stubGlobal('workbench', { creationDraft })
-  await act(async () => root.render(<ImageCreator running={vi.fn()} project="one" owner="a" session="s" task="t"
+  await act(async () => root.render(<ImageCreator project="one" owner="a" session="s" task="t"
     onVideo={vi.fn()} onEdit={vi.fn()} onLibrary={vi.fn()} />))
   expect(host.querySelector('textarea')?.value).toBe('草稿')
   expect(host.textContent).not.toContain('确认生成')

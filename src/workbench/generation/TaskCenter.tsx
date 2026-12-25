@@ -1,0 +1,68 @@
+import {useEffect,useRef,useState} from 'react'
+import {belongsToProjectVideo,pauseProjectVideo,resumeProjectVideo,useVideoStore} from '../../videoStore'
+import type {WorkspaceData} from '../runtime/contracts'
+import type {Identity} from './CreativePlan'
+import {imageHistory,imageKey} from './imageHistory'
+import {ImageQueue,useJobs} from './queue'
+
+type Props={identity:Identity; data:WorkspaceData; queue:ImageQueue; navigate:(mode?:'image'|'video',id?:string)=>void; stop:()=>void; select:(id:string)=>void}
+const labels={canceled:'已取消',interrupted:'中断',done:'已完成',running:'进行中',queued:'排队中',cancelled:'已取消',error:'失败',failed:'失败'}
+export function TaskCenter({identity,data,queue,navigate,stop,select}:Props){
+  const {owner,project,task}=identity
+  const jobs=useJobs(queue)
+  const videos=useVideoStore(s=>s.tasks).filter(row=>belongsToProjectVideo(row,owner,project))
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [error,warn]=useState('')
+  const [query,setQuery]=useState('')
+  const [open,setOpen]=useState(false)
+  const [filter,setFilter]=useState('全部')
+  const [balance,setBalance]=useState('查询余额')
+  const [limit,more]=useState(25)
+  const threads=data.tasks.filter(t=>!t.archived&&t.project===project&&t.turns.length)
+  const count=jobs.rows.length+videos.filter(v=>['running','queued'].includes(v.status)).length+threads.filter(t=>t.turns.at(-1)?.status==='running').length
+  useEffect(() => {
+    let live = true
+    void useVideoStore.getState().loadTasks().then(() => {
+      if (live) for (const row of useVideoStore.getState().tasks) {
+        if (belongsToProjectVideo(row,owner,project)) resumeProjectVideo(row.id,owner,project)
+      }
+    }).catch(() => warn('视频记录读取失败，可重新打开视频页。'))
+    return () => { live = false }
+  },[owner,project])
+  async function checkBalance(){
+    setBalance('正在查询…')
+    try {const result=await window.workbench!.queryBalance();setBalance(`剩余 ${result.remaining.toLocaleString('zh-CN')} 积分`)}
+    catch {setBalance('查询失败，重试')}
+  }
+  function images(){try{return imageHistory(imageKey(identity))}catch{return null}}
+  const history=open?images():[]
+  function close(){dialog.current?.close()}
+  const items=!open?[]:[
+    ...(history??[]).filter(i=>!jobs.rows.some(j=>j.started&&j.prompt===i.prompt&&i.status==='interrupted')).map(i=>({
+      type:'图片',key:i.id,date:i.createdAt??0,prompt:i.prompt,label:`${i.model} · ${labels[i.status]} ${i.completed}/${i.count}`,
+      action:<button onClick={()=>{close();navigate('image',i.id)}}>查看图片</button>})),
+    ...videos.map(v=>({type:'视频',key:v.id,date:v.createdAt,prompt:v.prompt,label:`${v.model} · ${v.queryPaused?'暂停查询':labels[v.status]} ${v.progress!=null?v.progress+'%':''}`,
+      action:<>{v.remoteTaskId&&['running','queued'].includes(v.status)&&!v.processing&&<button onClick={()=>{
+        if(v.queryPaused) resumeProjectVideo(v.id,owner,project,true)
+        else void pauseProjectVideo(v.id,owner,project).catch(()=>warn('暂停查询失败'))
+      }}>{v.queryPaused?'继续查询':'暂停查询'}</button>}<button onClick={()=>{close();navigate('video',v.id)}}>查看视频</button></>})),
+    ...threads.map(t=>({type:'对话',key:t.id,date:t.opened??0,prompt:t.turns.at(-1)!.prompt,label:`${t.turns.length} 轮 · ${labels[t.turns.at(-1)!.status]}`,
+      action:<>{t.id===task&&t.turns.at(-1)?.status==='running'&&<button onClick={stop}>停止回复</button>}
+      <button disabled={!!jobs.rows.length&&t.id!==task} onClick={()=>{close();navigate();if(t.id!==task)select(t.id)}}>打开对话</button></>})),
+  ].filter(row=>(filter==='全部'||filter===row.type)&&(row.prompt+row.label).toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>b.date-a.date)
+  return <><button className="wb-launch" aria-label="任务中心" onClick={()=>{setOpen(true);dialog.current?.showModal()}}>任务中心{count>0&&<b>{count}</b>}</button>
+    <dialog className="wb-sheet" aria-label="任务中心" ref={dialog} onClose={()=>setOpen(false)}>
+      <header><strong>任务中心</strong><small>{data.projects.find(p=>p.id===project)?.name} · {count} 项进行中</small><button disabled={balance==='正在查询…'} onClick={checkBalance}>{balance}</button><button onClick={close}>关闭任务中心</button></header>
+      {error&&<p role="alert">{error}</p>}
+      {jobs.rows.length>0&&<><div className="wb-tools"><strong>图片队列 · {jobs.rows.length}/8</strong><button onClick={()=>queue.pause(!jobs.paused)}>{jobs.paused?'继续队列':'暂停后续任务'}</button></div>
+        <p>仅在当前任务内依次提交，切换任务、账户或退出将清空队列。已提交的请求仍可能计费。</p>
+        {jobs.rows.map(j=><article key={j.id}><small>{j.started?'生成中':jobs.paused?'已暂停':'等待提交'} · {j.model} · {j.count} 张</small><p>{j.prompt}</p>
+          <button onClick={()=>queue.cancel(j.id)}>{j.started?'取消本次生成':'移出队列'}</button></article>)}</>}
+      <div className="wb-tools">{['全部','图片','视频','对话'].map(t=><button key={t} aria-pressed={filter===t} onClick={()=>setFilter(t)}>{t}</button>)}
+        <input type="search" aria-label="查找任务" placeholder="提示词、模型或状态" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+      {history===null&&<p role="alert">图片历史暂不可读。</p>}
+      {items.slice(0,limit).map(row=><article key={row.type+row.key}><strong>{row.type}</strong><small> · {row.label}　{row.date?new Date(row.date).toLocaleString():''}</small><p>{row.prompt.slice(0,180)}</p>{row.action}</article>)}
+      {!items.length&&<p>当前项目没有符合条件的记录。</p>}
+      {items.length>limit&&<button onClick={()=>more(limit+25)}>显示更多任务</button>}
+    </dialog></>
+}

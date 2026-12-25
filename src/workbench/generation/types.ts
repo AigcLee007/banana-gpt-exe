@@ -4,6 +4,7 @@ export type CreationProps = {
   project: string
   task: string
   owner: string
+  locate?: { id: string }
   launch?: Launch
   onEdit: (file: File) => void
   onVideo: (file: File, prompt: string) => void

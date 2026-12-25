@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
 import { getBananaModelById, getBananaModelCreditsPerImage } from '../../lib/bananaModels'
 import { getImageThumbnail } from '../../lib/db'
-import { withDesktopWork } from '../../lib/desktopWorkActivity'
+import { ImageQueue, useJobs } from './queue'
 import { GEMINI_ASPECT_RATIOS, type GeminiAspectRatio, type GeminiImageSize } from '../../lib/geminiImageSizing'
 import { getImageReferenceLimit } from '../../lib/midjourneyModels'
 import { useStore } from '../../store'
@@ -119,7 +119,7 @@ function Thumbnail({ id }: { id: string }) {
   return src ? <img src={src} alt="生成图片" /> : <span>查看原图</span>
 }
 
-type ImageProps = CreationProps & { running: (value: boolean) => void }
+type ImageProps = CreationProps & { queue?:ImageQueue; activePage?:boolean }
 
 export function ImageCreator(props: ImageProps) {
   return <ImageEditor key={JSON.stringify([props.owner, props.project, props.task, props.session, props.launch?.nonce])} {...props} />
@@ -128,10 +128,17 @@ export function ImageCreator(props: ImageProps) {
 function ImageEditor(props: ImageProps) {
   const key = imageKey(props)
   const [plan, setPlan] = useState<ImagePlan>({ model: imageModels[0], ratio: '1:1', tier: '1K', prompt: props.launch?.prompt || '', count: 1 })
-  useCreationDraft(props, 'image', plan, saved => setPlan(safeImagePlan(saved)))
   const { model, ratio, tier, prompt, count } = plan
   const [refs, setRefs] = useState<string[]>([])
   const [mask, setMask] = useState('')
+  const [missing, setMissing] = useState<{ files: number; masked: boolean }>()
+  const attachments = missing ?? (refs.length ? { files: refs.length, masked: !!mask } : undefined)
+  useCreationDraft(props, 'image', { ...plan, attachments }, saved => {
+    setPlan(safeImagePlan(saved))
+    if (saved.attachments?.files) setMissing(saved.attachments)
+  })
+  const incomplete = missing && (refs.length < missing.files || (missing.masked && !mask))
+  useEffect(() => { if (missing && !incomplete) setMissing(undefined) }, [missing, incomplete])
   const [editing, setEditing] = useState(false)
   const [search, setSearch] = useState('')
   const [starred, setStarred] = useState(false)
@@ -143,20 +150,26 @@ function ImageEditor(props: ImageProps) {
   const [rows, setRows] = useState<ImageRun[]>([])
   const [shown, setShown] = useState(12)
   const [account, setAccount] = useState<Awaited<ReturnType<typeof imageAccount>>>()
-  const [busy, setBusy] = useState(false)
+  const [fallback] = useState(()=>new ImageQueue())
+  const queue = props.queue ?? fallback
+  const jobs = useJobs(queue)
+  const busy = !!jobs.rows.length
+  const reviewVersion = useRef(0)
+  useEffect(() => {
+    if (props.activePage === false) { reviewVersion.current++; setAccount(undefined) }
+  }, [props.activePage])
   const [loading, setLoading] = useState(Boolean(props.launch?.image))
   const [error, setError] = useState('')
   const [partial, setPartial] = useState('')
   const [zoom, setZoom] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
-  const controller = useRef<AbortController | null>(null)
   const lifetime = useRef<AbortController | null>(null)
   const panel = useRef<HTMLDivElement>(null)
   const results = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const limit = getImageReferenceLimit(model)
   const credits = getBananaModelCreditsPerImage(model, tier)
-  const locked = busy || loading || !!account || editing
+  const locked = loading || !!account || editing
   const filtered = rows.filter(row => (!starred || row.outputs.some(id => favorites.includes(id))) &&
     `${row.prompt} ${row.model} ${label(row.model)} ${states[row.status]}`.toLowerCase().includes(search.trim().toLowerCase()))
   useEffect(() => {
@@ -171,9 +184,19 @@ function ImageEditor(props: ImageProps) {
       if (!alive.signal.aborted) setRefs([url])
     }).catch(() => { if (!alive.signal.aborted) setError('无法读取传入图片，请重新上传。') })
       .finally(() => { if (!alive.signal.aborted) setLoading(false) })
-    return () => { alive.abort(); controller.current?.abort() }
+    return () => { alive.abort(); queue.clear() }
   }, [key, props.launch?.nonce])
 
+  useEffect(() => {
+    if (!props.locate) return
+    const index = rows.findIndex(row => row.id === props.locate?.id)
+    if (index < 0) return
+    setSearch('')
+    setStarred(false)
+    setShown(n => Math.max(n, index + 1))
+    const frame = requestAnimationFrame(() => document.getElementById(`image-${props.locate?.id}`)?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [props.locate, rows.length > 0])
   const patch = (update: Partial<ImagePlan>) => setPlan(prev => ({ ...prev, ...update }))
   function updateRefs(next: string[]) {
     if (refs[0] !== next[0] && mask) {
@@ -219,36 +242,38 @@ function ImageEditor(props: ImageProps) {
   }
   function confirm() {
     if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
-    void action(async () => setAccount(await imageAccount(props)), '工作台账户或项目已变更，请重新连接。')
+    const version = ++reviewVersion.current
+    void action(async () => {
+      const result = await imageAccount(props)
+      if (version === reviewVersion.current && !lifetime.current?.signal.aborted) setAccount(result)
+    }, '工作台账户或项目已变更，请重新连接。')
   }
-  async function start() {
-    if (!account || controller.current) return
-    const run = new AbortController()
-    props.running(true)
-    controller.current = run
-    setBusy(true)
+  function start() {
+    if (!account || props.activePage === false || incomplete) return
+    setAccount(undefined)
     setSearch('')
     setStarred(false)
-    setAccount(undefined)
     if (results.current) results.current.scrollTop = 0
-    try {
-      await withDesktopWork(() => createImages(props, plan, refs, account.accountId, run.signal, save, setPartial, mask || undefined))
-    } catch (e) {
-      const message = e instanceof Error ? e.message : ''
-      setError(run.signal.aborted ? '已取消，已提交的请求仍可能计费。' : /^(本站|工作台|图片请求|请核对|没有收到)/.test(message)
-        ? message : '生成或保存失败，请核对本站记录和本机存储后再试。')
-    } finally {
-      setPartial('')
-      props.running(false)
-      controller.current = null
-      setBusy(false)
-    }
+    const accepted = queue.add({prompt,model,count,bytes:refs.reduce((n,url)=>n+url.length,mask.length),
+      execute:async signal=>{
+        try {
+          await createImages(props, plan, refs, account.accountId, signal, save, setPartial, mask || undefined)
+        } finally {setPartial('')}
+      },
+      error:(e,cancelled)=>{
+        const message = e instanceof Error ? e.message : ''
+        setError(cancelled ? '已取消，已提交的请求仍可能计费。' : /^(本站|工作台|图片请求|请核对|没有收到)/.test(message)
+          ? message : '生成或保存失败，请核对本站记录和本机存储后再试。')
+      },
+    })
+    if (!accepted) setError('队列已满，请等待任务完成或减少参考图。')
   }
   function reuse(row: ImageRun) {
     void action(async () => {
       const images = await Promise.all(row.refs.map(originalImage))
       const restored = safeImagePlan(row)
       const prevMask = row.maskId ? await originalImage(row.maskId) : ''
+      setMissing(undefined)
       setMask(prevMask)
       setRefs(images)
       setPlan({ ...restored,
@@ -312,12 +337,14 @@ function ImageEditor(props: ImageProps) {
       </fieldset>
       {refs.length > limit && <p role="alert">请移除多余参考图，此模型最多支持 {limit} 张。</p>}
       {error && <p role="alert">{error}</p>}
+      {incomplete && <div role="alert">草稿未保存 {missing.files} 张参考图{missing.masked && '和遮罩'}，请补齐或复用历史参数。
+        <button disabled={locked} onClick={() => setMissing(undefined)}>{refs.length ? '改用当前参考图' : '明确改为文生图'}</button></div>}
       {account ? <div className="ic-confirm"><p>本站账户 {account.mask} · {count} 次请求 · {refs.length} 张参考图{mask && ' · 上传首图遮罩'}</p>
         <small>{credits == null ? '价格待确认' : `本机估算 ${Number((credits * count).toFixed(3))} 积分`}，以本站实际扣费为准。确认后将上传提示词和参考图。</small>
         <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" onClick={start}>确认生成</button></div></div>
-        : busy ? <><progress aria-label="图片生成中" /><small>切换任务或账号会取消生成，已提交的请求可能计费。</small>
-          <button className="ic-primary" onClick={() => controller.current?.abort()}>取消生成</button></>
-        : <button className="ic-primary" disabled={locked || !prompt.trim() || refs.length > limit} onClick={confirm}>生成图片</button>}
+        : <button className="ic-primary" disabled={locked || !!incomplete || !prompt.trim() || refs.length > limit} onClick={confirm}>{busy?'加入图片队列':'生成图片'}</button>}
+      {busy && <><progress aria-label="图片生成中" /><small>{jobs.paused?'队列已暂停，请到任务中心继续。':`队列中 ${jobs.rows.length} 项，可修改参数并确认下一项。`}切换任务或账号将清空队列，已提交的请求可能计费。</small>
+        <button onClick={() => queue.cancel(jobs.rows[0].id)}>取消生成</button></>}
     </div>
     <div className="ic-results" ref={results}>
       <header><strong>项目图片</strong><small>{rows.length} 次创作</small></header>
@@ -337,9 +364,9 @@ function ImageEditor(props: ImageProps) {
       {!!rows.length && !filtered.length && <p>没有符合条件的图片</p>}
       {partial && <img className="ic-partial" alt="生成预览" src={partial} />}
       {!rows.length && <div className="ic-empty"><Icon name="image" /><strong>在这里预览生成结果</strong><span>输入提示词，或添加参考图继续创作</span></div>}
-      {filtered.slice(0, shown).map(row => <article key={row.id}>
+      {filtered.slice(0, shown).map(row => <article tabIndex={-1} id={`image-${row.id}`} key={row.id}>
         <div className="ic-bar"><strong>{states[row.status]} · {row.completed}/{row.count}</strong>
-          <button disabled={locked} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : '重试'}</button></div>
+          <button disabled={locked || row.status === 'running'} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : '重试'}</button></div>
         <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {row.tier} · {row.refs.length} 张参考图</small>
         {gptImage(row.model) && <small> · 画质{qualities[row.quality ?? 'auto']}{row.maskId && ' · 局部编辑'}</small>}
         <div className="ic-grid">{row.outputs.filter(id => !starred || favorites.includes(id)).map((id, i) => <div key={id+i}>
@@ -353,7 +380,7 @@ function ImageEditor(props: ImageProps) {
             <button disabled={locked} onClick={() => useOutput(id, url => props.onEdit(imageFile(url)))}>编辑图片</button>
             <button disabled={locked} onClick={() => useOutput(id, url => props.onVideo(imageFile(url), row.prompt))}>图生视频</button>
           </div>
-          {row.unbound.includes(id) && <button disabled={locked} onClick={() => action(async () => {
+          {row.unbound.includes(id) && <button disabled={locked || busy} onClick={() => action(async () => {
             await bindImage(props, id)
             save({ ...row, unbound: row.unbound.filter(value => value !== id) })
           }, '绑定失败，请检查项目和本机素材。')}>未加入项目 · 重新绑定</button>}

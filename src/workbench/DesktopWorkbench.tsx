@@ -1,5 +1,9 @@
+import { CreativePlan } from './generation/CreativePlan'
+import { TaskCenter } from './generation/TaskCenter'
+import { ImageQueue } from './generation/queue'
+import { ProjectLibrary } from './ProjectLibrary'
 import { ProjectDocuments } from './ProjectDocuments'
-import { DialogueActions, type CreateFromText } from './DialogueActions'
+import { DialogueActions } from './DialogueActions'
 import { decodePhoto } from './creation/photo'
 import { ImageCreator } from './generation/ImageCreator'
 import { VideoCreator } from './generation/VideoCreator'
@@ -100,20 +104,25 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     owner: workspace.mediaPartition, project: active.project, task: active.id, session,
   } : undefined
   const classic = (kind: Mode) => onLegacy(kind === 'image' ? 'gallery' : 'video')
-  const imageJob = useRef<string | null>(null)
-  const transfer: CreateFromText = (kind, text, image) => {
+  const queue = useMemo(()=>new ImageQueue(),[scope])
+  function transfer(kind:Mode, text:string, image?:File, stepId?:string, restore=false) {
     if (!identity) return connect()
-    if (kind === 'image' && imageJob.current === scope) {
+    if (kind === 'image' && queue.read().rows.length) {
       setLocal(false)
       setMode(kind)
       return useStore.getState().showToast('图片仍在生成。请等待完成或取消后再转入新内容。')
     }
-    setPages({ ...current, [kind]: { prompt: text, image, nonce: crypto.randomUUID() } })
+    setPages({ ...current, [kind]: { prompt: text, image, nonce: crypto.randomUUID(), stepId, restore } })
     setLocal(false)
     setMode(kind)
   }
+  const [target, setTarget] = useState<{kind: Mode; id: string; scope: string}>()
+  function locate(kind?: Mode, id?: string) {
+    setTarget(kind && id ? { kind, id, scope } : undefined)
+    navigate(kind)
+  }
   function navigate(next?: Mode) {
-    if (next && identity && !current[next]) return transfer(next, active?.draft ?? '')
+    if (next && identity && !current[next]) return transfer(next, active?.draft ?? '', undefined, undefined, true)
     setLocal(!identity)
     setMode(next)
   }
@@ -175,6 +184,12 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       <Workbench
         mode={mode}
         navigate={navigate}
+        decorations={identity && active && snapshot && <>
+          <CreativePlan key={'plan'+scope} identity={identity} choice={choice} queue={queue} draft={active.draft}
+            launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id)} />
+          <TaskCenter key={'tasks'+scope} identity={identity} data={snapshot} queue={queue} navigate={locate} stop={workspace.stop}
+            select={id=>{ setChoice(undefined); workspace.select(id) }} />
+        </>}
         editor={open => {
           const shared = { onEdit: editResult, onVideo: (file:File, text:string) => transfer('video',text,file), onLibrary: () => open('library') }
           return <>
@@ -188,13 +203,10 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               <button onClick={() => classic(ai)}>经典{ai === 'image' ? '图片' : '视频'}编辑器</button>
             </header>}
             {identity && current.image && <div className="ats-generator" hidden={ai !== 'image'}>
-              <ImageCreator key={current.image.nonce} running={value => {
-                if (value) imageJob.current = scope
-                else if (imageJob.current === scope) imageJob.current = null
-              }} {...identity} {...shared} launch={current.image} />
+              <ImageCreator key={current.image.nonce} queue={queue} activePage={ai==='image'} {...identity} {...shared} locate={target?.scope===scope && target.kind==='image' ? target : undefined} launch={current.image} />
             </div>}
             {identity && current.video && <div className="ats-generator" hidden={ai !== 'video'}>
-              <VideoCreator key={current.video.nonce} {...identity} {...shared} launch={current.video} />
+              <VideoCreator activePage={ai==='video'} key={current.video.nonce} {...identity} {...shared} locate={target?.scope===scope && target.kind==='video' ? target : undefined} launch={current.video} />
             </div>}
           </>
         }}
@@ -296,12 +308,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>,
           library: (locate, visible) => (
             <div className="ats-empty ats-library">
-              {visible && session && active && window.workbench && <ProjectDocuments key={'docs'+scope} session={session} task={active.id} project={active.project} append={append} create={transfer} />}
-              {visible && session && active && window.workbench && <ProjectAssets create={transfer} editPhoto={image => {
+              {visible && session && active && window.workbench && <ProjectLibrary key={scope} owner={workspace.mediaPartition} project={active.project}>
+              <ProjectDocuments key={'docs'+scope} session={session} task={active.id} project={active.project} append={append} create={transfer} />
+              <ProjectAssets create={transfer} editPhoto={image => {
                 if (studio.current) studio.current.openPhoto(image)
                 else image.close()
               }} key={JSON.stringify([profileId, generation, session, replayTask])}
-                session={session} task={active.id} projectId={active.project} />}
+                session={session} task={active.id} projectId={active.project} />
+              </ProjectLibrary>}
               {previewReady ? <figure className="ats-composition">
                 <img src={composition} alt="离线示例构图：晨雾中的群山与飞鸟" width="480" height="270" />
                 <figcaption>构图预览 · 480 × 270</figcaption>
