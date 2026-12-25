@@ -373,12 +373,20 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               code ? ` · ${folder.label} ${code.access === 'read' ? '只读分析' : '编程执行'}` : ''}` : undefined}
           /> : <div className="ats-empty">
             <h2>{connectFirst ? '开始使用工作台智能体' : '今天想做什么？'}</h2>
-            <p>{login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。'
+            <p>{session && active ? '选一个模型开始对话，或直接打开编程项目。本机操作无需选择模型。'
+              : login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。'
               : connectFirst ? '用一个本站 API Key 连接已授权的模型。'
               : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>
             {connectFirst && <div><button className="ats-agent-start" onClick={connect}>
               <Icon name="agent" />连接本站 API Key
             </button></div>}
+            {session && active && <button disabled={folder.busy || manual.busy || (!codeScope && !!warning)} onClick={() => {
+              open('changes')
+              if (!codeScope) void workspace.changeFolder()
+              else void review.refresh()
+            }}>
+              <Icon name="code" />{codeScope ? '查看编程项目' : '打开编程项目'}
+            </button>}
             <button onClick={() => navigate('image')}>
               <Icon name="image" />
               图片创作
@@ -405,8 +413,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               <div><small>{project?.name} · 当前任务</small>
                 <h2>{folder.label || '选择项目目录'}</h2></div>
             </div>
-            <p>{folder.label ? '浏览和审阅仅在本机进行。向模型发送项目内容需单独授权。切换任务或离开工作台后解除绑定。' :
-              '选择普通项目文件夹，在本机浏览文件和 Git 差异。需要修复时，选择工具模型并在智能体中授权本轮编程执行。'}</p>
+            <p>{folder.label ? `在「浏览文件」查看代码${codeScope?.terminal ? '，在「终端」运行测试' : ''}。向模型发送项目内容需单独授权。切换任务或离开工作台后解除绑定。` :
+              '选择项目文件夹，在本机查看文件和 Git 差异。需要智能体分析或修复时，再选择工具模型并授权本轮操作。'}</p>
             <div className="ats-folder-buttons">
               {folder.label && <button disabled={folder.busy || !!warning} onClick={() => void workspace.previewFolder()}>
                 <Icon name={folder.preview ? 'refresh' : 'folder'} />{folder.preview ? '刷新预览' : '预览目录'}

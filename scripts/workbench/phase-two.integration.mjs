@@ -340,10 +340,18 @@ test('Claude and Gemini enforce read-only, decline and stop, and only undo uncha
 test('manual editing, test execution and safe undo work without selecting a model or posting a message',
   { skip: !win, timeout: 180000 }, async () => {
     const project = await sample()
-    await desktop(project, async ({ app, page, button, tab, snap, bind, inspect, dialog, allow, undoReply }) => {
-      await bind()
+    await desktop(project, async ({ app, page, button, tab, snap, inspect, dialog, allow, undoReply }) => {
       await button('选择模型').waitFor()
       const { checks } = await inspect()
+      const openProject = button('打开编程项目')
+      await openProject.waitFor({ timeout: 5000 })
+      await snap('local-start')
+      await openProject.click()
+      await page.getByRole('heading', { name: '算术示例', exact: true }).waitFor()
+      assert.equal(await page.getByRole('tab', { name: /^变更/ }).getAttribute('aria-selected'), 'true')
+      await button('查看编程项目').waitFor()
+      await page.getByText(/本机操作无需选择模型/).waitFor()
+      assert.equal(await page.getByLabel('本轮目录权限', { exact: true }).count(), 0)
       const logs = page.getByRole('region', { name: '项目终端' })
       const command = page.getByLabel('本机命令', { exact: true })
       const target = page.getByLabel('命令目标文件', { exact: true })
@@ -358,7 +366,7 @@ test('manual editing, test execution and safe undo work without selecting a mode
       assert.match(await newest.innerText(), /sum.test.js/)
       assert.match(await newest.innerText(), /失败 1 项/)
       await snap('local-failure')
-      await tab('变更')
+      await button('查看编程项目').click()
       await button('浏览文件').click()
       await button('打开 notes.txt').click()
       await page.getByText(/手动编辑仅支持单页/).waitFor()
