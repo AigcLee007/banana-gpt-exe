@@ -150,7 +150,7 @@ function commandReport(result, range, testing) {
   return { ...result, ...range, ...(testing ? { tests } : {}), incomplete, summary: details.join(' · ') }
 }
 
-function createCodeSession({ context, access, accountId, runId, groupId, frame, check, authorize, budget, notify }) {
+function createCodeSession({ context, access, accountId, runId, groupId, frame, check, authorize, budget, notify, local = false }) {
   const { project, files, journal, key } = context
   const queue = createApprovals()
   const rejected = new Set()
@@ -200,7 +200,7 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
       const timer = setTimeout(abort, 60000)
       pending = { id: approvalId, finish }
       signal.addEventListener('abort', abort, { once: true })
-      try { notify({ approval: { ...display, runId, approvalId, expires, label: project.label } }) }
+      try { notify({ approval: { ...display, runId, approvalId, expires, label: project.label, ...(local && { local }) } }) }
       catch (error) { reject(error); abort() }
     })
     current(signal)
@@ -209,8 +209,8 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
       rejected.add(fingerprint)
       throw Error('CODE_REJECTED')
     }
-    // Fetch fresh model entitlement without sending any project bytes.
-    await authorize(signal)
+    // A user-initiated local operation never contacts the model service.
+    if (!local) await authorize(signal)
     const recheck = () => {
       current(signal)
       if (Date.now() >= expires || performance.now() >= deadline || !budget()) {
@@ -254,7 +254,7 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
         const latest = await files.propose(args)
         if (proposal.parent !== latest.parent || proposal.after !== latest.after) throw Error('CODE_WRITE_CONFLICT')
         current(signal)
-        const version = await journal.apply(runId, id, proposal, groupId, recheck)
+        const version = await journal.apply(runId, id, proposal, groupId, recheck, local)
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
       }
@@ -266,8 +266,9 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
         const recheck = await ask(id, 'shell', cmd, snap.version, { kind: 'command', ...cmd, ...range, timeoutMs: 15000 }, signal)
         if ((await files.snapshot(signal)).version !== snap.version) throw Error('CODE_WRITE_CONFLICT')
         recheck()
-        const commandId = journal.beginCommand(runId, id, { ...cmd, ...range })
-        const state = { ...cmd, ...range, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
+        const command = { ...cmd, ...range, ...(local && { local }) }
+        const commandId = journal.beginCommand(runId, id, command)
+        const state = { ...command, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: { ...state } })
         current(signal)
         const redact = data => {
@@ -291,7 +292,7 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
         notify({})
         const outcome = result.timedOut ? '命令超时' : result.cancelled ? '命令已停止'
           : `退出码 ${result.exitCode ?? '未知'} · ${result.durationMs} ms`
-        const reported = forModel(safeResult)
+        const reported = local ? safeResult : forModel(safeResult)
         return [reported, `${outcome} · ${reported.summary}`,
           result.exitCode !== 0 || reported.incomplete || !!reported.tests?.failed]
       }

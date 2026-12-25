@@ -59,14 +59,14 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return history
   }
-  async function apply(runId, callId, proposal, groupId = runId, check = () => {}) {
+  async function apply(runId, callId, proposal, groupId = runId, check = () => {}, local = false) {
     // Fold edits only across an exact version chain. An intervening manual
     // change starts a new undo point and is never folded into our own patch.
     const previous = recent().find(item => item.kind === 'edit' && item.path === proposal.path)
     const chained = previous?.status === 'ready' && canUndo(previous, groupId, proposal.version)
     // The edit belongs to the first run in this turn, but tool-call IDs
     // and approvals are unique to the current (possibly resumed) execution.
-    const item = begin(groupId, callId, { kind: 'edit', ...proposal,
+    const item = begin(groupId, callId, { kind: 'edit', ...proposal, ...(local && { local }),
       ...(chained ? { before: previous.before, version: previous.version } : {}) }, runId)
     let afterVersion
     try { afterVersion = await files.apply(proposal, check) }
@@ -92,8 +92,8 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return afterVersion
   }
-  function beginCommand(runId, callId, { program, args, files, skipped }) {
-    return begin(runId, callId, { kind: 'command', program, args, files, skipped }).id
+  function beginCommand(runId, callId, { program, args, files, skipped, local }) {
+    return begin(runId, callId, { kind: 'command', program, args, files, skipped, ...(local && { local }) }).id
   }
   function finishCommand(id, result) {
     const item = get(id)
@@ -131,7 +131,7 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
         preview.diff = ''
         preview.deferred = true
       } else bytes += preview.diff.length
-      changes.push({ ...preview, id, runId, path, at, created: item.version === 'new',
+      changes.push({ ...preview, id, runId, path, at, created: item.version === 'new', ...(item.local && { local: true }),
         status: status === 'ready' && !await matches(item) ? 'conflict' : status })
     }
     files.verify()

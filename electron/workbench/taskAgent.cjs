@@ -4,6 +4,7 @@ const { validLocalId } = require('./h3Submit.cjs')
 const { taskContext, excerpt } = require('./taskContext.cjs')
 const { instructions, coding, createTaskTools } = require('./taskTools.cjs')
 const { createCodeSession, openProject, validGrant, validView, validUndo } = require('./codeSession.cjs')
+const { localCall, validLocalCode, validStop } = require('./localCode.cjs')
 
 const limits = { maxCalls: 16, maxRounds: 8, maxTokens: 65536 }
 const codeLimits = { ...limits, maxCalls: 32, maxRounds: 16 }
@@ -73,6 +74,55 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const { lifetime } = scope(session, task)
       if (!reply || running.get(lifetime)?.get(task) !== reply.runId) return false
       return sessions.get(reply.runId)?.code.decide(reply, frame) ?? false
+    },
+    stopLocalCode(session, task, request, frame) {
+      if (!validStop(request) || !frame?.current()) throw Error('BAD_REQUEST')
+      const { lifetime } = scope(session, task)
+      const job = sessions.get(running.get(lifetime)?.get(task))
+      if (!job?.stop || job.localId !== request.localId || job.selection !== request.selection ||
+          job.windowId !== frame.windowId) return false
+      job.stop.abort()
+      return true
+    },
+    async runLocalCode(session, task, request, publish, frame) {
+      if (!validLocalCode(request) || !frame?.current() || !Number.isSafeInteger(frame.windowId) ||
+          frame.windowId < 1 || typeof publish !== 'function') throw Error('BAD_REQUEST')
+      const owner = scope(session, task)
+      const { localId, selection } = request
+      const context = openProject(owner, task, selection)
+      const runs = running.get(owner.lifetime) ?? new Map()
+      if (runs.has(task) || restoring.has(context.files.rootId)) throw Error('TASK_CHANGED')
+      const runId = randomUUID()
+      const stop = new AbortController()
+      const signal = AbortSignal.any([owner.signal, context.projectSignal, stop.signal])
+      const check = () => {
+        signal.throwIfAborted()
+        if (scope(session, task).signal !== owner.signal || runs.get(task) !== runId || !frame.current())
+          throw Error('STALE_PROFILE')
+      }
+      // One local gesture, one tool, one further approval. No model selection,
+      // message history, gateway request, or model turn is created here.
+      const code = createCodeSession({ context, access: 'edit', local: true, accountId: session, runId, frame,
+        check, budget: () => !signal.aborted, notify(data) { check(); publish(data) } })
+      running.set(owner.lifetime, runs)
+      runs.set(task, runId)
+      sessions.set(runId, { localId, selection, stop, code, windowId: frame.windowId })
+      activeTasks++
+      try {
+        const call = await localCall(request, context.files)
+        check()
+        const [, detail, failed] = await code.execute(call, signal)
+        check()
+        return { detail, failed: Boolean(failed) }
+      } catch (error) {
+        if (signal.aborted) throw Error('AGENT_CANCELLED')
+        throw error
+      } finally {
+        sessions.delete(runId)
+        await code.close()
+        runs.delete(task)
+        activeTasks--
+      }
     },
     async undoCode(session, task, request, frame) {
       if (!validUndo(request) || !frame?.current()) throw Error('BAD_REQUEST')

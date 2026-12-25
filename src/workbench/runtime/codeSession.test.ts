@@ -75,8 +75,95 @@ async function setup(model = models[0]) {
     { runId: pending.runId, approvalId: pending.approvalId, decision }, { ...frame, windowId })
   const submit = (onApproval: (p: Pending) => void, progress = vi.fn()) => conn.submitTask(job, undefined,
     (event: {approval?:Pending}) => { progress(event); if (event.approval) onApproval(event.approval) }, frame)
-  return { root, store, conn, steps, selected, session, frame, job, bodies, data, view, decide, submit, confirmUndo, allowed }
+  const manual = (input: object, callback: (state: any) => void = () => {}) =>
+    conn.runLocalCode(session, 't', { localId: crypto.randomUUID(), selection, ...input }, callback, frame)
+  return { root, store, conn, steps, selected, session, frame, job, bodies, data, view, decide, submit, confirmUndo, allowed, manual }
 }
+
+it.runIf(win)('runs the local test, edit, retest and undo loop with one confirmation per action and no model', async () => {
+  const { root, job, store, conn, view, decide, manual, bodies, session, frame, allowed } = await setup()
+  allowed.length = 0
+  const approvals: Pending[] = []
+  const live: string[] = []
+  const accept = ({ approval, liveCommand }: any) => {
+    if (liveCommand?.stdout) live.push(liveCommand.stdout)
+    if (approval) {
+      expect(approval.local).toBe(true)
+      approvals.push(approval)
+      expect(decide(approval, 'accept', 10)).toBe(false)
+      expect(decide(approval)).toBe(true)
+      expect(decide(approval)).toBe(false)
+    }
+  }
+  expect(await manual({ kind: 'test', path: '' }, accept)).toMatchObject({ failed: true, detail: expect.stringContaining('退出码 1') })
+  const { version } = await view({ kind: 'read', path, offset: 0 })
+  const text = before.replace('a - b', 'a + b')
+  expect(await manual({ kind: 'edit', path, version, text }, accept)).toMatchObject({ failed: false })
+  expect(readFileSync(join(root, path), 'utf8')).toBe(text)
+  expect(await manual({ kind: 'test', path: 'sum.test.js' }, accept)).toMatchObject({ failed: false, detail: expect.stringContaining('退出码 0') })
+  expect(approvals.map(item => item.kind)).toEqual(['command', 'edit', 'command'])
+  expect(approvals[1].diff).toContain('+exports.sum')
+  expect(live.length).toBeGreaterThan(0)
+  const { changes, commands } = await view({ kind: 'review' })
+  expect(changes).toMatchObject([{ local: true, path, status: 'ready' }])
+  expect(commands).toMatchObject([{ local: true, exitCode: 0 }, { local: true, exitCode: 1 }])
+  expect(await conn.undoCode(session, 't', { selection: job.code.selection, runId: changes[0].runId, ids: [changes[0].id] }, frame))
+    .toMatchObject([{ status: 'undone' }])
+  expect(readFileSync(join(root, path), 'utf8')).toBe(before)
+  expect(store().checkpoint('p', 't')).toBeFalsy()
+  expect(bodies).toHaveLength(0)
+}, 40000)
+
+it.runIf(win)('validates manual operations before approval and preserves dirty files when refused or changed', async () => {
+  const { root, view, decide, manual, bodies } = await setup()
+  const { version } = await view({ kind: 'read', path, offset: 0 })
+  const edit = { kind: 'edit', path, version, text: 'const x = 1\n' }
+  const ask = vi.fn(({ approval }) => { if (approval) decide(approval, 'decline') })
+  for (const invalid of [{ kind: 'script', path: '-e' }, { kind: 'check', path: '' }, { kind: 'test', path: '../test.js' },
+    { ...edit, tool: 'shell' }, { ...edit, selection: crypto.randomUUID() }, { ...edit, path: '.env' },
+    { ...edit, text: 'x'.repeat(8001) }, { ...edit, version: 'unknown' }]) {
+    await expect(manual(invalid, ask)).rejects.toThrow()
+  }
+  expect(ask).not.toHaveBeenCalled()
+  const partial = { ...edit, path: 'long.js' }
+  for (const text of ['a'.repeat(8001), 'a\r\nb\nc\n']) {
+    writeFileSync(join(root, partial.path), text)
+    partial.version = (await view({ kind: 'read', path: partial.path, offset: 0 })).version
+    await expect(manual(partial, ask)).rejects.toThrow('CODE_LOCAL_EDIT')
+    expect(readFileSync(join(root, partial.path), 'utf8')).toBe(text)
+  }
+  expect(ask).not.toHaveBeenCalled()
+  expect(await manual(edit, ask)).toMatchObject({ failed: true, detail: expect.stringContaining('拒绝') })
+  expect(readFileSync(join(root, path), 'utf8')).toBe(before)
+  expect(await manual(edit, ({ approval }) => {
+    if (!approval) return
+    writeFileSync(join(root, path), '后来保存的内容')
+    decide(approval)
+  })).toMatchObject({ failed: true, detail: expect.stringContaining('版本变化') })
+  expect(readFileSync(join(root, path), 'utf8')).toBe('后来保存的内容')
+  expect((await view({ kind: 'review' })).changes).toHaveLength(0)
+  expect(bodies).toHaveLength(0)
+}, 20000)
+
+it.runIf(win)('blocks concurrent local and model jobs during approval, supports stop and invalidates late decisions', async () => {
+  const { conn, root, session, frame, manual, job, decide, submit, bodies } = await setup()
+  const localId = crypto.randomUUID()
+  const request = { localId, selection: job.code.selection }
+  const input = { ...request, kind: 'edit', path: 'new.js', version: 'new', text: 'new file' }
+  let pending!: Pending
+  const running = manual(input, ({ approval }) => { if (approval) pending = approval })
+  await vi.waitFor(() => expect(pending).toBeDefined())
+  expect(conn.hasActiveTasks()).toBe(true)
+  await expect(manual(input)).rejects.toThrow()
+  await expect(submit(vi.fn())).rejects.toThrow()
+  expect(conn.stopLocalCode(session, 't', { ...request, localId: crypto.randomUUID() }, frame)).toBe(false)
+  expect(conn.stopLocalCode(session, 't', request, frame)).toBe(true)
+  await expect(running).rejects.toThrow('AGENT_CANCELLED')
+  expect(conn.hasActiveTasks()).toBe(false)
+  expect(decide(pending)).toBe(false)
+  expect(existsSync(join(root, 'new.js'))).toBe(false)
+  expect(bodies).toHaveLength(0)
+}, 20000)
 
 it('keeps browsing local, requires exact per-turn scope and excludes writes from read-only model requests', async () => {
   const { selected, session, root, conn, view, job, frame, bodies, steps } = await setup()
