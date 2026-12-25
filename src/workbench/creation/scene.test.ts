@@ -12,3 +12,7 @@ it('fills the entire frame with the custom solid color', () => {
   expect(ctx.fillStyle).toBe('#ffcc00')
   expect(ctx.fillRect).toHaveBeenCalledWith(0,0,20,12)
 })
+import { titleLines } from './scene'
+it('wraps Chinese titles without splitting surrogate pairs or dropping manual breaks', () => {
+  expect(titleLines('你好🌊\n\n山', s => [...s].length <= 2)).toEqual(['你好','🌊','','山'])
+})

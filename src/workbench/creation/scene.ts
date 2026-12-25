@@ -28,3 +28,42 @@ export function background(ctx: CanvasRenderingContext2D, scene: Scene) {
   }
   ctx.fillRect(0, 0, width, height)
 }
+
+export function titleLines(text: string, fits: (value: string) => boolean) {
+  const lines: string[] = []
+  for (const line of text.split('\n')) {
+    let current = ''
+    for (const char of line) {
+      if (current && !fits(current + char)) {
+        lines.push(current)
+        current = ''
+      }
+      current += char
+    }
+    lines.push(current)
+  }
+  return lines
+}
+
+export function caption(ctx: CanvasRenderingContext2D, scene: Scene) {
+  if (!scene.title.trim()) return
+  const { width, height } = ctx.canvas
+  ctx.save()
+  let font = Math.round(Math.min(width,height) * .105)
+  let lines: string[]
+  do {
+    ctx.font = `bold ${font}px "Microsoft YaHei", sans-serif`
+    lines = titleLines(scene.title, value => ctx.measureText(value).width <= width * .86)
+    if (lines.length * 1.35 * font <= height * .9) break
+    font--
+  } while (font > 4)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#fff'
+  ctx.shadowColor = '#000b'
+  ctx.shadowBlur = font / 4
+  const half = lines.length * font * .675
+  const center = Math.min(height-half, Math.max(half, scene.position * height / 100))
+  lines.forEach((line, i) => ctx.fillText(line, width / 2, center + (i - (lines.length-1)/2) * font * 1.35))
+  ctx.restore()
+}
