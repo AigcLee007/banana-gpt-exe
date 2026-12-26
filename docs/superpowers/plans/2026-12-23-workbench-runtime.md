@@ -478,6 +478,8 @@ module.exports = { canUndo }
 
 ## R6　隔离预览与网页操作
 
+- [x] P05 静态子场景 `f531290` 仅编译受限标签，使用禁止脚本、限制资源来源的 Chromium iframe 检查 1280 和 390 两种宽度，回读解码与试播状态。未开放任意 URL 或站点服务，下列 R6 通用原生预览任务保留。
+
 **新建** `electron/workbench/preview.cjs`、`electron/workbench/tools/browser.cjs`、`src/workbench/runtime/previewBounds.ts`。
 
 - [ ] 在 `src/workbench/runtime/preview.test.ts` 先写 URL 入口测试，执行 `npx vitest run src/workbench/runtime/preview.test.ts`，首轮缺模块。

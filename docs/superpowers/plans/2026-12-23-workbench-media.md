@@ -345,6 +345,8 @@ module.exports = { documentType }
 
 ## C7 · 云岫茶社端到端验收
 
+- [x] 2026-12-26 · `7734f9c` 通过 [Windows 离线验收](../../workbench-p05.md)。下方离线检查由 `e2e/workbench/yunxiu.spec.ts` 实际驱动，专用命令 `node scripts/workbench/yunxiu-e2e.mjs --offline`。使用两张不同的画布图和五秒 VP9 测试片。单独批准静态首页写入和 Node 测试。完整素材通过 ZIP 导出。
+
 **改动点**　新增 `src/workbench/media/journey.test.ts`、`scripts/workbench/yunxiu-report.mjs`、`scripts/workbench/yunxiu-e2e.mjs`、`scripts/workbench/fixtures/yunxiu/`。固定数据截图和真实生成验收分开保存。离线展示复用 `docs/superpowers/specs/2026-12-23-workbench/` 的 `yunxiu-art.svg`、`yunxiu-tin.svg` 和 `spring-leaf.svg`，最后一张仅作视频封面。另备五秒可解码的测试片，静态封面不能作为播放证据。三张客户端 PNG 仅用于比对。
 
 - [ ] 先在 `journey.test.ts` 为验收器写正负样本，运行 `npm test -- src/workbench/media/journey.test.ts`，首次应因缺少验收模块而失败。普通 CI 不依赖残留的 `output/`。
