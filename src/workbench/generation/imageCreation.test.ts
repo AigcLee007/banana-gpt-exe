@@ -1,4 +1,4 @@
-import {withinLimit} from './approval'
+import {withinLimit,workbenchImageEstimate} from './approval'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { storeImage } from '../../lib/db'
@@ -164,6 +164,7 @@ it('keeps the completed part of a batch and blocks the next create when offline'
 
 it('checks the entire estimate at millipoint precision and rejects unknown limited orders',()=>{
   expect(withinLimit(0.1+0.2,'0.300')).toBe(true)
+  expect(withinLimit(workbenchImageEstimate('gpt-image-2','1K'),'3.7')).toBe(false)
   expect(withinLimit(2.001,'2')).toBe(false)
   expect(withinLimit(undefined,'10')).toBe(false)
   expect(withinLimit(1,'2e3')).toBe(false)

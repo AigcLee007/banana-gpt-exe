@@ -1,4 +1,4 @@
-import { getBananaModelCreditsPerImage } from '../../lib/bananaModels'
+import { workbenchImageEstimate } from './approval'
 import { estimateVideoCredits, normalizeVideoParams } from '../../lib/videoModels'
 import { PromptAssistant } from './PromptAssistant'
 import { PlanSources, projectFile } from './PlanSources'
@@ -34,7 +34,7 @@ function estimatePlan(steps: Step[]) {
   let total = 0
   for (const step of steps) {
     if (step.tool === 'image') {
-      const price = getBananaModelCreditsPerImage('gpt-image-2', '1K')
+      const price = workbenchImageEstimate('gpt-image-2', '1K')
       if (price == null) return '图片价格待核对'
       total += price * (step.count ?? 1)
     } else {

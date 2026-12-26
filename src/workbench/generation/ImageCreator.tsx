@@ -1,11 +1,11 @@
-import { uncertainImage, useApproval } from './approval'
+import { uncertainImage, useApproval, workbenchImageEstimate } from './approval'
 import { isSeedream55Model, estimateSeedream55Credits } from '../../lib/seedream55'
 import { MIDJOURNEY_MODEL, isMidjourneyModel, getMidjourneyVersionOptions } from '../../lib/midjourneyVersions'
 import { PromptAssistant } from './PromptAssistant'
 import { compressReferenceImage } from '../../lib/referenceImageCompression'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { loadImage, validateMaskMatchesImage } from '../../lib/canvasImage'
-import { getBananaModelById, getBananaModelCreditsPerImage, getBananaQualityOptions, isNanoBanana3Model } from '../../lib/bananaModels'
+import { getBananaModelById, getBananaQualityOptions, isNanoBanana3Model } from '../../lib/bananaModels'
 import { getImageThumbnail } from '../../lib/db'
 import { ImageQueue, useJobs } from './queue'
 import { getImageReferenceLimit } from '../../lib/midjourneyModels'
@@ -190,7 +190,7 @@ function ImageEditor(props: ImageProps) {
   const mj=isMidjourneyModel(model)
   const needsUpload=model===MIDJOURNEY_MODEL && refs.length>0
   const [allowUpload,setUpload]=useState(false)
-  const credits = isSeedream55Model(model) ? estimateSeedream55Credits(refs.length, 1, tier) : mj?getBananaModelById(model)?.pricePerTaskCredits:getBananaModelCreditsPerImage(model, tier)
+  const credits = isSeedream55Model(model) ? estimateSeedream55Credits(refs.length, 1, tier) : mj?getBananaModelById(model)?.pricePerTaskCredits:workbenchImageEstimate(model, tier)
   const risks=rows.filter(row=>row.prompt===prompt && row.model===model && (uncertainImage(row)||row.remote))
   const duplicate=risks.length>0||localJobs.some(row=>row.prompt===prompt && row.model===model)
   const approval=useApproval([plan,credits,refs,mask,risks.map(r=>r.id).join(','),duplicate],credits==null ? undefined : credits*count)

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { getBananaModelCreditsPerImage } from '../../lib/bananaModels'
 import type { ImageRun } from './imageHistory'
 
 export function uncertainImage(row: ImageRun) {
@@ -13,8 +14,13 @@ export function online() {
   return typeof navigator === 'undefined' || navigator.onLine !== false
 }
 
-// A receipt is not an approval. Restart, a changed quote or another click must
-// never reuse permission to create another billable request.
+// The site charged 0.30 yuan per 1K image in the 2026-12-26 receipt check.
+// Do not round a fee cap down to the one-decimal catalog display.
+export function workbenchImageEstimate(...args: Parameters<typeof getBananaModelCreditsPerImage>) {
+  const price = getBananaModelCreditsPerImage(...args)
+  return args[0] === 'gpt-image-2' && args[1] === '1K' && price === 3.7 ? 3.75 : price
+}
+
 export function withinLimit(estimate: number | undefined, limit: string) {
   if (!limit.trim()) return true
   return (
