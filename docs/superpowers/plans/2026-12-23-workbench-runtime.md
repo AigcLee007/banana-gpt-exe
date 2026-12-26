@@ -1,5 +1,10 @@
 # 艾特智绘桌面执行与权限 Implementation Plan
 
+### 2026-12-26 · P07 Windows 电脑操作与 P06 计费保障
+
+- [x] `905f15f` Windows x64 记事本逐项授权和定向控制，通过真实窗口探针与体验包授权前暂停接管测试，见[记录](../../workbench-p07.md)。
+- [ ] 继续验证人工授权至项目文件保存回读、多屏和缩放、敏感弹窗、辅助进程签名与 Mac TextEdit。
+
 ### 2026-12-26 · 第二阶段，编程执行
 
 - [x] R2/R4 `d2da4c8` 将目录与暂停状态按账户和项目加密保存在本机。切换任务释放当前访问凭证，目标任务保存成功后为其项目重新验证目录和祖先身份。重启自动恢复，路径被替换时要求重新选择。旧版未持久化的绑定首次需重选。
@@ -516,7 +521,7 @@ module.exports = { samePreview }
 
 **新建** `electron/workbench/tools/desktop.cjs`、`native/workbench/windows/WindowAgent.csproj`、`native/workbench/windows/Program.cs`、`native/workbench/macos/Package.swift`、`native/workbench/macos/Sources/WindowAgent/main.swift`。**修改** `build/workbench-binaries.cjs`，按 R4 的安装包边界安装辅助进程。
 
-- [ ] 编写 `src/workbench/runtime/desktop.test.ts`，运行 `npx vitest run src/workbench/runtime/desktop.test.ts`，首轮缺模块。
+- [x] 编写 `src/workbench/runtime/desktop.test.ts`，运行 `npx vitest run src/workbench/runtime/desktop.test.ts`，首轮缺模块。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -532,7 +537,7 @@ it('焦点转移、截图过期、敏感输入全部停止', () => {
 })
 ```
 
-- [ ] 实现单次动作前检查并复跑。此处 `target` 需包含系统进程身份和窗口生命周期，`frame` 为当前观察版本。
+- [x] 实现单次动作前检查并复跑。此处 `target` 需包含系统进程身份和窗口生命周期，`frame` 为当前观察版本。
 
 ```js
 function actionable(permit, live) {

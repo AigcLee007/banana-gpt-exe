@@ -1,5 +1,10 @@
 # 工作台联调、发布与扩展 Implementation Plan
 
+### 2026-12-26 · P07 Windows 电脑操作与 P06 计费保障
+
+- [x] Windows x64 体验目录 159 份文件与核心核验通过。离线 P06、P07 两项通过，原生记事本输入回读与切窗探针通过，见[验证范围](../../workbench-p07.md)。
+- [ ] nativeDesktop 完整验收仍需真实人工审批保存、遮挡与缩放、Mac 双架构、安装及升级证据。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 让每项能力有可复查证据，在不影响旧数据、未结算任务和已发布版本的前提下完成交付。
