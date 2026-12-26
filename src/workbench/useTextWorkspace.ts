@@ -463,7 +463,8 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       let answer = '', lastSave = 0
       const result = await sendTask({ session: owner.session, task: active.id, project: active.project, turn: count,
         accountId: choice.accountId, model: choice.model, mode, documents: mode !== 'chat' && !!options.documents,
-        resume: options.resume ?? null, ...(options.budget && mode !== 'chat' ? { budget: options.budget } : {}), ...(options.code ? { code: options.code } : {}) }, controller.signal, delta => {
+        resume: options.resume ?? null, ...(choice.effort ? { effort: choice.effort } : {}),
+        ...(options.budget && mode !== 'chat' ? { budget: options.budget } : {}), ...(options.code ? { code: options.code } : {}) }, controller.signal, delta => {
         answer += delta
         const save = Date.now() - lastSave >= 500
         if (save) lastSave = Date.now()

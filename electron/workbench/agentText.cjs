@@ -120,6 +120,9 @@ function createAgentText(request, selection) {
       async function post(provider, requestSignal = signal) {
         check()
         pulse()
+        if (toolConfig?.effort && route.protocol === 'responses') {
+          provider.body = { ...provider.body, reasoning: { effort: toolConfig.effort } }
+        }
         let body = JSON.stringify(provider.body)
         if (toolConfig && Buffer.byteLength(body) > 1024 * 1024) throw Error('CONTEXT_LIMIT')
         if (toolConfig && body.includes(key)) throw Error('BAD_REQUEST')

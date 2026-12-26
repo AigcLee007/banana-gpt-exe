@@ -14,8 +14,10 @@ const localReply = text => excerpt(text, 128 * 1024)
 const fields = ['localId', 'session', 'task', 'project', 'accountId', 'turn', 'model', 'mode', 'documents', 'resume']
 function valid(job) {
   const code = !!job && Object.hasOwn(job, 'code')
+  const reasoning = !!job && Object.hasOwn(job, 'effort')
   const priced = !!job && Object.hasOwn(job, 'budget')
-  return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length + Number(code) + Number(priced) &&
+  return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length + Number(code) + Number(priced) + Number(reasoning) &&
+    (!reasoning || ['low', 'medium', 'high'].includes(job.effort)) &&
     (!priced || (job.mode !== 'chat' && validBudget(job.budget))) &&
     (!code || (validGrant(job.code) && (job.mode !== 'chat' || job.code.access === 'read'))) &&
     fields.every(k => Object.hasOwn(job, k)) && [job.localId, job.session, job.task, job.project, job.accountId].every(validLocalId) &&
@@ -219,6 +221,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const route = routes.find(row => row.modelId === model)
       if (!route || (mode === 'chat' ? !route.engines.includes('general') : engine(route) !== mode))
         throw Error('MODEL_UNAVAILABLE')
+      if (job.effort && (route.protocol !== 'responses' || !model.startsWith('gpt-'))) throw Error('BAD_REQUEST')
       if (mode === 'codex' && !core) throw Error('CODEX_UNAVAILABLE')
       const key = selected(accountId)
       if (context && context.key !== key) throw Error('STALE_PROFILE')
@@ -261,7 +264,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const readOnly = context && job.code.access === 'read'
       let summary, lastRead
       const config = {
-        flow, mode, core, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
+        flow, mode, core, effort: job.effort, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
         instructions: `${instructions}\n${context ? coding(job.code.access) : skipProject ?
           '用户要求本次不查阅项目。仅依据对话回答，不要要求用户重新选择或上传文件夹。' :
           '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,

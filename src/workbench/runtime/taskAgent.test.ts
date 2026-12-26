@@ -359,3 +359,14 @@ it('resumes from the newer visible reply if the renderer saved more of the same 
   await conn.submitTask({ ...job, session, accountId, resume: state.id, model: models[2] })
   expect(String(posts().at(-1)![1].body)).toContain('已核对第二项共八份')
 })
+
+it('accepts only explicit supported GPT effort on task submissions', async () => {
+  const { conn, job, posts, replies } = await setup()
+  await expect(conn.submitTask({ ...job, effort: 'medium' })).rejects.toThrow('BAD_REQUEST')
+  const chat = { ...job, model: models[0], mode: 'chat' }
+  await expect(conn.submitTask({ ...chat, effort: 'unbounded' })).rejects.toThrow('BAD_REQUEST')
+  expect(posts()).toHaveLength(0)
+  replies.push(Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '已完成' }] }] }))
+  await conn.submitTask({ ...chat, effort: 'high' })
+  expect(JSON.parse(String(posts()[0][1].body)).reasoning).toEqual({ effort: 'high' })
+})

@@ -27,6 +27,30 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('restores authorized preferences per account and falls back to the configured model', async () => {
+  const select = vi.fn()
+  const options = [
+    { modelId: 'other', displayName: 'Other', protocol: 'messages' },
+    { modelId: 'gpt-default', displayName: 'Default', protocol: 'responses' },
+  ]
+  window.workbench = { textOptions: vi.fn().mockResolvedValue({ accountId: 'id', mask: '***', options }) } as unknown as WorkbenchBridge
+  root = createRoot(host)
+  const load = (key: string) => act(async () => root.render(<TextPicker running={false}
+    session={key} defaults={{ key, model: 'gpt-default' }} select={select} connect={vi.fn()} />))
+  localStorage.setItem('first', 'other')
+  localStorage.setItem('second', 'removed')
+  localStorage.setItem('second.gpt-default', 'high')
+  try {
+    await load('first')
+    expect(select.mock.calls[0][0].model).toBe('other')
+    expect(select.mock.calls[0][0].effort).toBeUndefined()
+    await load('second')
+    expect(select.mock.calls[1][0]).toMatchObject({ model: 'gpt-default', effort: 'high' })
+  } finally {
+    for (const key of ['first', 'second', 'second.gpt-default']) localStorage.removeItem(key)
+  }
+})
+
 it('labels model capabilities supplied by the main process and clears a choice when tools are removed', async () => {
   const choice = { model: 'a', label: '甲', protocol: 'responses' as const, engine: 'codex' as const, accountId: 'user', mask: '***' }
   const select = vi.fn()

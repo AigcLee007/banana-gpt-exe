@@ -56,7 +56,9 @@ export type UndoRequest = { selection: string; runId: string; ids: string[] }
 export type UndoResult = { id: string; path: string; status: 'undone' | 'conflict' | 'skipped' | 'unavailable' | 'unknown' }
 // limit, spent, held and uncertain are micro-yuan. Rates are yuan per million tokens.
 export type AgentBudget = { limit: number; input: number; output: number }
+export type ReasoningEffort = 'low' | 'medium' | 'high'
 export interface TaskSubmission {
+  effort?: ReasoningEffort
   budget?: AgentBudget
   localId: string
   session: string

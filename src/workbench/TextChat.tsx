@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelDescriptor } from './models/selection'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
-import type { TaskMode, TaskProgress, TextTask } from './runtime/contracts'
+import type { ReasoningEffort, TaskMode, TaskProgress, TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
@@ -11,10 +11,11 @@ import { TaskRun, toolLabel, type RunProps } from './TaskRun'
 import './textTimeline.css'
 
 export type TextChoice = { accountId: string; mask: string; model: string; protocol: ModelDescriptor['protocol']; label: string
-  engine?: Exclude<TaskMode, 'chat'>; preview?: boolean; agentOnly?: boolean; coreUnavailable?: boolean }
+  effort?: ReasoningEffort; engine?: Exclude<TaskMode, 'chat'>; preview?: boolean; agentOnly?: boolean; coreUnavailable?: boolean }
 const protocols = { responses: 'Responses', messages: 'Messages', gemini: 'Gemini API' }
 
 type Props = {
+  defaults?: { key: string; model: string }
   chatOnly?: boolean
   running: boolean
   session: string
@@ -23,18 +24,36 @@ type Props = {
   connect: () => void
 }
 
-export function TextPicker({ running, session, choice, select, connect, chatOnly }: Props) {
+const strengths = { low: '低', medium: '中', high: '高' }
+const supportsEffort = (item?: TextChoice) => item?.protocol === 'responses' && item.model.startsWith('gpt-')
+function preference(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+export function TextPicker({ defaults, running, session, choice, select, connect, chatOnly }: Props) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<TextChoice[]>([])
   const [notice, setNotice] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const key = defaults?.key
+  const fallback = defaults?.model
+  function pick(item: TextChoice) {
+    if (key) {
+      try {
+        localStorage.setItem(key, item.model)
+        if (item.effort) localStorage.setItem(key + '.' + item.model, item.effort)
+      } catch { /* Preferences are optional in restricted profiles. */ }
+    }
+    select(item)
+    close()
+  }
   function close() {
     setOpen(false)
     trigger.current?.focus()
   }
   useEffect(() => {
-    if (!open) return
+    if (!open && (!key || choice)) return
     let active = true
     function outside(e: PointerEvent) {
       if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false)
@@ -46,7 +65,18 @@ export function TextPicker({ running, session, choice, select, connect, chatOnly
         model: modelId, label: displayName, protocol, accountId, mask, preview: preview.includes(modelId),
         engine: agents.find(agent => agent.modelId === modelId)?.mode, agentOnly, coreUnavailable,
       }))
-      setRows(next)
+      const available = next.map((item): TextChoice => {
+        if (!key || !supportsEffort(item)) return item
+        const saved = preference(key + '.' + item.model)
+        return { ...item, effort: saved === 'low' || saved === 'high' ? saved : 'medium' }
+      })
+      setRows(available)
+      if (key && !choice && available.length) {
+        const saved = preference(key)
+        const chat = available.filter(item => !item.agentOnly)
+        select(chat.find(item => item.model === saved) ?? chat.find(item => item.model === fallback)
+          ?? chat.find(item => item.model === 'gpt-6.3-astra') ?? chat[0] ?? available[0])
+      }
       if (choice && !next.some(item => item.model === choice.model && item.accountId === choice.accountId &&
         item.engine === choice.engine && item.protocol === choice.protocol && item.preview === !!choice.preview &&
         !!item.agentOnly === !!choice.agentOnly && !!item.coreUnavailable === !!choice.coreUnavailable)) select(undefined)
@@ -58,7 +88,7 @@ export function TextPicker({ running, session, choice, select, connect, chatOnly
         ? '账户或权限已变化，请重新连接后选择模型。' : '无法获取模型，请检查网络后重试。')
     })
     return () => { active = false; document.removeEventListener('pointerdown', outside) }
-  }, [open, choice, select, session, chatOnly])
+  }, [open, choice, select, session, chatOnly, key, fallback])
   useEffect(() => {
     if (open) (menu.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]') ?? menu.current?.querySelector('button'))?.focus()
   }, [open, rows, notice])
@@ -75,15 +105,22 @@ export function TextPicker({ running, session, choice, select, connect, chatOnly
       setRows([])
       setNotice('正在查询模型…')
       setOpen(!open)
-    }}><span className="truncate">{choice?.label ?? '选择模型'}</span><Icon name="down" /></button>
+    }}><span className="truncate">{choice?.label ?? '选择模型'}</span>{key && choice?.effort
+      ? <span className="ats-strength" title="思考强度">{strengths[choice.effort]}</span> : <Icon name="down" />}</button>
     {open && <div ref={menu} className="ats-menu" data-wb="menu" onBlur={event => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) setOpen(false)
     }}>
       {notice && <p role="status">{notice}</p>}
+      {key && choice && supportsEffort(choice) && rows.some(item => item.model === choice.model) &&
+        <div className="ats-efforts" role="radiogroup" aria-label="思考强度">思考强度
+          {(Object.keys(strengths) as ReasoningEffort[]).map(level =>
+            <button key={level} role="radio" aria-checked={choice.effort === level}
+              onClick={() => pick({ ...choice, effort: level })}>{strengths[level]}</button>)}
+        </div>}
       {rows.length > 0 && <p>账户 {rows[0].mask} · 按本次授权显示</p>}
-      {rows.map(item => <button title={item.model} key={item.model} aria-pressed={choice?.model === item.model}
+      {rows.map(item => <button aria-label={item.label} title={item.model} key={item.model} aria-pressed={choice?.model === item.model}
         aria-description={`${protocols[item.protocol]} · ${toolLabel(item.protocol, item.engine)}${item.preview ? ' · 预览' : ''}${item.agentOnly ? ' · 仅智能体' : ''}${item.coreUnavailable ? ' · 核心未就绪' : ''}`}
-        onClick={() => { select(item); close() }}>{item.label}<small aria-hidden="true">
+        onClick={() => pick(item)}>{item.label}<small aria-hidden="true">
           {protocols[item.protocol]}{item.preview ? ' · 预览' : ''}
           <b>{toolLabel(item.protocol, item.engine)}{item.agentOnly && ' · 仅智能体'}{item.coreUnavailable && ' · 核心未就绪'}</b>
         </small></button>)}
