@@ -28,7 +28,7 @@ function engine(route) {
   if (canUseTools(route)) return 'general'
 }
 
-function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo }) {
+function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo, projectAssets, confirmSite }) {
   const running = new WeakMap()
   const sessions = new Map()
   const restoring = new Set()
@@ -110,6 +110,9 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       sessions.set(runId, { localId, selection, stop, code, windowId: frame.windowId })
       activeTasks++
       try {
+        if(request.kind==='site')return await require('./media/siteExport.cjs').exportSite({
+          request,context,frame,check,owner,page:projectAssets,confirm:confirmSite,
+        })
         const call = await localCall(request, context.files)
         check()
         const [, detail, failed] = await code.execute(call, signal)

@@ -48,6 +48,7 @@ export type CodeApproval = { runId: string; approvalId: string; expires: number;
 )
 export type LocalAction = { kind: 'test' | 'check' | 'script'; path: string }
   | { kind: 'edit'; path: string; version: string; text: string }
+  | { kind:'site'; code:string; seconds:number; assets:{id:string;digest:string}[] }
 export type LocalOperation = { selection: string; localId: string }
 export type LocalProgress = Pick<TaskProgress, 'approval' | 'liveCommand'>
 export type LocalResult = { failed: boolean; detail: string }

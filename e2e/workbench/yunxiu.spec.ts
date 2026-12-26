@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { launchOffline } from './offline'
 import { saveDownload } from './saveDownload'
@@ -10,7 +10,7 @@ const clip =
 import type {} from '../../src/workbench/runtime/contracts'
 
 test('Yunxiu homepage with approved stills, five second clip, browser checks, ZIP and cold restart', async ({}, info) => {
-  test.setTimeout(160000)
+  test.setTimeout(200000)
   const root = join(info.project.outputDir, 'spring')
   await mkdir(root, { recursive: true })
   await writeFile(
@@ -181,13 +181,37 @@ test('Yunxiu homepage with approved stills, five second clip, browser checks, ZI
           expect(Buffer.from(files[name]).toString('base64')).toBe([...posters, clip][i])
           report.readableAssets++
         }
-        await button('申请在项目新建 index.html').click()
-        await expect(page.locator('.ats-code-primary').filter({ hasText: '允许本次' })).toBeVisible()
+        await app.evaluate(({ dialog }) => {
+          let attempt = 0
+          dialog.showMessageBox = async (_window, options) => {
+            if (
+              options?.buttons?.join() !== '取消,确认新建四个文件' ||
+              options.defaultId !== 0 ||
+              !options.detail?.includes('film.webm')
+            )
+              throw Error('unapproved')
+            return { response: attempt++ === 0 ? 0 : 1, checkboxChecked: false }
+          }
+        })
+        const write = button('将首页和三份素材写入项目')
+        await write.click()
+        await expect(page.getByText('已取消，没有写入。')).toBeVisible({ timeout: 20000 })
         await expect(readFile(join(root, 'index.html'))).rejects.toMatchObject({ code: 'ENOENT' })
-        await button('允许本次').click()
-        await expect
-          .poll(async () => readFile(join(root, 'index.html'), 'utf8').catch(() => ''), { timeout: 15000 })
-          .toBe(html)
+        await writeFile(join(root, 'film.webm'), 'existing')
+        await write.click()
+        await expect(page.locator('.wb-site strong[role=status]')).toContainText(
+          /变化|冲突|同名|写入结果|核对/,
+          { timeout: 20000 },
+        )
+        expect(await readFile(join(root, 'film.webm'), 'utf8')).toBe('existing')
+        await expect(readFile(join(root, 'hero.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+        await unlink(join(root, 'film.webm'))
+        await write.click()
+        await expect(page.getByText(/已新建首页和三份素材/)).toBeVisible({ timeout: 30000 })
+        for (const name of ['index.html', 'hero.png', 'product.png', 'film.webm']) {
+          expect(await readFile(join(root, name))).toEqual(Buffer.from(files[name]))
+        }
+        await button('关闭计划').click()
         await button('工作台').click()
         await page.getByRole('tab', { name: /^终端/ }).click()
         await button('确认命令').click()

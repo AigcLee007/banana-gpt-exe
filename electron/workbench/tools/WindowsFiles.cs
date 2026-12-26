@@ -76,6 +76,55 @@ static class WindowsFiles {
             Console.WriteLine(identity);
         }
     }
+    // Four create-only files in one transaction. Names never contain folders.
+    static void Site(string file) {
+        var names = new [] { "index", "hero", "product", "film" };
+        var paths = new List<string>();
+        var payloads = new List<byte[]>();
+        long total = 0;
+        foreach (var stem in names) {
+            var name = Console.ReadLine();
+            var formats = stem == "film" ? "mp4 webm ogg quicktime" : stem == "index" ? "html" : "png jpeg webp gif avif";
+            if (!Array.Exists(formats.Split(' '), ext => name == stem + "." + ext)) throw new IOException();
+            var target = Path.Combine(Path.GetDirectoryName(file),name);
+            if (stem == "index" && file != target) throw new IOException();
+            int count = Int32.Parse(Console.ReadLine());
+            total += count;
+            if (count < 1 || total > 129L * 1024 * 1024) throw new IOException();
+            var bytes = new byte[count];
+            int position = 0;
+            while(position < count) {
+                var block = Convert.FromBase64String(Console.ReadLine());
+                if (block.Length == 0 || block.Length > count-position) throw new IOException();
+                Buffer.BlockCopy(block,0,bytes,position,block.Length);
+                position += block.Length;
+            }
+            paths.Add(target);
+            payloads.Add(bytes);
+        }
+        var zero = IntPtr.Zero;
+        using (var tx = CreateTransaction(zero,zero,0,0,0,30000,null)) {
+            if (tx.IsInvalid) throw new TransactionsUnavailable();
+            for (int i=0;i<paths.Count;i++) {
+                using (var h = CreateFileTransacted(paths[i],0xc0000000,FileShare.None,zero,
+                    FileMode.CreateNew,NoFollow,zero,tx,zero,zero)) {
+                    Identity(h,false);
+                    using (var stream = new FileStream(h,FileAccess.ReadWrite))
+                    using (var hash = SHA256.Create()) {
+                        var data = payloads[i];
+                        stream.Write(data,0,data.Length);
+                        stream.Flush(true);
+                        stream.Position=0;
+                        if (stream.Length != data.Length ||
+                            Convert.ToBase64String(hash.ComputeHash(stream)) != Convert.ToBase64String(hash.ComputeHash(data)))
+                            throw new IOException();
+                    }
+                }
+            }
+            if (!CommitTransaction(tx)) throw new IOException();
+            Console.WriteLine("site");
+        }
+    }
     static int Main() {
         var held = new List<SafeFileHandle>();
         try {
@@ -93,7 +142,9 @@ static class WindowsFiles {
                 held.Add(h);
                 if (Identity(h, true) != dirs[k]) return 3;
             }
-            string expected = Console.ReadLine(), digest = Console.ReadLine(), data = Console.ReadLine();
+            string expected = Console.ReadLine();
+            if (expected == "site") { Site(path); return 0; }
+            string digest = Console.ReadLine(), data = Console.ReadLine();
             if (data == null || data.Length > 700000) return 4;
             bool remove = data == "remove";
             Mutate(path, expected, digest, remove ? null : Convert.FromBase64String(data), remove);

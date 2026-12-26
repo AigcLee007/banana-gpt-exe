@@ -94,11 +94,13 @@ async function mutate(bytes, prepare) {
     // Re-read and re-authorize on the main thread after the compiler yields.
     // Do not yield again until the checked request has been handed off.
     const expected = prepare()
-    const input = [Buffer.from(expected.file).toString('base64'), expected.parents, expected.id,
+    const site = Array.isArray(bytes)
+    const input = site ? [Buffer.from(expected.file).toString('base64'), expected.parents, 'site',''].join('\n')
+      : [Buffer.from(expected.file).toString('base64'), expected.parents, expected.id,
       expected.raw ? createHash('sha256').update(expected.raw).digest('base64') : '',
       bytes === null ? 'remove' : bytes.toString('base64'), ''].join('\n')
     return await new Promise((resolve, reject) => {
-      const child = execFile(exe, [], options, (error, stdout) => {
+      const child = execFile(exe, [], site ? {...options,timeout:90000} : options, (error, stdout) => {
         if (!error) return resolve(stdout.trim())
         if (error.code === 6) return reject(Error('CODE_WRITE_DISABLED'))
         if ([2, 3, 4, 5].includes(error.code)) return reject(Error('CODE_WRITE_CONFLICT'))
@@ -106,7 +108,17 @@ async function mutate(bytes, prepare) {
       })
       // An early native refusal can close the pipe before a large write ends.
       child.stdin.on('error', () => {})
-      child.stdin.end(input)
+      if (!site) child.stdin.end(input)
+      else {
+        function* chunks() {
+          yield input
+          for (const { name, data } of bytes) {
+            yield name+'\n'+data.length+'\n'
+            for(let i=0;i<data.length;i+=49152) yield data.subarray(i,i+49152).toString('base64')+'\n'
+          }
+        }
+        require('node:stream').pipeline(require('node:stream').Readable.from(chunks()),child.stdin,()=>{})
+      }
     })
   } finally {
     for (const file of [exe, source]) { try { fs.unlinkSync(file) } catch {} }
@@ -318,7 +330,17 @@ function projectFiles(project, key) {
       deny('CODE_WRITE_UNKNOWN')
     }
   }
-  return { rootId, list, read, search, propose, snapshot, verify, writable: Boolean(native && fs.existsSync(compiler)),
+  async function createSite(entries,check) {
+    function prepare(){
+      check()
+      const targets=entries.map(({name})=>load(name,true))
+      if(targets.some(t=>t.id!=='new'||t.parents!==original))deny('CODE_WRITE_CONFLICT')
+      return targets[0]
+    }
+    prepare()
+    if(await mutate(entries,prepare)!=='site')deny('CODE_WRITE_UNKNOWN')
+  }
+  return { createSite, rootId, list, read, search, propose, snapshot, verify, writable: Boolean(native && fs.existsSync(compiler)),
     // Main-process Git comparison only. Missing and unreadable are different.
     comparison(relative) {
       const file = load(relative, true)

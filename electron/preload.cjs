@@ -7,7 +7,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
     if (process.argv.includes('--aittco-agent-preview')) contextBridge.exposeInMainWorld('desktopWorkbenchPreview', true)
     // Read local bytes only in the isolated world. Verification repeats this read
     // after the main process has acquired the deletion revision for the task.
-    async function readLocal(storage, id, preview, origin) {
+    async function readLocal(storage, id, preview, origin, includeBytes=false) {
       if (!['images', 'media'].includes(storage) || typeof id !== 'string' || !/^[\w-]{1,256}$/.test(id)) return null
       const image = storage === 'images'
       const ownerKey = 'aap:studio-local-owner:' + (image ? 'image:' : 'media:') + id
@@ -82,6 +82,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         const durationMs = image ? null : Math.round(source.duration * 1000)
         if (!allowed() || !width || !height || (!image && !(durationMs > 0 && Number.isSafeInteger(durationMs)))) return null
         const result = { width, height, durationMs, digest, mime: blob.type }
+        if (includeBytes) result.bytes = await blob.arrayBuffer()
         if (preview) {
           const canvas = document.createElement('canvas')
           const scale = Math.min(1, 240 / Math.max(width, height))
@@ -98,9 +99,9 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         URL.revokeObjectURL(url)
       }
     }
-    ipcRenderer.on('workbench:verifyLocal', async (event, { storage, id, origin }) => {
+    ipcRenderer.on('workbench:verifyLocal', async (event, { storage, id, origin, includeBytes }) => {
       const [port] = event.ports
-      try { port.postMessage(await readLocal(storage, id, false, origin).catch(() => null)) }
+      try { port.postMessage(await readLocal(storage, id, false, origin,includeBytes).catch(() => null)) }
       finally { port.close() }
     })
     contextBridge.exposeInMainWorld('workbench', Object.freeze({

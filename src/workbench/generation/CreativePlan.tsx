@@ -21,6 +21,7 @@ import { siteSteps } from './site'
 
 export type Identity = Pick<CreationProps, 'owner' | 'project' | 'session' | 'task'>
 type Props = {
+  writeSite?: import('./SiteDelivery').WriteSite
   write?: (html: string) => void
   identity: Identity
   draft: string
@@ -56,7 +57,7 @@ function estimatePlan(steps: Step[]) {
   return `按默认 GPT Image 2 特价 1K 和 H3 支持时长估算 ${Number(total.toFixed(3))} 积分`
 }
 const empty: Plan = { goal: '', steps: [] }
-export function CreativePlan({ write, identity, draft, choice, queue, launch, selectModel, connect }: Props) {
+export function CreativePlan({ writeSite, write, identity, draft, choice, queue, launch, selectModel, connect }: Props) {
   const [plan, setPlan] = useState(empty)
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
@@ -439,7 +440,7 @@ export function CreativePlan({ write, identity, draft, choice, queue, launch, se
           plan.steps.map(s=>s.tool).join() === 'image,image,video' &&
           <SiteDelivery key={JSON.stringify([siteIds,plan.steps,choice?.accountId,choice?.model])}
             identity={identity} ids={siteIds} seconds={plan.steps[2].seconds ?? 5} goal={plan.goal}
-            page={plan.page} valid={valid} choice={choice} change={page=>setPlan(p=>({...p,page}))}
+            writeSite={writeSite} page={plan.page} valid={valid} choice={choice} change={page=>setPlan(p=>({...p,page}))}
             write={write && (html=>{dialog.current?.close();write(html)})} />}
         <div className="wb-tools">
           {(['image', 'video'] as const).map((tool) => (

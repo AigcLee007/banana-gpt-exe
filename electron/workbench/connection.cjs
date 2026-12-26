@@ -172,6 +172,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
 
   const { agentsFor, ...agent } = createTaskAgent({
     routes, core, previewIds: new Set(candidates.map(row => row.modelId)), selected: id => selectedKey('text', id),
+    projectAssets, confirmSite: options => folder?.confirmSite?.(options),
     confirmUndo: options => folder?.confirmUndo?.(options),
     async authorize(accountId, model, signal) {
       const allowed = await fetchModels(selectedKey('text', accountId), request, signal)

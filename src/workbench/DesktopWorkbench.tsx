@@ -264,6 +264,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         navigate={navigate}
         decorations={identity && active && snapshot && <>
           <CreativePlan
+            writeSite={codeScope?.writable && !folder.paused && !running && !manual.busy && !warning ? manual.run : undefined}
             write={codeScope?.writable && !folder.paused && !running && !manual.busy && !warning
               ? html => { void manual.run({kind:'edit',path:'index.html',version:'new',text:html}).then(result=>useStore.getState().showToast(result.detail)) }
               : undefined}

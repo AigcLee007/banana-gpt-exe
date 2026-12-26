@@ -15,6 +15,8 @@ function command({ kind, path }) {
   return validateCommand({ program: 'node', args })
 }
 function validLocalCode(request) {
+  if(request?.kind==='site')return shape(request,'kind','code','assets','seconds') &&
+    require('./media/siteExport.cjs').validSite(request)
   if (request?.kind === 'edit') {
     return shape(request, 'kind', 'path', 'version', 'text') && safePath(request.path) &&
       typeof request.version === 'string' && /^(new|[a-f0-9]{64})$/.test(request.version) &&

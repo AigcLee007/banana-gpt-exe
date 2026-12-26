@@ -9,6 +9,7 @@ const failure = (detail: string) => ({ failed: true, detail })
 function localError(reason: unknown) {
   const messages: Record<string, string> = {
     PROJECT_UNAVAILABLE: '项目目录已失效，请重新选择。',
+    CODE_WRITE_UNKNOWN: '未能确认写入结果，请先核对项目文件，切勿重复提交。',
     CODE_WRITE_CONFLICT: '文件已变化，请复制需要保留的内容，重新打开文件核对。',
     CODE_LOCAL_EDIT: '仅能完整编辑一页以内、换行一致的 UTF-8 文件。',
     CODE_FILE_UNAVAILABLE: '无法读取文件，请检查相对路径、文件大小和内容。',
@@ -70,7 +71,7 @@ export function LocalTerminal({ manual, disabled }: { manual: ManualCode; disabl
   const [path, setPath] = useState('')
   const unavailable = disabled || manual.busy
   const blocked = unavailable || (kind !== 'test' && !path.trim())
-  const command = manual.kind && manual.kind !== 'edit'
+  const command = manual.kind && manual.kind !== 'edit' && manual.kind !== 'site'
   return <div className="ats-local-terminal">
     <form aria-label="本机运行 Node" onSubmit={event => {
       event.preventDefault()

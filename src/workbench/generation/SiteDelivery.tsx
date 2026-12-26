@@ -4,10 +4,15 @@ import { sendTextInput } from '../../lib/nativeAgent'
 import type { TextChoice } from '../TextChat'
 import type { Identity } from './CreativePlan'
 import { projectFile } from './PlanSources'
+import { filmTimeline } from '../../../electron/workbench/media/site.mjs'
 import { compileSite, starter, programmingRequest } from './site'
 import './site.css'
 
+export type WriteSite = (
+  action: Extract<import('../runtime/contracts').LocalAction, { kind: 'site' }>,
+) => Promise<{ failed: boolean; detail: string }>
 type Props = {
+  writeSite?: WriteSite
   identity: Identity
   ids: string[]
   seconds: number
@@ -34,7 +39,7 @@ async function originals(identity: Identity, ids: string[], signal: AbortSignal)
   if (signal.aborted || files.reduce((n, f) => n + f.size, 0) > 128 * 1024 * 1024) throw Error()
   return files
 }
-type Preview = { html: string; src: string; names: string[]; files: File[] }
+type Preview = { adjusted: boolean; html: string; src: string; names: string[]; files: File[] }
 const widths = [1280, 390]
 async function check(frame: HTMLIFrameElement, width: number, seconds: number) {
   const doc = frame.contentDocument!
@@ -43,15 +48,37 @@ async function check(frame: HTMLIFrameElement, width: number, seconds: number) {
   await Promise.all(Array.from(doc.images, (img) => img.decode()))
   await video.play()
   try {
-    await new Promise((resolve) => setTimeout(resolve, 350))
-    if (!(video.currentTime > 0 && video.videoWidth && Math.abs(video.duration - seconds) < 0.1))
+    if (seconds <= 6) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('片长或播放异常')), 12000)
+        video.addEventListener(
+          'ended',
+          () => {
+            clearTimeout(timer)
+            resolve()
+          },
+          { once: true },
+        )
+      })
+    } else await new Promise((resolve) => setTimeout(resolve, 350))
+    if (!(
+      video.currentTime > 0 &&
+      (seconds > 6 || Math.abs(video.currentTime - seconds) < 0.1) &&
+      video.videoWidth &&
+      Math.abs(video.duration - seconds) < 0.1
+    ))
       throw Error('片长或播放异常')
     if (
       doc.defaultView?.innerWidth !== width ||
       doc.documentElement.scrollWidth > doc.documentElement.clientWidth
     )
       throw Error('页面宽度异常')
-    return '通过 · 两图已解码 · 已播放 ' + video.duration.toFixed(2) + ' 秒短片 · 无横向溢出'
+    return (
+      '通过 · 两图已解码 · ' +
+      (seconds <= 6 ? '完整播放 ' : '试播 ') +
+      video.duration.toFixed(3) +
+      ' 秒短片 · 无横向溢出'
+    )
   } finally {
     video.pause()
     video.currentTime = 0
@@ -63,6 +90,7 @@ export function SiteDelivery(props: Props) {
   const code = props.page ?? starter(goal)
   const [review, setReview] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [receipt, notify] = useState('')
   const [error, warn] = useState('')
   const [preview, setPreview] = useState<Preview>()
   const [checks, report] = useState<Record<number, string>>({})
@@ -80,9 +108,10 @@ export function SiteDelivery(props: Props) {
     urls.current.push(href)
     return href
   }
-  async function run(kind: 'model' | 'preview' | 'export') {
+  async function run(kind: 'model' | 'preview' | 'export' | 'site') {
     if (busy) return
-    if (kind !== 'export') {
+    notify('')
+    if (kind !== 'export' && kind !== 'site') {
       clear()
       setPreview(undefined)
       report({})
@@ -114,11 +143,21 @@ export function SiteDelivery(props: Props) {
         }
         const files = await originals(identity, ids, signal)
         if (signal.aborted) return
+        let adjusted = false
+        if (files[2].type === 'video/mp4') {
+          const input = new Uint8Array(await files[2].arrayBuffer())
+          const timeline = filmTimeline(input, seconds)
+          if (timeline !== input) {
+            adjusted = true
+            files[2] = new File([new Uint8Array(timeline)], 'film.mp4', { type: 'video/mp4' })
+          }
+        }
+        if (signal.aborted) return
         const names = files.map(
           (file, i) => ['hero', 'product', 'film'][i] + '.' + file.type.split('/')[1].split(';')[0],
         )
         const html = compileSite(code, names)
-        if (kind === 'export' && preview) {
+        if ((kind === 'export' || kind === 'site') && preview) {
           const { zipSync, strToU8 } = await import('fflate')
           const entries: Record<string, Uint8Array> = {
             'index.html': strToU8(html),
@@ -136,6 +175,22 @@ export function SiteDelivery(props: Props) {
             entries[names[i]] = bytes
           }
           if (signal.aborted) return
+          if (kind === 'site') {
+            if (!props.writeSite) throw Error()
+            const assets = await Promise.all(
+              names.map(async (name, i) => {
+                const hash = await crypto.subtle.digest('SHA-256', new Uint8Array(entries[name]))
+                return {
+                  id: ids[i],
+                  digest: Array.from(new Uint8Array(hash), (x) => x.toString(16).padStart(2, '0')).join(''),
+                }
+              }),
+            )
+            if (signal.aborted) return
+            const result = await props.writeSite({ kind: 'site', code, seconds, assets })
+            if (!signal.aborted) notify(result.detail)
+            return
+          }
           const a = document.createElement('a')
           a.href = url(
             new Blob([new Uint8Array(zipSync(entries, { level: 0 }))], { type: 'application/zip' }),
@@ -146,7 +201,7 @@ export function SiteDelivery(props: Props) {
           setTimeout(() => URL.revokeObjectURL(href), 30000)
           return
         }
-        setPreview({ html, names, files, src: compileSite(code, files.map(url), true) })
+        setPreview({ adjusted, html, names, files, src: compileSite(code, files.map(url), true) })
       })
     } catch {
       if (!signal.aborted)
@@ -223,6 +278,7 @@ export function SiteDelivery(props: Props) {
               </button>
             ))}
           </div>
+          {preview.adjusted && <p>原片略长，网页副本已调整 MP4 播放时间线至 {seconds} 秒，项目原片不变。</p>}
           {widths.map((w, i) => (
             <div key={w}>
               <p role="status">
@@ -271,6 +327,11 @@ export function SiteDelivery(props: Props) {
                 <button disabled={busy} onClick={() => run('export')}>
                   导出首页与素材 ZIP
                 </button>
+                {props.writeSite && (
+                  <button disabled={busy} onClick={() => run('site')}>
+                    将首页和三份素材写入项目
+                  </button>
+                )}
                 {write && (
                   <button disabled={busy} onClick={() => write(preview.html)}>
                     申请在项目新建 index.html
@@ -278,8 +339,8 @@ export function SiteDelivery(props: Props) {
                 )}
               </div>
               <p>
-                解压后打开 index.html。单独新建首页时，请将压缩包中的 {preview.names.join('、')}{' '}
-                放在首页同目录。
+                {receipt && <strong role="status">{receipt}</strong>}解压后打开
+                index.html。单独新建首页时，请将压缩包中的 {preview.names.join('、')} 放在首页同目录。
               </p>
             </>
           )}

@@ -74,6 +74,15 @@ function getConnection() {
     stopLocalCheck()
   }, folder: {
     userData: app.getPath('userData'),
+    async confirmSite({label,files}) {
+      if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
+      const {response}=await dialog.showMessageBox(mainWindow,{
+        type:'question',title:'导出静态官网',buttons:['取消','确认新建四个文件'],defaultId:0,cancelId:0,
+        message:`在「${label}」根目录新建首页和素材？`,
+        detail:files.join('\n')+'\n\n遇到同名文件将整组停止，不会覆盖。导出不计费，不会发布到网络。导出的副本不纳入代码撤销。'
+      })
+      return response===1
+    },
     async confirmUndo({ label, files, conflicts }) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
       const { response } = await dialog.showMessageBox(mainWindow, {
