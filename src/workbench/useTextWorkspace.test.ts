@@ -45,7 +45,7 @@ async function mount(data: WorkspaceData | null = null, progress: TaskProgress |
 }
 afterEach(() => { delete window.workbench })
 
-it('binds an explicit coding grant to this selection, never sends it in chat and preserves local review after stop', async () => {
+it('binds an explicit edit grant to this selection, never sends it in chat and preserves local review after stop', async () => {
   const { root, chooseProject, submitAgentText, releaseProject, saveWorkspace } = await mount()
   const project = { label: '算术示例', selection: crypto.randomUUID(), writable: true, terminal: true }
   chooseProject.mockResolvedValueOnce(project).mockRejectedValueOnce(Error('PROJECT_UNAVAILABLE'))
@@ -228,13 +228,18 @@ it.each(['🌱春茶', '改写'])('saves skipped frames from the acknowledged of
   }
 })
 
-it('keeps folder labels out of snapshots, clears on stop and ignores results after task switch', async () => {
+it('keeps the folder on stop, unbinds only on request and ignores late picker results', async () => {
   const { root, chooseProject, releaseProject, leaveWorkspace, saveWorkspace } = await mount()
   await act(async () => state.changeFolder())
   expect(state.folder.label).toBe('茶社')
   await act(async () => state.stop())
+  expect(releaseProject).not.toHaveBeenCalled()
+  expect(state.folder.label).toBe('茶社')
+  expect(state.folders.get('local')).toBe('茶社')
+  await act(async () => state.changeFolder(true))
   expect(releaseProject).toHaveBeenCalledWith('local', state.active!.id)
   expect(state.folder.label).toBe('')
+  expect(state.folders.has('local')).toBe(false)
   let resolve!: (value: { label: string }) => void
   chooseProject.mockReturnValueOnce(new Promise(done => { resolve = done }))
   await act(async () => { void state.changeFolder() })
@@ -244,6 +249,74 @@ it('keeps folder labels out of snapshots, clears on stop and ignores results aft
   expect(JSON.stringify(saveWorkspace.mock.calls)).not.toContain('茶社')
   act(() => root.unmount())
   expect(leaveWorkspace).toHaveBeenCalledWith('local')
+})
+
+it('waits for an acknowledged task switch, drops late restores and refreshes read access only on selection changes', async () => {
+  const { root, saveWorkspace, submitAgentText } = await mount()
+  const first = state.active!.id
+  const project = { label: '工作台', selection: 'current', writable: true, terminal: true }
+  let saved!: () => void, activated!: (value: typeof project) => void
+  const restore = vi.fn().mockReturnValueOnce(new Promise(resolve => { activated = resolve })).mockResolvedValue(project)
+  window.workbench!.restoreProject = restore
+  saveWorkspace.mockReturnValueOnce(new Promise(resolve => { saved = () => resolve(undefined) }))
+  await act(async () => state.create('second', '第二个'))
+  expect(state.folder.busy).toBe(true)
+  expect(restore).not.toHaveBeenCalled()
+  await act(async () => saved())
+  expect(restore).toHaveBeenCalledWith('local', state.active!.id)
+  await act(async () => state.draft('读取项目'))
+  await act(async () => state.send(choice))
+  expect(submitAgentText).not.toHaveBeenCalled()
+  await act(async () => state.select(first))
+  await act(async () => activated({ ...project, label: '旧项目', selection: 'old' }))
+  expect(state.folder).toMatchObject({ ...project, busy: false })
+  expect([...state.folders]).toEqual([['local', project.label]])
+  await act(async () => state.draft('介绍一下项目'))
+  submitAgentText.mockResolvedValue({ text: '已读取' })
+  const code = { selection: 'current', access: 'read' as const }
+  await act(async () => state.send(choice, { code }))
+  expect(submitAgentText.mock.calls[0][0]).toMatchObject({ code, mode: 'chat', documents: false, task: first })
+  expect(restore).toHaveBeenCalledTimes(2)
+  const toggle = window.workbench!.setProjectReading = vi.fn()
+    .mockResolvedValueOnce({ ...project, selection: 'new', paused: true })
+    .mockResolvedValueOnce({ ...project, selection: 'again' })
+  await act(async () => state.setProjectReading(false))
+  expect(toggle).toHaveBeenCalledWith('local', first, { enabled: false, selection: 'current' })
+  await act(async () => state.draft('再看一次'))
+  await act(async () => state.send(choice, { code: { ...code, selection: 'new' } }))
+  await act(async () => state.setProjectReading(true))
+  expect(state.folder.paused).toBe(false)
+  await act(async () => state.send(choice, { code }))
+  expect(submitAgentText).toHaveBeenCalledTimes(1)
+  expect(state.active!.draft).toBe('再看一次')
+  act(() => root.unmount())
+})
+
+it('opens a folder once, preserves a custom name, and returns to the latest unarchived conversation', async () => {
+  const { root, chooseProject, submitAgentText } = await mount()
+  const picked = { id: 'folder-id', label: '茶社' }
+  const selection = { label: '茶社', selection: 'one', writable: false, terminal: false }
+  window.workbench!.openFolderProject = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(picked)
+  window.workbench!.restoreProject = vi.fn().mockResolvedValue(selection)
+  await act(async () => state.rename('project', 'local', '茶社'))
+  await act(async () => { expect(await state.openFolderProject()).toBe(false) })
+  expect(state.active!.project).toBe('local')
+  await act(async () => { expect(await state.openFolderProject()).toBe(true) })
+  expect(state.snapshot!.projects[1].name).toBe('茶社 (2)')
+  expect(state.folder).toMatchObject(selection)
+  await act(async () => state.rename('project', picked.id, '手动命名'))
+  await act(async () => state.create(picked.id))
+  const recent = state.active!.id
+  await act(async () => state.draft('保留草稿'))
+  await act(async () => state.projectAction(picked.id, 'archive'))
+  expect(state.active!.project).toBe('local')
+  await act(async () => { await state.openFolderProject() })
+  expect(state.snapshot!.projects).toHaveLength(2)
+  expect(state.snapshot!.projects[1]).toMatchObject({ name: '手动命名', archived: false })
+  expect(state.active).toMatchObject({ id: recent, draft: '保留草稿' })
+  expect(chooseProject).not.toHaveBeenCalled()
+  expect(submitAgentText).not.toHaveBeenCalled()
+  act(() => root.unmount())
 })
 
 it('sends only the sanitized draft and retries unsaved metadata with a full save', async () => {

@@ -1,4 +1,7 @@
 #atstudio .ats-label .ats-tree-search { margin-left: auto; padding: 4px 6px; font-size: var(--xs); }
+#atstudio .ats-nav .ats-open-folder { flex: none; min-height: 32px; padding: 4px 8px; font-size: var(--sm); color: var(--ac); }
+#atstudio .ats-nav .ats-open-folder:disabled { color: var(--mute); }
+#atstudio .ats-tree .ats-project[data-folder] .ats-n > i:first-child { color: var(--ac); }
 #atstudio .ats-label .ats-tree-search + .ats-tree-search { margin-left: 0; }
 #atstudio .ats-tree-search[aria-expanded="true"] { color: var(--ac); }
 #atstudio .ats-tree-filters { padding: 2px 6px 6px; font-size: var(--xs); color: var(--mute); }
@@ -14,3 +17,11 @@
 #atstudio .ats-tree-count[data-running="true"] { color: var(--ac); font-weight: 600; }
 #atstudio .ats-tree-count[data-running="true"]::before { content: "• "; }
 #atstudio .ats-tree .ats-recents .ats-tree-filters small { max-width: none; }
+@container studio (max-width: 1280px) {
+  #atstudio .ats-nav > .ats-label { white-space: nowrap; padding-left: 4px; }
+  #atstudio .ats-nav > .ats-label .ats-tree-search { padding: 4px 2px; }
+  #atstudio .ats-nav > .ats-label .ats-icon { width: 24px; }
+  #atstudio .ats-tree .ats-project .ats-n { gap: 4px; padding: 0 2px 0 4px; }
+  #atstudio .ats-tree .ats-project .ats-n > i:last-child,
+  #atstudio .ats-tree .ats-project .ats-tree-count[data-running="false"] { display: none; }
+}

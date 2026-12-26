@@ -11,6 +11,9 @@ function matchesTask(task: TextTask, keyword: string) {
 }
 type Props = {
   data: WorkspaceData
+  folders?: ReadonlyMap<string, string>
+  openFolder?: () => void
+  folderBusy?: boolean
   select: (id: string) => void
   create: (project: string, name?: string) => void
   rename: (kind: Kind, id: string, name: string) => void
@@ -18,7 +21,7 @@ type Props = {
   projectAction: (id: string, action: ProjectAction) => void
 }
 
-export function ProjectTree({ data, select, create, rename, archive, projectAction }: Props) {
+export function ProjectTree({ data, folders, openFolder, folderBusy, select, create, rename, archive, projectAction }: Props) {
   const [editing, setEditing] = useState<{ kind: Kind; id?: string }>()
   const [actions, setActions] = useState('')
   const [name, setName] = useState('')
@@ -60,7 +63,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
   }
   const results = visible.flatMap(project => {
     const all = groups.get(project.id) ?? []
-    const match = project.name.toLowerCase().includes(keyword)
+    const match = project.name.toLowerCase().includes(keyword) || folders?.get(project.id)?.toLowerCase().includes(keyword)
     const tasks = !filtering ? all : all.filter(t => {
       if (!match && !matchesTask(t, keyword)) return false
       if (filter === '草稿') return !!t.draft.trim()
@@ -104,8 +107,14 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
       }}>{expandAll ? '展开全部' : '收起全部'}</button>}
       <button className="ats-tree-search" aria-expanded={search !== undefined}
         onClick={() => changeSearch(search === undefined ? '' : undefined)}>{search === undefined ? '搜索' : '退出搜索'}</button>
-      <button className="ats-icon" aria-label="新建项目" onClick={() => edit('project')}><Icon name="plus" /></button>
+      <button className="ats-icon" aria-label="新建项目" title="新建空白项目分组" onClick={() => edit('project')}><Icon name="plus" /></button>
     </div>
+    {openFolder && <button className="ats-n ats-open-folder" disabled={folderBusy}
+      title="打开本机文件夹，在项目中直接对话" onClick={() => {
+        setEditing(undefined)
+        changeSearch()
+        openFolder()
+      }}><Icon name="fopen" />打开项目文件夹</button>}
     {search !== undefined && <div className="ats-tree-filters">
       <input autoFocus type="search" aria-label="搜索项目或任务" placeholder="项目、任务、草稿或对话" value={search}
         onChange={e => changeSearch(e.target.value)} onKeyDown={e => {
@@ -143,6 +152,7 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
     <div className="ats-tree" onKeyDown={e => { if (e.key === 'Escape') setActions('') }}>
       {results.map(({ project, tasks, all }) => {
         const expanded = !folded.includes(project.id)
+        const folder = folders?.get(project.id)
         const menu = `project:${project.id}`
         const runningCount = all.filter(t => t.turns.at(-1)?.status === 'running').length
         const drafts = all.filter(t => t.draft.trim()).length
@@ -151,9 +161,18 @@ export function ProjectTree({ data, select, create, rename, archive, projectActi
         const reason = runningCount ? '请先停止项目中的生成' :
           visible.length === 1 ? '至少保留一个项目' : ''
         return <div key={project.id}>
-          <div className="ats-project">
-            <button className="ats-n" title={project.name} aria-description={summary} aria-expanded={expanded} onClick={() => setFolded(expanded
-              ? [...folded, project.id] : folded.filter(id => id !== project.id))}>
+          <div className="ats-project" data-folder={!!folder || undefined}>
+            <button className="ats-n" title={folder ? `${project.name} · 本机文件夹 ${folder}` : project.name}
+              aria-description={summary} aria-expanded={expanded} onClick={() => {
+                if (folder && project.id !== activeProject && !filtering) {
+                  const latest = all.reduce<TextTask | undefined>((recent, task) =>
+                    !recent || (task.opened ?? 0) > (recent.opened ?? 0) ? task : recent, undefined)
+                  if (latest) open(latest)
+                  else create(project.id)
+                  return
+                }
+                setFolded(expanded ? [...folded, project.id] : folded.filter(id => id !== project.id))
+              }}>
               <Icon name={project.pinned ? 'pin' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
               <small className="ats-tree-count" aria-hidden="true" title={summary} data-running={!!runningCount}>
                 {filtering ? `${tasks.length}/${all.length}` : all.length}

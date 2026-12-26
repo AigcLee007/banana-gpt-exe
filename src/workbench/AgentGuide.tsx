@@ -9,14 +9,14 @@ export function AgentGuide({ connected, hasDraft, useExample }: {
     <header><Icon name="agent" />智能体预览</header>
     <h2>从一条任务开始</h2>
     <ol>
-      <li><strong>选择工具模型</strong>
-        <p>连接后，模型菜单会标明 Codex App Server、Claude 或 Gemini 工具能力。可用线路取决于本站授权。</p>
+      <li><strong>在项目里直接提问</strong>
+        <p>点击左侧「打开项目文件夹」，选择模型后就能问「这个项目怎么启动？」。新对话会沿用这个文件夹。</p>
       </li>
-      <li><strong>切换到智能体</strong>
-        <p>让模型列出计划、执行并核对结果。需要项目资料时，请在「素材」中添加文字文件，并在发送前勾选本轮授权。</p>
+      <li><strong>查看读取结果</strong>
+        <p>普通文字模型会收到相关摘录。支持工具的模型还能查找文件、查看代码和 Git 差异。回复旁会显示读过的文件。</p>
       </li>
-      <li><strong>跟踪执行进度</strong>
-        <p>在回复中查看步骤和工具结果。中断后可选择其他模型，点击「继续本轮」。</p>
+      <li><strong>需要修改时再切换到智能体</strong>
+        <p>选择支持工具的模型和「编程执行」。写入或运行命令前会逐次确认。中断后可点击「继续本轮」。</p>
       </li>
     </ol>
     {connected && <div>
@@ -26,6 +26,6 @@ export function AgentGuide({ connected, hasDraft, useExample }: {
       </button>
       <small>{hasDraft ? '已保留当前草稿，清空后可填入示例。' : '只填入草稿，确认后再发送。'}</small>
     </div>}
-    <small>编程时在「变更」选择项目目录，再授予本轮权限。写入和命令逐次确认。普通智能体最多 9 次模型请求，授权目录后最多 17 次，按本站规则计费。</small>
+    <small>点击对话下方的文件夹可暂停读取。工具按次计费，普通智能体最多 9 次模型请求，带项目工具时最多 17 次。</small>
   </section>
 }

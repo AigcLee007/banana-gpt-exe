@@ -31,6 +31,8 @@ type Props = {
   text?: {
     label?: string
     status: string
+    folderStatus?: string
+    folderHint?: string
     running: boolean
     agent?: boolean
     ready?: boolean
@@ -75,6 +77,9 @@ export function Workbench(props: Props) {
     setSplit(saved && Number.isFinite(saved.split) ? clamp(saved.split) : 49.2)
     setLoadedKey(props.layoutKey)
   }, [props.layoutKey])
+  useEffect(() => {
+    if (props.folder) setView(current => current === 'focus' ? 'both' : current)
+  }, [props.folder, props.resumeKey])
   useEffect(() => {
     if (!props.layoutKey || loadedKey !== props.layoutKey) return
     try { localStorage.setItem(props.layoutKey, JSON.stringify({ panel, view, collapsed, split })) }
@@ -212,7 +217,7 @@ export function Workbench(props: Props) {
               <Icon name="panel" />
             </button>
             <Icon name="folder" />
-            <span>{props.project}</span>
+            <span className="truncate ats-project-name" title={props.project}>{props.project}</span>
             <em>/</em>
             <strong className="truncate">{props.title}</strong>
             {props.branch && (
@@ -353,11 +358,10 @@ export function Workbench(props: Props) {
                             setMenu(null)
                           }}>智能体</button>
                           {props.folder !== undefined && <button onClick={() => {
-                            props.text?.onMode?.(true)
                             open('changes')
                             setMenu(null)
-                          }}><Icon name="code" />编程 · 打开项目</button>}
-                          <p>智能体可规划步骤、查资料和编程。项目目录按轮授权，多次请求按本站规则计费。</p>
+                          }}><Icon name="code" />管理项目文件夹</button>}
+                          <p>对话可直接读项目。需要修改文件或运行命令时，切换到智能体并选择编程执行。</p>
                         </>}
                         <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>
                       </>
@@ -366,16 +370,17 @@ export function Workbench(props: Props) {
                 )}
               </div>
               <div className="ats-context" data-wb="context">
-                <button disabled>
+                <button disabled title={props.text?.status}>
                   <Icon name="shield" />
-                  <span>{props.text?.status ?? (props.connectFirst ? '草稿保留在本机' : props.branch ? '默认权限' : '仅转交草稿')}</span>
-                  <Icon name="down" />
+                  <span className="truncate">{props.text?.status ?? (props.connectFirst ? '草稿保留在本机' : props.branch ? '默认权限' : '仅转交草稿')}</span>
                 </button>
                 <span className="ats-gap" />
                 {props.folder !== undefined ? (
-                  <button className="ats-folder-link" title={props.folder || '选择项目目录'} onClick={() => open('changes')}>
+                  <button className="ats-folder-link" title={props.text?.folderHint ? `${props.folder} · ${props.text.folderHint}` : '选择项目目录'}
+                    onClick={() => open('changes')}>
                     <Icon name={props.folder ? 'fopen' : 'folder'} />
                     <span className="truncate">{props.folder || '项目目录'}</span>
+                    {props.text?.folderStatus && <small>{props.text.folderStatus}</small>}
                   </button>
                 ) : <><Icon name="laptop" />本地工作区</>}
               </div>

@@ -1444,7 +1444,7 @@ html:has(#root > #atstudio) {
 #atstudio .ats-tree { overflow: auto; min-height: 92px; scrollbar-width: thin; }
 #atstudio .ats-project { display: flex; align-items: center; }
 #atstudio .ats-project .ats-icon { flex: none; width: 24px; height: 24px; color: var(--mute); }
-#atstudio .ats-project .ats-n { padding-right: 4px; }
+#atstudio .ats-project .ats-n { flex: 1; min-width: 0; padding-right: 4px; }
 #atstudio .ats-pages small { margin-left: auto; padding: 0 6px; color: var(--ac); font-size: 11px; flex: none; }
 #atstudio .ats-create {
   background: var(--bg);
@@ -1475,12 +1475,17 @@ html:has(#root > #atstudio) {
 #atstudio .ats-project .ats-n i[data-i='pin'] { color: var(--ac); }
 #atstudio .ats-tree .ats-recents small { flex-shrink: 0; margin-left: auto; max-width: 45%; color: var(--mute); font-size: 11px; }
 @media (hover: hover) {
-  #atstudio .ats-tree :is(.ats-project, .ats-task-row):not(:hover, :focus-within) > .ats-icon {
+  #atstudio .ats-tree .ats-task-row:not(:hover, :focus-within) > .ats-icon {
     margin-left: -24px;
     opacity: 0;
   }
 }
-#atstudio .ats-context .ats-folder-link { max-width: 42%; color: var(--ac); padding: 3px 6px; }
+#atstudio .ats-top .ats-project-name { max-width: 25%; }
+#atstudio .ats-context > button { min-width: 0; }
+#atstudio .ats-context .ats-folder-link { max-width: 56%; flex: 0 0 auto; color: var(--ac); padding: 3px 6px; }
+#atstudio .ats-context .ats-folder-link small { flex: none; color: var(--sub); font-size: inherit; }
+#atstudio .ats-empty h2 { overflow-wrap: anywhere; }
+#atstudio .ats-save-warning button { padding: 4px 8px; color: var(--ac); }
 #atstudio .ats-folder-panel { flex: none; min-width: 0; margin: 3%; border: 1px solid var(--line); padding: 3.5%; border-radius: 14px; background: var(--soft); }
 #atstudio .ats-code-changes { margin-bottom: 0; }
 #atstudio .ats-code-changes strong { margin-left: auto; white-space: nowrap; }

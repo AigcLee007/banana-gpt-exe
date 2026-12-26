@@ -240,7 +240,7 @@ export function Connection({ bridge, onChange, onClose }: Props) {
             <p>{report.authorized ? '请在工作台输入框选择可用文本模型。其他原生线路尚未核验。' : '当前密钥没有可用模型。'}</p>
           )}
           {report.previewNames && <p>{report.previewNames.length
-            ? `已授权的预览线路有 ${report.previewNames.join('、')}。请关闭此面板，在输入框下方选择模型并切换到智能体。`
+            ? `已授权的预览线路有 ${report.previewNames.join('、')}。关闭此面板后，在输入框下方选择模型即可提问。`
             : '账户没有授权的智能体预览线路。可在输入框下方查看对话模型。'}</p>}
         </section>
       )}

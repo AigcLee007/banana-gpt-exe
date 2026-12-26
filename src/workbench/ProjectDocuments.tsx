@@ -76,7 +76,7 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
       <button disabled={library.busy} onClick={() => library.combine('image', create)}>组合为图片提示词与参考图</button>
       <button disabled={library.busy} onClick={() => library.combine('video', create)}>组合为视频提示词与首帧</button>
     </div>}
-    <h3>项目文件 · {entries.length} / 40</h3>
+    <h3>素材库文字资料 · {entries.length} / 40</h3>
     <input hidden ref={input} type="file" aria-label="导入项目文件" accept=".txt,.md,.csv,.json" onChange={e=>{
       const file = e.target.files?.[0]
       e.target.value = ''
@@ -86,7 +86,8 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
       <button disabled={pending || entries.length >= 40} onClick={()=>input.current?.click()}>添加文本文件</button>
       <button disabled={pending} onClick={()=>void refresh()}>刷新文件</button>
     </div>
-    <p>TXT、MD、CSV、JSON · UTF-8 · 每份最多 128 KB。副本保存在本机。加入草稿后可随消息发送，也可单独授权智能体在本轮查阅并向模型发送资料。</p>
+    <p>已打开的项目文件夹可直接提问，无需在这里导入。额外资料保留在本机，可加入草稿或允许智能体本轮查阅并发给模型。</p>
+    <p>TXT、MD、CSV、JSON · UTF-8 · 每份最多 128 KB。</p>
     {error && <small role="alert">{error}</small>}
     {!!entries.length && !rows.length && <small role="status">没有匹配的项目文件</small>}
     {rows.map(item=>{

@@ -179,7 +179,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline, revi
         })}
         {!!groups.size && <p>只撤销版本仍然匹配的工作台修改。遇到冲突会保留当前内容，不操作 Git 暂存区。</p>}
         {review.data?.truncated && <p>当前仅展示最近部分记录，请核对实际文件。</p>}
-        {review.data?.spaceLow && <p className="ats-code-warn">当前任务的编程记录已接近 64 MiB。请先核对改动，新建任务后可重新选择目录继续。</p>}
+        {review.data?.spaceLow && <p className="ats-code-warn">当前任务的编程记录已接近 64 MiB。请先核对改动，在本项目新建任务后继续。</p>}
       </section>
       {review.data && <GitReview git={review.data.git} />}
     </>}
