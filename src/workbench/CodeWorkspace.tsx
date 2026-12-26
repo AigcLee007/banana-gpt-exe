@@ -37,7 +37,7 @@ export function useCodeReview(scope: CodeScope | undefined, progress: TaskProgre
     }
   }, [session, task, selection])
   // Reload once after each operation, never once per output chunk or token.
-  const completed = progress?.code ? progress.activity.filter(a => a.name === 'edit_file' || a.name === 'run_command' || a.name === 'project_command').length : 0
+  const completed = progress?.code ? progress.activity.filter(a => a.name === 'edit_file' || a.name === 'run_command' || a.name === 'project_command' || a.name === 'workspace_command').length : 0
   const runState = progress?.code ? `${progress.id}/${running}/${completed}` : ''
   useEffect(() => {
     if (!selection) { setSnapshot(undefined); return }
@@ -224,6 +224,50 @@ function Command({ item, first, stop }: {
   </details>
 }
 
+function HostConsole({ scope, token }: { scope: CodeScope; token: string }) {
+  const [line, setLine] = useState('')
+  const [state, setState] = useState({ running: false, stdout: '', stderr: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const seq = useRef(0)
+  const output = useRef<HTMLPreElement>(null)
+  const { session, task } = scope
+  const update = useCallback(async (action: 'open' | 'close' | 'read' | 'input', text = '') => {
+    const id = ++seq.current
+    if (action !== 'read') setBusy(true)
+    try {
+      const data = await window.workbench!.projectService(session, task,
+        action === 'input' ? { action, token, line: text } : { action, token })
+      if (id !== seq.current) return
+      setState(data)
+      setError(false)
+      if (action === 'input') setLine('')
+    } catch { if (id === seq.current) setError(true) }
+    finally { if (action !== 'read') setBusy(false) }
+  }, [session, task, token])
+  useEffect(() => { void update('read') }, [update])
+  useEffect(() => {
+    if (busy || !state.running) return
+    const timer = setTimeout(() => void update('read'), 850)
+    return () => clearTimeout(timer)
+  }, [busy, state, update, error])
+  useEffect(() => {
+    if (output.current) output.current.scrollTop = output.current.scrollHeight
+  }, [state.stdout, state.stderr])
+  return <div>
+    <div className="ats-code-row"><strong>本机 CMD</strong>
+      <button disabled={busy} onClick={() => void update(state.running ? 'close' : 'open')}>
+        {state.running ? '停止终端' : '打开交互终端'}</button></div>
+    {error && <small role="alert">操作失败，请检查授权和输入。请勿输入密钥。</small>}
+    {(state.running || state.stdout || state.stderr) && <pre ref={output} className="ats-console">{displayedText(state.stdout + '\n' + state.stderr)}</pre>}
+    {state.running && <form className="ats-code-row" onSubmit={e => { e.preventDefault(); if (line && !busy) void update('input', line) }}>
+      <input aria-label="本机命令" autoComplete="off" spellCheck={false} style={{ minWidth: 0, flex: 1 }}
+        value={line} maxLength={1024} readOnly={busy} onChange={e => setLine(e.target.value)} placeholder="输入命令或答复，勿输入密钥" />
+      <button disabled={!line || busy}>发送到终端</button>
+    </form>}
+  </div>
+}
+
 function ProjectService({ scope, token }: { scope: CodeScope; token: string }) {
   const [service, setService] = useState<{ port: number; running: boolean; stdout: string; stderr: string }>()
   const [error, setError] = useState(false)
@@ -246,7 +290,7 @@ function ProjectService({ scope, token }: { scope: CodeScope; token: string }) {
     return () => { current = false; clearTimeout(timer) }
   }, [session, task, token, stopping])
   return <div>
-    <p>智能体可直接安装依赖、执行 npm、Node 和本地 Git 命令。命令修改不纳入文件撤销。</p>
+    <p>允许 PowerShell、CMD、npm、pnpm、Yarn 与 Git。命令修改不纳入文件撤销。</p>
     {error ? <p role="alert">无法读取服务状态，请检查授权。</p> : service?.running ?
       <div className="ats-code-row"><code>http://127.0.0.1:{service.port}</code>
         <button disabled={stopping} onClick={() => setStopping(true)}>停止项目服务</button></div>
@@ -264,7 +308,7 @@ export function CodeTerminal({ scope, review, progress, running, stop, draft, ma
   return <section className="ats-code-workspace ats-code-terminal" aria-label="项目终端">
     <h3><Icon name="term" />项目终端 <small><bdi>{displayedText(scope.label)}</bdi> · {hostToken ? '本机终端' : '隔离副本'}</small>
       <button aria-label="刷新终端" disabled={review.busy} onClick={() => void review.refresh()}><Icon name="refresh" /></button></h3>
-    {hostToken && <ProjectService token={hostToken} scope={scope} />}
+    {hostToken && <><ProjectService token={hostToken} scope={scope} /><HostConsole key={hostToken} token={hostToken} scope={scope} /></>}
     <p>{scope.terminal ? '下方手动操作在隔离副本中运行 Node 脚本、语法检查和测试。每次需确认，副本不含依赖目录，不回写项目。'
       : '当前环境不能启动 Windows 隔离终端。'}</p>
     {manual && scope.terminal && <LocalTerminal manual={manual} disabled={running} />}

@@ -370,7 +370,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               ['edit', '请求批准', '修改文件和运行命令前逐次询问'],
               ['assist', '帮我批准', '自动批准新建小型文本、隔离测试和语法检查'],
               ['full', '完全访问权限', '项目写入与隔离命令免确认'],
-              ['host', '完全访问 · 本机终端', '可信项目专用 · 安装、构建、启动和本地 Git'],
+              ['host', '完全访问 · 本机终端', '可信项目专用 · PowerShell、CMD 和多包开发'],
             ] as const).map(([level, label, hint]) =>
               <button key={level} data-policy={level} aria-pressed={code?.access === 'edit' && (policy ?? 'edit') === level}
                 disabled={!!unavailable || (level === 'host' && !codeScope?.terminal) || folder.busy || manual.busy || authorizing || running} onClick={() => void access(level)}>

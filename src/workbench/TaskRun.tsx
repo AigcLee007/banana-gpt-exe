@@ -6,7 +6,7 @@ const actions: Record<string, string> = {
   update_plan: '更新计划', calculate: '计算', inspect_text: '检查文字', search_history: '查询历史', read_history: '阅读历史',
   list_documents: '列出资料', search_documents: '检索资料', read_document: '阅读资料',
   list_project: '列出目录', search_project: '搜索项目', read_file: '读取文件',
-  git_diff: '审阅 Git', edit_file: '编辑文件', run_command: '运行命令', project_command: '本机终端',
+  git_diff: '审阅 Git', edit_file: '编辑文件', run_command: '运行命令', project_command: '本机终端', workspace_command: '工作区命令',
 }
 const labels = { in_progress: '进行中', pending: '待处理', completed: '已完成' }
 export function toolLabel(protocol: TaskProgress['protocol'], mode?: TaskMode) {
