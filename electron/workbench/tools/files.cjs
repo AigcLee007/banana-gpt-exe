@@ -10,12 +10,40 @@ const limit = 512 * 1024
 const digest = value => createHash('sha256').update(value).digest('hex')
 const native = process.platform === 'win32' && process.arch === 'x64'
 const compiler = native && path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
-const ignored = /^(?:node_modules|dist|coverage|target|__pycache__|desktop\.ini|thumbs\.db|(?:service[-_]account|secrets?|tokens?|passwords?|private[-_]key)(?:\..*)?|.*\.(?:jks|keystore|kdbx|ppk|sqlite3?|db|log))$/i
+const ignored = /^(?:node_modules|dist|coverage|target|__pycache__|desktop\.ini|thumbs\.db|dev-proxy\.config\.json|(?:service[-_]account|secrets?|tokens?|passwords?|private[-_]key)(?:\..*)?|.*\.(?:jks|keystore|kdbx|ppk|sqlite3?|db|log))$/i
 const hidden = /^(?:\.|\$| )|[\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufffd]|~\d/i
 const sensitive = /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-[\w-]{8,}|bearer\s+\S+|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[:=]\s*["'`][^"'`\s]{4,})/i
 const safeName = name => validPart(name) && !ignored.test(name) && !hidden.test(name) && name.isWellFormed()
 function safePath(relative) {
   return typeof relative === 'string' && relative.length <= 240 && relative.split('/').every(safeName)
+}
+// Only literal, positive paths from the root ignore file. Never evaluate
+// repository-supplied globs or let negation override the built-in exclusions.
+function projectExclusions(text) {
+  const roots = new Set(), names = new Set()
+  const fold = value => process.platform === 'win32' ? value.toLowerCase() : value
+  for (const line of text.split(/\r?\n/)) {
+    if (!line || /^[!#]/.test(line) || /[*?\\[\]]/.test(line)) continue
+    const rule = line.trimEnd()
+    const entry = rule.replace(/\/$/, '')
+    const name = entry.replace(/^\//, '')
+    if (safePath(name)) (entry.includes('/') ? roots : names).add(fold(name) + (rule.endsWith('/') ? '/' : ''))
+  }
+  return (relative, directory) => {
+    const parts = fold(relative).split('/')
+    let prefix = ''
+    return parts.some((name, index) => {
+      prefix = prefix ? prefix + '/' + name : name
+      return roots.has(prefix) || names.has(name) ||
+        ((directory || index < parts.length - 1) && (roots.has(prefix + '/') || names.has(name + '/')))
+    })
+  }
+}
+const entryRank = item => {
+  const name = path.posix.basename(item.path)
+  if (/^(?:readme(?:\..*)?|package\.json|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|composer\.json|pubspec\.yaml)$/i.test(name)) return 0
+  if (item.kind === 'folder') return /^(?:src|app|lib|electron|server|packages|apps|tests?)$/i.test(name) ? 1 : 2
+  return 3
 }
 function deny(code = 'CODE_FILE_UNAVAILABLE') { throw Error(code) }
 function decode(bytes) {
@@ -92,9 +120,19 @@ function projectFiles(project, key) {
   const verify = () => {
     if (project.directory().original !== original) deny()
   }
+  // This one fixed metadata path stays main-only, with the same identity,
+  // link and size checks as a regular read. Hidden files remain inaccessible.
+  let excludes = () => false
+  try {
+    const rules = readChecked(() => {
+      verify()
+      return { file: path.join(root, '.gitignore'), parents: original }
+    })
+    excludes = projectExclusions(rules.text)
+  } catch { verify() }
   function locate(relative, folder = false) {
     verify()
-    if (!safePath(relative) || sensitive.test(relative) || (key && relative.includes(key))) deny()
+    if (!safePath(relative) || excludes(relative, folder) || sensitive.test(relative) || (key && relative.includes(key))) deny()
     const parts = relative.split('/')
     let dir = root, parents = original
     for (const part of folder ? parts : parts.slice(0, -1)) {
@@ -103,14 +141,17 @@ function projectFiles(project, key) {
     }
     return { file: folder ? dir : path.join(dir, parts.at(-1)), parents }
   }
+  function load(relative, missing = false) {
+    return readChecked(() => locate(relative), missing)
+  }
   // Match both path and descriptor, before reading a byte and again before
   // returning it. A swapped ancestor, a new hard link or a change fails closed.
-  function load(relative, missing = false) {
-    const target = locate(relative)
+  function readChecked(resolve, missing = false) {
+    const target = resolve()
     const { file, parents } = target
     let stat
     try { stat = inspect(file, false) } catch (error) {
-      if (missing && error.code === 'ENOENT' && locate(relative).parents === parents)
+      if (missing && error.code === 'ENOENT' && resolve().parents === parents)
         return { ...target, id: 'new', version: 'new', text: '', bom: false }
       deny()
     }
@@ -120,7 +161,7 @@ function projectFiles(project, key) {
       function check() {
         const current = fs.fstatSync(fd, { bigint: true })
         if (!current.isFile() || stamp(stat) !== stamp(current) || stamp(stat) !== stamp(inspect(file, false)) ||
-            locate(relative).parents !== parents) deny('CODE_WRITE_CONFLICT')
+            resolve().parents !== parents) deny('CODE_WRITE_CONFLICT')
       }
       check()
       const raw = Buffer.alloc(Number(stat.size))
@@ -139,28 +180,32 @@ function projectFiles(project, key) {
       signal?.throwIfAborted()
       const parent = queue.shift()
       const target = parent ? locate(parent, true) : { file: root, parents: original }
+      const children = []
       const dir = fs.opendirSync(target.file)
       try {
         for (let item; (item = dir.readSync());) {
-          if (++scanned > 5000 || entries.length >= 2000) { truncated = true; break }
+          if (++scanned > 5000 || entries.length + children.length >= 2000) { truncated = true; break }
           if (scanned % 32 === 0) {
             await new Promise(resolve => setImmediate(resolve))
             signal?.throwIfAborted()
             verify()
           }
           const relative = parent ? `${parent}/${item.name}` : item.name
-          if (!safePath(relative) || sensitive.test(relative) || (key && relative.includes(key)) || item.isSymbolicLink() ||
+          if (!safePath(relative) || excludes(relative, item.isDirectory()) || sensitive.test(relative) || (key && relative.includes(key)) || item.isSymbolicLink() ||
               (!item.isFile() && !item.isDirectory())) continue
           const isDir = item.isDirectory()
           try { inspect(path.join(target.file, item.name), isDir) } catch { continue }
-          if (isDir) queue.push(relative)
-          entries.push({ path: relative, kind: isDir ? 'folder' : 'file' })
+          children.push({ path: relative, kind: isDir ? 'folder' : 'file' })
         }
       } finally { dir.closeSync() }
       if (parent && locate(parent, true).parents !== target.parents) deny()
       verify()
+      // Preserve breadth-first order across pages. A large build/ should
+      // never displace the root manifest or consume the search budget first.
+      children.sort((a, b) => entryRank(a) - entryRank(b) || a.path.localeCompare(b.path, 'zh-CN'))
+      for (const child of children) if (child.kind === 'folder') queue.push(child.path)
+      entries.push(...children)
     }
-    entries.sort((a,b) => a.path.localeCompare(b.path, 'zh-CN'))
     return { entries, truncated }
   }
   async function list(folder = '', offset = 0, signal) {

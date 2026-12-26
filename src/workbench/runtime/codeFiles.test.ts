@@ -61,6 +61,44 @@ it('preserves exact mixed-EOL matches, rejects ambiguous normalized text and non
   expect(existsSync(join(root, add.path))).toBe(false)
 })
 
+it('shows the project entry points before generated trees and keeps folder paging stable', async () => {
+  const { root, files } = await fixture()
+  mkdirSync(join(root, 'build'))
+  mkdirSync(join(root, 'electron'))
+  writeFileSync(join(root, 'README.md'), '说明')
+  writeFileSync(join(root, 'package.json'), '{}')
+  writeFileSync(join(root, 'electron', 'main.cjs'), 'entry')
+  for (let i = 0; i < 85; i++) writeFileSync(join(root, 'build', `a${i}.txt`), '人工')
+  const first = await files.list('')
+  const paths = (page: { entries: {path:string}[] }) => page.entries.map(row => row.path)
+  expect(paths(first).slice(0, 5).sort()).toEqual(['README.md', 'build', 'electron', 'package.json', 'src'])
+  expect(paths(first)).toEqual(expect.arrayContaining(['src/a.js', 'electron/main.cjs']))
+  expect((await files.search('人工')).matches[0].path).toBe('src/a.js')
+  const second = await files.list('', first.next)
+  expect(first.next).toBe(60)
+  expect(second.next).toBeNull()
+  expect(new Set([...paths(first), ...paths(second)]).size).toBe(92)
+  expect(paths(await files.list('build'))).toHaveLength(60)
+})
+
+it('excludes private settings and explicitly ignored local outputs without hiding source folders of the same name', async () => {
+  const { root, project } = await fixture()
+  for (const dir of ['output', 'release', 'src/output']) {
+    mkdirSync(join(root, dir))
+    writeFileSync(join(root, dir, 'index.ts'), 'generated content')
+  }
+  writeFileSync(join(root, 'dev-proxy.config.json'), 'private config')
+  writeFileSync(join(root, '.gitignore'), '/output/\nrelease/\nlocal.json\n')
+  writeFileSync(join(root, 'local.json'), 'personal settings')
+  const files = projectFiles(project)
+  expect(JSON.stringify(await files.list(''))).not.toMatch(/"output|release|dev-proxy|local\.json/)
+  expect((await files.search('generated')).matches).toMatchObject([{ path: 'src/output/index.ts' }])
+  for (const file of ['dev-proxy.config.json', '.gitignore', 'local.json', 'output/index.ts', 'release/index.ts'])
+    await expect(files.read(file)).rejects.toThrow('CODE_FILE_UNAVAILABLE')
+  await expect(files.list('output')).rejects.toThrow()
+  expect((await files.snapshot()).files.map((file: {path:string}) => file.path)).toEqual(['src/a.js', 'src/output/index.ts'])
+})
+
 it('respects page boundaries for supplementary characters and rejects invalid offsets', async () => {
   const { root, files } = await fixture()
   for (let i = 0; i < 61; i++) writeFileSync(join(root, `src/f${i}.ts`), '')
