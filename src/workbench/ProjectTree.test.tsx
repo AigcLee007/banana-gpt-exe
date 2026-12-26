@@ -18,7 +18,7 @@ function type(value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
-function render() {
+function render(folders?: ReadonlyMap<string, string>) {
   root = createRoot(host)
   const data: WorkspaceData = {
     active: '1',
@@ -26,15 +26,29 @@ function render() {
     tasks: [
       { id: '1', project: 'a', draft: 'abc', turns: [], title: '海报' },
       { id: '2', project: 'b', draft: '', turns: [{ prompt: 'MV 开头', status: 'done', answer: '好', error: '' }] },
-      { id: '3', project: 'b', draft: '', turns: [{ prompt: '结尾', status: 'running', answer: '', error: '' }] },
+      { id: '3', project: 'b', draft: '', turns: [{ prompt: '结尾', status: 'running', answer: '', error: '' }], opened: 5 },
       { id: '4', project: 'a', draft: '', turns: [], archived: true, title: '旧海报' },
     ],
   }
   const handlers = { select: vi.fn(), create: vi.fn(), rename: vi.fn(), archive: vi.fn(), projectAction: vi.fn() }
-  act(() => root.render(<ProjectTree data={data} {...handlers} />))
+  act(() => root.render(<ProjectTree data={data} folders={folders} {...handlers} />))
   return handlers
 }
 afterEach(() => { act(() => root.unmount()) })
+
+it('distinguishes unlinked groups from folders and opens the most recent task by clicking a folder', () => {
+  const { select } = render(new Map([['b', '本机视频']]))
+  const [local, folder] = host.querySelectorAll<HTMLButtonElement>('.ats-project .ats-n')
+  expect(local.title).toContain('未关联文件夹')
+  expect(local.querySelector('i')?.dataset.i).toBe('desk')
+  expect(folder.title).toBe('Video · 本机文件夹 本机视频')
+  act(() => folder.click())
+  expect(select).toHaveBeenCalledWith('3')
+  click('搜索')
+  type('本机视频')
+  expect(host.textContent).toContain('Video')
+  expect(host.textContent).not.toContain('海报')
+})
 
 it('searches archives separately and only restores the selected entity', () => {
   const { archive, projectAction } = render()

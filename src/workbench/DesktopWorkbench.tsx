@@ -332,6 +332,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           </div>,
           status: manual.busy ? '正在处理本机操作' : folder.busy ? '正在打开目录…' : !choice ? '请选择账户和模型'
             : code ? `${choice.mask} · ${useTools ? '工具按次计费' : '按次计费'}` : `${choice.mask} 扣费 · 发送本任务文字历史`,
+          chooseFolder: folder.busy || running || manual.busy || warning ? undefined : () => void workspace.changeFolder(),
           folderStatus: codeScope ? folder.paused ? '读取已暂停' : code?.access === 'edit' ? '逐次确认' : '项目只读' : undefined,
           folderHint: folder.paused ? '暂停读取新文件，仍会发送本任务的文字历史。点击管理目录。' : codeScope
             ? `按需发送项目内容和本任务文字历史。${useTools ? '最多 17 次模型请求，按次计费。' : ''}点击管理目录。` : undefined,

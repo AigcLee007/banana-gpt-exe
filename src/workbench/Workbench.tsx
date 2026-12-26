@@ -31,6 +31,7 @@ type Props = {
   text?: {
     label?: string
     status: string
+    chooseFolder?: () => void
     folderStatus?: string
     folderHint?: string
     running: boolean
@@ -376,10 +377,11 @@ export function Workbench(props: Props) {
                 </button>
                 <span className="ats-gap" />
                 {props.folder !== undefined ? (
-                  <button className="ats-folder-link" title={props.text?.folderHint ? `${props.folder} · ${props.text.folderHint}` : '选择项目目录'}
-                    onClick={() => open('changes')}>
+                  <button className="ats-folder-link" disabled={!props.folder && !props.text?.chooseFolder}
+                    title={props.text?.folderHint ? `${props.folder} · ${props.text.folderHint}` : '为当前项目选择本机文件夹，保留已有对话和草稿'}
+                    onClick={() => props.folder ? open('changes') : props.text?.chooseFolder?.()}>
                     <Icon name={props.folder ? 'fopen' : 'folder'} />
-                    <span className="truncate">{props.folder || '项目目录'}</span>
+                    <span className="truncate">{props.folder || '选择项目文件夹'}</span>
                     {props.text?.folderStatus && <small>{props.text.folderStatus}</small>}
                   </button>
                 ) : <><Icon name="laptop" />本地工作区</>}

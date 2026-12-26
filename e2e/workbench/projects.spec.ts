@@ -177,8 +177,10 @@ test('project tasks, drafts and interrupted replies stay with the original login
             return { canceled: false, filePaths: [root] }
           }
         }, realpathSync.native(directory))
-        await button('项目目录').click()
-        await button('选择文件夹').click()
+        await button('选择项目文件夹').click()
+        await expect(editor).toHaveValue('把标题改成松绿色')
+        await expect(tree.locator('.ats-project').first().locator('.ats-n')).toHaveAttribute('title', '云岫茶社 · 本机文件夹 春茶官网')
+        await button('春茶官网 项目只读').click()
         const heading = page.getByRole('heading', { name: '春茶官网', exact: true })
         await expect(heading).toBeVisible()
         const files = page.getByRole('list', { name: '目录预览' })
@@ -251,6 +253,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await button('已归档（1）').click()
         await button('恢复项目云岫茶社').click()
         await expect(editor).toHaveValue('把标题改成松绿色')
+        await expect(button('春茶官网 项目只读')).toBeVisible()
         await expect(tree.locator('.ats-project').first()).toContainText('云岫茶社')
         await button('恢复云岫茶社 · 茶礼包装').click()
         await expect(editor).toHaveValue('保留包装草稿')

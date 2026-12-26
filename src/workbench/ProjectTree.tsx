@@ -162,7 +162,7 @@ export function ProjectTree({ data, folders, openFolder, folderBusy, select, cre
           visible.length === 1 ? '至少保留一个项目' : ''
         return <div key={project.id}>
           <div className="ats-project" data-folder={!!folder || undefined}>
-            <button className="ats-n" title={folder ? `${project.name} · 本机文件夹 ${folder}` : project.name}
+            <button className="ats-n" title={folder ? `${project.name} · 本机文件夹 ${folder}` : `${project.name} · 未关联文件夹`}
               aria-description={summary} aria-expanded={expanded} onClick={() => {
                 if (folder && project.id !== activeProject && !filtering) {
                   const latest = all.reduce<TextTask | undefined>((recent, task) =>
@@ -173,7 +173,7 @@ export function ProjectTree({ data, folders, openFolder, folderBusy, select, cre
                 }
                 setFolded(expanded ? [...folded, project.id] : folded.filter(id => id !== project.id))
               }}>
-              <Icon name={project.pinned ? 'pin' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
+              <Icon name={project.pinned ? 'pin' : !folder ? 'desk' : expanded ? 'fopen' : 'folder'} /><span className="truncate">{project.name}</span>
               <small className="ats-tree-count" aria-hidden="true" title={summary} data-running={!!runningCount}>
                 {filtering ? `${tasks.length}/${all.length}` : all.length}
               </small>
