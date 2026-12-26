@@ -95,3 +95,31 @@
 #atstudio .ats-agent-guide button { gap: 4px; padding: 6px 9px; margin: 10px 0 6px; background: var(--lav); color: var(--ac); }
 #atstudio .ats-agent-guide button:disabled { color: var(--mute); background: var(--soft); }
 #atstudio .ats-agent-guide small { display: block; color: var(--sub); font-size: var(--xs); }
+
+#atstudio .ats-tool-consent .ats-budget {
+  background: var(--lav);
+  color: var(--ac);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-weight: 600;
+}
+#atstudio .ats-tool-consent .ats-budget-sheet {
+  width: min(490px, 92vw);
+  white-space: normal;
+  font-size: var(--sm);
+}
+#atstudio .ats-tool-consent .ats-budget-sheet label {
+  display: grid;
+  grid-template-columns: 1fr minmax(95px, 42%);
+  margin: 10px 0;
+}
+#atstudio .ats-budget-sheet input {
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: var(--side);
+}

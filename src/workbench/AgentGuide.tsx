@@ -26,6 +26,6 @@ export function AgentGuide({ connected, hasDraft, useExample }: {
       </button>
       <small>{hasDraft ? '已保留当前草稿，清空后可填入示例。' : '只填入草稿，确认后再发送。'}</small>
     </div>}
-    <small>点击对话下方的文件夹可暂停读取。工具按次计费，普通智能体最多 9 次模型请求，带项目工具时最多 17 次。</small>
+    <small>点击对话下方的文件夹可暂停读取。智能体可持续调用工具，按次计费。发送前可设置本轮预算，执行中可随时停止。</small>
   </section>
 }

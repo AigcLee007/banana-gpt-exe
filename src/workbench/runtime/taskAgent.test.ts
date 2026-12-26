@@ -263,7 +263,8 @@ it('counts cached input without cutting off useful Claude work', async () => {
 it('reserves before sending, pauses before a second paid request, and carries spend through resume', async () => {
   const { conn, job, replies, posts } = await setup()
   const budget = { limit: 100000, input: 1, output: 10 }
-  replies.push(messages('calculate', calculate, { ...usage, cache_read_input_tokens: 99000 }))
+  const cached = { ...usage, cache_read_input_tokens: 99000 }
+  replies.push(messages('calculate', calculate, cached))
   await expect(conn.submitTask({ ...job, budget })).rejects.toThrow('AGENT_BUDGET')
   const state = conn.taskProgress(job.session, job.task)
   expect(posts()).toHaveLength(1)

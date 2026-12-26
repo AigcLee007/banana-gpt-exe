@@ -1,4 +1,5 @@
 import type { TaskMode, TaskProgress } from './runtime/contracts'
+import { yuan } from './AgentBudget'
 import './taskRun.css'
 
 const actions: Record<string, string> = {
@@ -22,7 +23,7 @@ export type RunProps = {
 }
 
 export function TaskRun({ progress: state, resumeLabel, onResume, openCode, historical }: RunProps & { historical?: boolean }) {
-  if (!state || ((state.mode === 'chat' || state.code === 'read') && !state.activity.length &&
+  if (!state || (!state.budget && (state.mode === 'chat' || state.code === 'read') && !state.activity.length &&
     !state.compressed && !state.previousModel && state.status === 'done' && state.requests <= 1)) return null
   const { activity, plan, requests, inputTokens, outputTokens, compressed, model, previousModel, status } = state
   const paused = status === 'paused'
@@ -47,6 +48,14 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       {priorRequests > 0 && <span title="含上次中断前的请求，用量只统计模型已返回的数字">
         本轮累计 {priorRequests + requests} 次请求{totalTokens > 0 ? ` · 已报告 ${totalTokens.toLocaleString()} token` : ''}
       </span>}
+      {!!state.compactions && <span>工具上下文已压缩 {state.compactions} 次</span>}
+      {!!state.restored && <span>续接已核对 {state.restored} 处文件内容</span>}
+      {state.budget && <>
+        <span>预估已用 {yuan(state.budget.spent)} / {yuan(state.budget.limit)}</span>
+        {status === 'running' && state.budget.held > 0 && <span>本次预留 {yuan(state.budget.held)}</span>}
+        {(state.budget.uncertain > 0 || (status !== 'running' && !!state.budget.held)) &&
+          <span>未核实 {yuan(state.budget.uncertain + (status === 'running' ? 0 : state.budget.held))}</span>}
+      </>}
       {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
       {state.documents && <span>{status === 'running' ? '本次允许查阅项目资料' : '此次曾授权查阅项目资料'}</span>}
       {state.code === 'edit' && <span>编程执行 · {status === 'running' ? '逐次确认' : '已结束'}</span>}

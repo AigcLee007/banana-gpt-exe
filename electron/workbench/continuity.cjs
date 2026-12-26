@@ -43,11 +43,14 @@ function continuity(state) {
 
 // Integer micro-yuan. A user-supplied yuan/million price is numerically equal
 // to micro-yuan/token. This is an estimate, never a server billing receipt.
+// Price supports thousandths. Round reservations and settled costs upward.
+const rate = x => Math.round(x * 1000)
+const charge = (tokens, price) => Math.ceil(tokens * rate(price) / 1000)
 const positive = x => Number.isSafeInteger(x) && x > 0
 function validBudget(value) {
   return !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 3 &&
     positive(value.limit) && value.limit <= 1e12 &&
-    [value.input, value.output].every(rate => positive(rate) && rate <= 1e6)
+    [value.input, value.output].every(x => typeof x === 'number' && x > 0 && x <= 1e6 && rate(x) / 1000 === x)
 }
 function startBudget(config, prior, model) {
   if (!config && !prior) return
@@ -61,19 +64,19 @@ function reserve(account, body, protocol) {
   if (!account) return
   // Conservative local input estimate with room for framing. Explicitly
   // constrain generation to the affordable amount before the request is sent.
-  const input = (bytes(body) + 512) * account.input
+  const input = charge(bytes(body) + 512, account.input)
   const available = account.limit - account.spent - account.uncertain - input
-  const output = Math.min(body.max_tokens ?? 8192, Math.floor(available / account.output))
+  const output = Math.min(body.max_tokens ?? 8192, Math.floor(available * 1000 / rate(account.output)))
   if (account.held || output < 64) throw Error('AGENT_BUDGET')
   if (protocol === 'messages') body.max_tokens = output
   else if (protocol === 'responses') body.max_output_tokens = output
   else if (protocol === 'gemini') body.generationConfig.maxOutputTokens = output
   else throw Error('AGENT_PRICE')
-  account.held = input + output * account.output
+  account.held = input + charge(output, account.output)
 }
 function settle(account, incoming, outgoing) {
   if (!account) return
-  const spent = account.spent + incoming * account.input + outgoing * account.output
+  const spent = account.spent + charge(incoming, account.input) + charge(outgoing, account.output)
   if (!Number.isSafeInteger(spent) || spent < account.spent || !account.held) throw Error('TOOL_USAGE_UNKNOWN')
   account.spent = spent
   account.held = 0

@@ -17,7 +17,8 @@ it('uses integer micro-yuan, persists outstanding holds and never resets spend o
   expect(startBudget(budget, account, 'model').spent).toBe(2500)
   expect(() => startBudget(undefined, account, 'other')).toThrow('AGENT_PRICE')
   expect(() => reserve({ ...account, limit: 2500 }, {}, 'responses')).toThrow('AGENT_BUDGET')
-  for (const input of [0, -1, 1.2, Infinity, '1']) expect(validBudget({ ...budget, input })).toBe(false)
+  expect(validBudget({ ...budget, input: 0.125 })).toBe(true)
+  for (const input of [0, -1, 1.2345, Infinity, '1']) expect(validBudget({ ...budget, input })).toBe(false)
 })
 
 it('folds only complete exchanges and detects cycles from unchanged observations', () => {

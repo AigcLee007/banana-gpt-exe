@@ -29,7 +29,8 @@ import { CodeChanges } from './CodeChanges'
 import { ApprovalDialog } from './CodeApproval'
 import { useLocalCode } from './LocalCode'
 import { allowRepair, CodeTerminal, CodeWorkspace, repairTemplate, useCodeReview, type CodeScope } from './CodeWorkspace'
-import type { CodeGrant } from './runtime/contracts'
+import { AgentBudgetControl } from './AgentBudget'
+import type { AgentBudget, CodeGrant } from './runtime/contracts'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
@@ -137,7 +138,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const permitted = ready && !manual.busy && !folder.busy && !warning
   const repairBlocked = !allowRepair(active?.draft ?? '', codeScope, code)
   const canSend = permitted && !repairBlocked
-  const canResume = permitted && allowRepair(active?.turns.at(-1)?.prompt ?? '', codeScope, code)
+  const pricingScope = JSON.stringify([scope, active?.turns.length, choice?.model, choice?.accountId])
+  const [pricing, setPricing] = useState<{ scope: string; value?: AgentBudget }>()
+  const prior = workspace.progress?.status === 'paused' && workspace.progress.turn === active?.turns.length
+    ? workspace.progress.budget : undefined
+  const budget = pricing?.scope === pricingScope ? pricing.value : prior && choice?.model === prior.model
+    ? { limit: prior.limit, input: prior.input, output: prior.output } : undefined
+  const canResume = permitted && (!prior || (useTools && !!budget)) && allowRepair(active?.turns.at(-1)?.prompt ?? '', codeScope, code)
   const chatChoice = choice?.agentOnly ? undefined : choice
   useEffect(() => { setChoice(undefined) }, [session, profileId])
   useEffect(() => { setAgentScope(undefined) }, [scope])
@@ -147,7 +154,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     if (!(resume ? canResume : canSend) || !choice || running) return
     setConsent(undefined)
     setPermission(undefined)
-    void workspace.send(choice, { agent: useTools, documents, resume, code,
+    void workspace.send(choice, { agent: useTools, documents, resume, code, budget: useTools ? budget : undefined,
       onUnavailable: () => setChoice(selected => selected === choice ? undefined : selected) })
   }
   function prepareRepair() {
@@ -308,14 +315,16 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           running,
           agent, ready: canSend,
           onMode: enabled => setAgentScope(enabled ? scope : undefined),
-          consent: (agent || (choice?.agentOnly && !ready) || repairBlocked) && !running && <div className="ats-tool-consent">
+          consent: (useTools || (choice?.agentOnly && !ready) || repairBlocked) && !running && <div className="ats-tool-consent">
             {!agent && repairBlocked ? null : !ready ? <strong role="status">{choice?.agentOnly ? '该模型仅支持智能体，请切换模式。'
               : choice?.coreUnavailable ? 'Codex 核心未就绪，请检查安装或选择其他模型。'
               : choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
               <strong>{toolLabel(choice!.protocol, choice!.engine)}{choice!.preview ? ' · 预览' : ''}</strong>
-              <span>最多 {code ? 17 : 9} 次模型请求，按次计费。切换任务将暂停。</span>
-              <label><input type="checkbox" checked={documents}
-                onChange={e => setConsent(e.target.checked ? grant : undefined)} />仅本轮允许查阅素材库中的文字资料</label>
+              <AgentBudgetControl key={pricingScope} model={choice!.label} active={budget} prior={prior}
+                apply={value => setPricing({ scope: pricingScope, value })} />
+              <span>{budget ? '按本机预估控制费用' : prior ? '继续前请核对单价' : '未设预算，持续执行按次计费'} · 可随时停止</span>
+              {agent && <label><input type="checkbox" checked={documents}
+                onChange={e => setConsent(e.target.checked ? grant : undefined)} />仅本轮允许查阅素材库中的文字资料</label>}
             </>}
             {repairBlocked && <strong role="status">测试修复草稿尚未授权。请在智能体中选择目录和「编程执行 · 逐次确认」，或改写草稿。</strong>}
             {agent && <div className="ats-code-access">
@@ -346,7 +355,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           chooseFolder: folder.busy || running || manual.busy || warning ? undefined : () => void workspace.changeFolder(),
           folderStatus: codeScope ? folder.paused ? '读取已暂停' : code?.access === 'edit' ? '逐次确认' : '项目只读' : undefined,
           folderHint: folder.paused ? '暂停读取新文件，仍会发送本任务的文字历史。点击管理目录。' : codeScope
-            ? `按需发送项目内容和本任务文字历史。${useTools ? '最多 17 次模型请求，按次计费。' : ''}点击管理目录。` : undefined,
+            ? `按需发送项目内容和本任务文字历史。${useTools ? '可持续调用工具，按次计费。' : ''}点击管理目录。` : undefined,
           picker: session
             ? <TextPicker running={running} key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
             : <button className="ats-model" onClick={connect}>检查连接</button>,

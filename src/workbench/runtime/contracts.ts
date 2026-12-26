@@ -54,7 +54,10 @@ export type LocalProgress = Pick<TaskProgress, 'approval' | 'liveCommand'>
 export type LocalResult = { failed: boolean; detail: string }
 export type UndoRequest = { selection: string; runId: string; ids: string[] }
 export type UndoResult = { id: string; path: string; status: 'undone' | 'conflict' | 'skipped' | 'unavailable' | 'unknown' }
+// limit, spent, held and uncertain are micro-yuan. Rates are yuan per million tokens.
+export type AgentBudget = { limit: number; input: number; output: number }
 export interface TaskSubmission {
+  budget?: AgentBudget
   localId: string
   session: string
   task: string
@@ -73,6 +76,9 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   previousModel?: string
   status: 'running' | 'paused' | 'done'
   compressed: number
+  compactions?: number
+  restored?: number
+  budget?: AgentBudget & { model: string; spent: number; held: number; uncertain: number }
   requests: number
   receipts?: { index: number; at: number; model: string; http?: number; digest?: string; input?: number; output?: number }[]
   priorRequests?: number

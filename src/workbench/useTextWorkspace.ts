@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AGENT_INTERRUPTED_MESSAGE, ModelSelectionError, sendTask } from '../lib/nativeAgent'
 import { beginDesktopWork } from '../lib/desktopWorkActivity'
 import { useStore } from '../store'
-import type { CodeGrant, SelectedProject, TaskProgress, TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
+import type { AgentBudget, CodeGrant, SelectedProject, TaskProgress, TextTask, TextTurn, WorkspaceData, StoredConnection, WorkbenchBridge } from './runtime/contracts'
 import type { TextChoice } from './TextChat'
 import { canPersistDraft } from './workspaceStore'
 
@@ -424,7 +424,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
   }, [activeId, session])
 
   async function send(choice: TextChoice, options: {
-    agent?: boolean; documents?: boolean; resume?: string; code?: CodeGrant; onUnavailable?: () => void
+    agent?: boolean; budget?: AgentBudget; documents?: boolean; resume?: string; code?: CodeGrant; onUnavailable?: () => void
   } = {}) {
     const owner = current.current
     if (!owner || !active || owner.data.active !== active.id || owner.runs.has(active.id)) return
@@ -463,7 +463,7 @@ export function useTextWorkspace(generation: number, guestDraft: string, clearGu
       let answer = '', lastSave = 0
       const result = await sendTask({ session: owner.session, task: active.id, project: active.project, turn: count,
         accountId: choice.accountId, model: choice.model, mode, documents: mode !== 'chat' && !!options.documents,
-        resume: options.resume ?? null, ...(options.code ? { code: options.code } : {}) }, controller.signal, delta => {
+        resume: options.resume ?? null, ...(options.budget && mode !== 'chat' ? { budget: options.budget } : {}), ...(options.code ? { code: options.code } : {}) }, controller.signal, delta => {
         answer += delta
         const save = Date.now() - lastSave >= 500
         if (save) lastSave = Date.now()
