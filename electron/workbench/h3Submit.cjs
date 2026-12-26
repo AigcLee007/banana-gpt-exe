@@ -128,6 +128,7 @@ function createSubmissions(vault, request, lifetime, sourceFor, selectedKey) {
       const {localId, profileId, accountId} = task
       const apiKey = accountId ? selectedKey(accountId) : task.apiKey
       const headers = { Authorization:'Bearer ' + apiKey }
+      if(accountId)headers['X-Workbench-Request-Id']=localId
       const body = buildBody(task, headers)
       const controller = new AbortController()
       const deadline = AbortSignal.timeout(120000)
@@ -143,7 +144,7 @@ function createSubmissions(vault, request, lifetime, sourceFor, selectedKey) {
         })
         if (!response.ok || response.redirected) {
           await response.body?.cancel().catch(() => {})
-          if (!response.redirected && response.status >= 400 && response.status < 500 && response.status !== 408) {
+          if (!response.redirected && response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) {
             return {rejected:response.status}
           }
           throw Error()

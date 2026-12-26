@@ -146,13 +146,14 @@ function createImages(request, lifetime, selectedKey) {
         try { return await mj.midjourney(job.fields,request,headers,controller.signal) }
         finally { cancelImage(id) }
       }
+      if(!banana && !path)headers['X-Workbench-Request-Id']=id
       const response = await request(origin + (banana?.path ?? path ?? (files ? '/v1/images/edits' : '/v1/images/generations')), {
         method:'POST', redirect:'error', credentials:'omit', headers, body, signal:controller.signal,
       })
       if (controller.signal.aborted || response.redirected) throw Error()
       if (!response.ok) {
         cancelImage(id)
-        if (response.status >= 400 && response.status < 500 && response.status !== 408) return {rejected:response.status}
+        if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 409) return {rejected:response.status}
         throw Error()
       }
       state.reader = results(response, Boolean(path), Boolean(banana), request, controller.signal)
