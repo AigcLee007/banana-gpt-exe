@@ -58,7 +58,9 @@ const taskErrors = new Map([
   ['CODE_WRITE_CONFLICT', '项目内容已变化，请先核对变更再继续。'],
   ['CODEX_UNAVAILABLE', 'Codex 核心未就绪。请检查桌面安装或重新选择可用模型。'],
   ['TOOL_USAGE_UNKNOWN', '无法确认模型用量，已暂停。请先核对本站扣费记录。'],
-  ['TOOL_BUDGET', '本轮工具次数或累计用量已到上限，已停止调用。继续本轮会发起新请求，可能计费。'],
+  ['TOOL_BUDGET', '当前需要总结，模型仍在请求工具。已暂停，未执行额外操作。'],
+  ['AGENT_PRICE', '请为当前模型重新设置本轮预算和单价，再继续。'],
+  ['AGENT_BUDGET', '本轮剩余预估预算不足，未发送下一次请求。可调整本轮预算后继续。'],
   ['BAD_TOOL_ARGUMENTS', '工具参数不符合要求，已停止执行。'],
   ['BAD_TOOL_RESULT', '工具结果未通过检查，未继续发送。'],
   ['TOOL_FAILED', '本地工具未能完成，已暂停。'],
@@ -95,7 +97,7 @@ async function streamText(signal: AbortSignal, onDelta: (text: string) => void,
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
-    if (code === 'AGENT_INCOMPLETE' && buffer) flush()
+    if (['AGENT_INCOMPLETE', 'TOOL_BUDGET', 'AGENT_BUDGET', 'TIMEOUT'].includes(code ?? '') && buffer) flush()
     if (code === 'CODEX_UNAVAILABLE') throw new ModelSelectionError(taskErrors.get(code))
     if (code && taskErrors.has(code)) throw Error(taskErrors.get(code))
     if (code === 'AGENT_INTERRUPTED') throw Error(AGENT_INTERRUPTED_MESSAGE)

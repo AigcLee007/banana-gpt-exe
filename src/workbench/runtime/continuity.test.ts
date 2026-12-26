@@ -1,0 +1,44 @@
+import { createRequire } from 'node:module'
+import { expect, it } from 'vitest'
+const load = createRequire(import.meta.url)
+const { continuity, startBudget, reserve, settle, validBudget } = load('../../../electron/workbench/continuity.cjs')
+const budget = { limit: 1000000, input: 10, output: 30 }
+
+it('uses integer micro-yuan, persists outstanding holds and never resets spend on resume', () => {
+  const account = startBudget(budget, undefined, 'model')
+  const body = { max_tokens: 4096 }
+  reserve(account, body, 'messages')
+  expect(account.held).toBeGreaterThan(0)
+  const resumed = startBudget(undefined, JSON.parse(JSON.stringify(account)), 'model')
+  expect(resumed.uncertain).toBe(account.held)
+  expect(resumed.held).toBe(0)
+  settle(account, 100, 50)
+  expect(account.spent).toBe(2500)
+  expect(startBudget(budget, account, 'model').spent).toBe(2500)
+  expect(() => startBudget(undefined, account, 'other')).toThrow('AGENT_PRICE')
+  expect(() => reserve({ ...account, limit: 2500 }, {}, 'responses')).toThrow('AGENT_BUDGET')
+  for (const input of [0, -1, 1.2, Infinity, '1']) expect(validBudget({ ...budget, input })).toBe(false)
+})
+
+it('folds only complete exchanges and detects cycles from unchanged observations', () => {
+  const state = { activity: [], plan: [] }
+  const flow = continuity(state)
+  const history: object[] = []
+  const input = [{ role: 'user', content: '原始目标' }]
+  for (let i = 0; i < 100; i++) {
+    const text = '观察' + i + 'x'.repeat(9000)
+    flow.record({ name: 'read_file', args: { path: 'a', offset: i } }, { path: 'a', text })
+    history.push({ type: 'function_call', call_id: i }, { type: 'function_call_output', output: text })
+    const fresh = flow.prepare(input, history)
+    expect(fresh.at(-1).content).toContain('原始目标')
+    expect(history.length % 2).toBe(0)
+    expect(JSON.stringify(history).length).toBeLessThan(150000)
+    expect(flow.stalled()).toBe(false)
+  }
+  expect(state).toHaveProperty('compactions')
+  for (let i = 0; i < 8; i++) {
+    flow.record({ name: 'read_file', args: { path: String(i % 2) } }, { text: '不变' })
+    flow.prepare(input, history)
+  }
+  expect(flow.stalled()).toBe(true)
+})

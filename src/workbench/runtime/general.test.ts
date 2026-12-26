@@ -213,17 +213,16 @@ for (const protocol of ['messages', 'gemini', 'responses']) {
         : last.input.filter((p: {type:string}) => p.type === 'function_call_output').map((p: {output:string}) => JSON.parse(p.output))
     expect(results).toEqual([{ value: 'a' }, { value: 'b' }, { value: 'c' }])
   })
-  it.each(['partial', 'replay', 'budget', 'rounds', 'calls', 'revoked'])(`${protocol} stops on %s`, async mode => {
+  it.each(['partial', 'replay', 'final', 'finalBatch', 'revoked'])(`${protocol} stops on %s`, async mode => {
     const { conn, job, request, scope } = await setup(protocol, true)
-    const options = { ...config(scope), maxTokens: mode === 'budget' ? 7 : 100, maxRounds: 1, maxCalls: 1 }
-    authorize(request, stream(protocol, mode === 'calls' ? ['a', 'b'] : ['a'], mode === 'partial'))
-    if (mode === 'replay') options.maxCalls = options.maxRounds = 2
-    if (mode === 'replay' || mode === 'rounds') authorize(request, stream(protocol, [mode === 'replay' ? 'a' : 'b']))
+    const options = { ...config(scope), answerOnly: () => mode.startsWith('final') }
+    authorize(request, stream(protocol, mode === 'finalBatch' ? ['a', 'b'] : ['a'], mode === 'partial'))
+    if (mode === 'replay') authorize(request, stream(protocol, ['a']))
     if (mode === 'revoked') request.mockResolvedValueOnce(Response.json({ data: [] }))
     await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(
       mode === 'revoked' ? 'MODEL_UNAVAILABLE' : mode === 'partial' ? 'AGENT_INCOMPLETE' :
         mode === 'replay' ? 'BAD_AGENT_RESPONSE' : 'TOOL_BUDGET')
-    expect(options.execute).toHaveBeenCalledTimes(['replay', 'rounds', 'revoked'].includes(mode) ? 1 : 0)
+    expect(options.execute).toHaveBeenCalledTimes(['replay', 'revoked'].includes(mode) ? 1 : 0)
   })
 }
 it.each(['cancel', 'leave', 'switch', 'project'])('interrupts a pending executor on %s', async mode => {

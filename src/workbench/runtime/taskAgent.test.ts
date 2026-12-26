@@ -249,15 +249,30 @@ it('cancels an unfinished stream, retains the safe partial answer and drops the 
   expect(body).not.toContain('read_document')
 })
 
-it('applies the execution budget to cached input before dispatching Claude tools', async () => {
+it('counts cached input without cutting off useful Claude work', async () => {
   const { conn, job, replies, posts } = await setup()
   const measured = { ...usage, cache_read_input_tokens: 65536 }
-  replies.push(messages('calculate', calculate, measured))
-  await expect(conn.submitTask(job)).rejects.toThrow('TOOL_BUDGET')
+  replies.push(messages('calculate', calculate, measured), messages())
+  await conn.submitTask(job)
   expect(conn.taskProgress(job.session, job.task)).toMatchObject({
-    status: 'paused', activity: [], inputTokens: 65547, outputTokens: 4,
+    status: 'done', inputTokens: 65558, outputTokens: 8,
   })
+  expect(posts()).toHaveLength(2)
+})
+
+it('reserves before sending, pauses before a second paid request, and carries spend through resume', async () => {
+  const { conn, job, replies, posts } = await setup()
+  const budget = { limit: 100000, input: 1, output: 10 }
+  replies.push(messages('calculate', calculate, { ...usage, cache_read_input_tokens: 99000 }))
+  await expect(conn.submitTask({ ...job, budget })).rejects.toThrow('AGENT_BUDGET')
+  const state = conn.taskProgress(job.session, job.task)
   expect(posts()).toHaveLength(1)
+  expect(state.budget).toMatchObject({ held: 0, spent: 99051 })
+  expect(state.status).toBe('paused')
+  replies.push(messages())
+  await conn.submitTask({ ...job, resume: state.id, budget: { ...budget, limit: 300000 } })
+  expect(posts()).toHaveLength(2)
+  expect(conn.taskProgress(job.session, job.task).budget.spent).toBe(99102)
 })
 
 it('pauses before executing when provider usage is missing and never replays automatically', async () => {

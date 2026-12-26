@@ -11,7 +11,7 @@ const { createInterface } = require('node:readline')
 const { createSession } = require('./codexStream.cjs')
 
 const allowed = new Set(['BAD_AGENT_RESPONSE', 'BAD_REQUEST', 'BAD_TOOL_ARGUMENTS', 'BAD_TOOL_RESULT',
-  'TOOL_USAGE_UNKNOWN', 'TOOL_BUDGET', 'TOOL_FAILED', 'AGENT_CANCELLED', 'AGENT_INTERRUPTED',
+  'AGENT_BUDGET', 'AGENT_PRICE', 'TOOL_USAGE_UNKNOWN', 'TOOL_BUDGET', 'TOOL_FAILED', 'AGENT_CANCELLED', 'AGENT_INTERRUPTED',
   'AGENT_SERVICE_UNAVAILABLE', 'UNAUTHORIZED', 'INSUFFICIENT_BALANCE', 'FORBIDDEN', 'RATE_LIMITED',
   'MODEL_UNAVAILABLE', 'AGENT_RESULT_UNKNOWN', 'NETWORK_ERROR', 'TIMEOUT', 'STALE_PROFILE', 'CODEX_UNAVAILABLE',
   'CONTEXT_LIMIT', 'BAD_CATALOG', 'CHECKPOINT_FAILED', 'TASK_CHANGED', 'AGENT_INCOMPLETE', 'AGENT_GATEWAY_ERROR'])
@@ -81,7 +81,7 @@ async function readRequest(req) {
 }
 
 async function runCodex({ executable, model, input, instructions = '', tools = [], execute, forward,
-  signal, publish = () => {}, maxRounds = 4, maxCalls = 8, maxTokens = 32768, assertSafe, holdSuffix, onUsage, answerOnly }) {
+  signal, publish = () => {}, assertSafe, holdSuffix, onUsage, answerOnly, flow, pulse }) {
   if (typeof executable !== 'string' || !isAbsolute(executable) || typeof model !== 'string' ||
       !/^[a-zA-Z0-9_.-]{1,256}$/.test(model) || typeof instructions !== 'string' ||
       !Array.isArray(input) || !input.length || input.length > 101 || input.length % 2 !== 1 ||
@@ -89,9 +89,8 @@ async function runCodex({ executable, model, input, instructions = '', tools = [
         typeof x.content !== 'string' || !x.content.trim()) ||
       !Array.isArray(tools) || tools.length > 64 || tools.some(tool => typeof tool?.description !== 'string') ||
       (tools.length && typeof execute !== 'function') ||
-      typeof forward !== 'function' || typeof publish !== 'function' || !signal ||
-      ![maxCalls, maxRounds, maxTokens].every(n => Number.isSafeInteger(n) && n > 0) ||
-      maxCalls > 32 || maxRounds > 16) throw Error('BAD_REQUEST')
+      typeof forward !== 'function' || typeof publish !== 'function' || !signal || (flow && typeof flow.prepare !== 'function') ||
+      (answerOnly && typeof answerOnly !== 'function')) throw Error('BAD_REQUEST')
   if (signal.aborted) throw Error('AGENT_CANCELLED')
   input = input.map(({ role, content }) => ({ role, content }))
   try {
@@ -101,8 +100,8 @@ async function runCodex({ executable, model, input, instructions = '', tools = [
     for (const message of input) assertSafe?.(message.content)
     assertSafe?.(JSON.stringify(tools))
   } catch { throw Error('BAD_REQUEST') }
-  const session = createSession({ model, input, instructions, tools, maxRounds, maxCalls, maxTokens,
-    assertSafe, holdSuffix, onUsage, answerOnly })
+  const session = createSession({ model, input, instructions, tools,
+    assertSafe, holdSuffix, onUsage, answerOnly, flow, pulse })
   const token = randomBytes(32).toString('hex')
   const controller = new AbortController()
   const lifetime = controller.signal

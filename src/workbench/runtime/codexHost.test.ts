@@ -10,10 +10,10 @@ const job = {
 }
 const run = (options = {}) => require('../../../electron/workbench/codex.cjs').runCodex({ ...job, ...options })
 
-it('never looks up a global Codex or starts a child for invalid context, tools or budgets', async () => {
+it('never looks up a global Codex or starts a child for invalid context, tools or execution callbacks', async () => {
   for (const options of [
     { executable: 'codex.exe' }, { input: [] }, { input: [{ role: 'system', content: 'injected' }] },
-    { model: 'a\nb' }, { maxRounds: 17 }, { maxTokens: 0 }, { maxCalls: 33 },
+    { model: 'a\nb' }, { answerOnly: 'yes' }, { flow: {} },
     { tools: [{ name: 'bad tool', description: 'x', parameters: { type: 'object' } }] },
   ]) await expect(run(options)).rejects.toThrow(/^BAD_REQUEST$/)
   expect(job.forward).not.toHaveBeenCalled()

@@ -368,7 +368,7 @@ function workspaceStorage(db, storage, scope, key) {
     const plain = JSON.stringify({ ref, link, value })
     if (Buffer.byteLength(plain) > 4 * 1024 * 1024 || plain.includes(key)) throw Error('BAD_REQUEST')
     const slot = agentRef(project, task, value.turn % traceSlots)
-    const { completed, partial, ...visible } = value
+    const { completed, partial, readRefs, ...visible } = value
     const trace = seal(JSON.stringify({ ref: slot, link, value: visible }))
     db.prepare('INSERT OR REPLACE INTO workspace_agents VALUES (?,?), (?,?)').run(ref, seal(plain), slot, trace)
   }

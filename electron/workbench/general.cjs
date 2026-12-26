@@ -22,11 +22,9 @@ function canUseTools(route) {
 
 // Only the main process supplies definitions and the executor.
 async function runTools({ route, config, signal, check, turn, key }) {
-  const { execute, maxCalls = 8, maxRounds = 4, maxTokens = 32768 } = config
+  const { execute } = config
   const tools = structuredClone(config.tools)
-  if (!canUseTools(route) || !Array.isArray(tools) || !tools.length || typeof execute !== 'function' ||
-      ![maxCalls, maxRounds, maxTokens].every(n => Number.isSafeInteger(n) && n > 0) ||
-      maxCalls > 32 || maxRounds > 16) throw Error('BAD_REQUEST')
+  if (!canUseTools(route) || !Array.isArray(tools) || !tools.length || typeof execute !== 'function') throw Error('BAD_REQUEST')
   const validators = compileTools(tools)
   const history = [], seen = new Set(), visible = []
   let inputTokens = 0, outputTokens = 0
@@ -37,10 +35,11 @@ async function runTools({ route, config, signal, check, turn, key }) {
     throw stop.signal.reason
   }
   try {
-    for (let round = 0; ; round++) {
+    while (true) {
       check()
+      const prepared = config.flow?.prepare(config.input, history)
       const answerOnly = config.answerOnly?.() === true
-      const result = await turn({ tools, history, answerOnly,
+      const result = await turn({ tools, history, answerOnly, prepared,
         instructions: answerOnly ? closing : config.instructions })
       check()
       const { text, calls } = result
@@ -55,8 +54,6 @@ async function runTools({ route, config, signal, check, turn, key }) {
       if (calls.length && answerOnly) throw Error('TOOL_BUDGET')
       if (text) visible.push(text)
       if (!calls.length) return { text: visible.join('\n'), inputTokens, outputTokens, toolCalls: seen.size }
-      if (round >= maxRounds || seen.size + calls.length > maxCalls ||
-          inputTokens + outputTokens >= maxTokens) throw Error('TOOL_BUDGET')
       for (const call of calls) {
         if (seen.has(call.id)) throw Error('BAD_AGENT_RESPONSE')
         if (validators.get(call.name)?.(call.args) !== true) throw Error('BAD_TOOL_ARGUMENTS')

@@ -6,8 +6,8 @@ const mib = 1024 * 1024
 const record = x => x && typeof x === 'object' && !Array.isArray(x)
 const invalid = () => { throw Error('BAD_AGENT_RESPONSE') }
 
-function createSession({ model, input, instructions, tools, maxTokens, maxCalls, maxRounds,
-  assertSafe, holdSuffix, onUsage, answerOnly }) {
+function createSession({ model, input, instructions, tools,
+  assertSafe, holdSuffix, onUsage, answerOnly, flow, pulse }) {
   const validators = compileTools(tools)
   const history = [], seen = new Set(), pending = new Map(), inflight = new Set(), outputs = new Map(), visible = []
   let finalRequest = false, inputTokens = 0, outputTokens = 0, rounds = 0, complete = false, requested = false
@@ -58,8 +58,8 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
     const text = parts.join('')
     if ((!batch.length && !text.trim()) || (preview && preview !== text)) invalid()
     assertSafe?.(text)
-    const total = inputTokens + outputTokens
-    if (batch.length && (finalRequest || total >= maxTokens || seen.size > maxCalls || ++rounds > maxRounds)) throw Error('TOOL_BUDGET')
+    if (batch.length) rounds++
+    if (batch.length && finalRequest) throw Error('TOOL_BUDGET')
     if (text) visible.push(text)
     complete = !batch.length
     for (const { id, name, args, raw } of batch) {
@@ -89,11 +89,12 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
         outputs.clear()
       } else if (rounds) invalid()
       requested = true
+      const prepared = flow?.prepare(input, history) ?? input
       finalRequest = answerOnly?.() === true
       if (finalRequest) return structuredClone({ model, instructions: closing, stream: true, store: false,
-        input: [...input, ...history] })
+        input: [...prepared, ...history] })
       return structuredClone({ model, instructions, stream: true, store: false,
-        input: [...input, ...history], tools: tools.map(({ name, description, parameters }) =>
+        input: [...prepared, ...history], tools: tools.map(({ name, description, parameters }) =>
           ({ type: 'function', name, description, parameters })) })
     },
     async relay(response, signal, emit) {
@@ -111,6 +112,7 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
       }
       emit({ type: 'response.created', response: { ...meta, status: 'in_progress', output: [] } })
       await readEvents(response, signal, event => {
+        pulse?.()
         if (['response.incomplete', 'response.cancelled'].includes(event?.type)) incomplete()
         if (!record(event) || typeof event.type !== 'string' || event.error ||
             ['error', 'response.failed'].includes(event.type)) invalid()

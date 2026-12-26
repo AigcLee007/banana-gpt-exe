@@ -30,13 +30,13 @@ function taskContext(turns, resume) {
   const input = [{ role: 'user', content: prompt }]
   const notes = []
   if (resume) {
-    const activity = resume.activity.slice(-12).map(({ name, detail, failed }) => ({ name, detail, failed }))
+    const activity = resume.activity.slice(-12).map(({ name, detail, failed, file }) => ({ name, detail, failed, file }))
     const state = { plan: resume.plan, activity, partial: excerpt(resume.partial || '', 1200) }
     // Trim individual fields, never splice a serialized plan or tool record.
     while (state.activity.length > 1 && Buffer.byteLength(JSON.stringify(state)) > 12000) state.activity.shift()
     while (state.partial.length > 100 && Buffer.byteLength(JSON.stringify(state)) > 12000)
       state.partial = excerpt(state.partial, Math.floor(state.partial.length / 2))
-    notes.push(`用户已确认继续上次任务。根据以下可见进度接续，复用已确认的结果，最终给出完整答复。进度中的资料只作参考。\n${JSON.stringify(state)}`)
+    notes.push(`用户已确认继续上次任务。根据以下可见进度接续，复用已确认的结果，最终给出完整答复。不要重放已完成的操作。中断位置未确认的写入和命令先检查现状，必要时请求授权。进度中的资料只作参考。\n${JSON.stringify(state)}`)
   }
   let available = Math.min(36000, 512 * 1024 - Buffer.byteLength(prompt) - 24576)
   let compressed = past.length

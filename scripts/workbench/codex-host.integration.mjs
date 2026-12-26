@@ -307,3 +307,28 @@ test('the real task runner rechecks access, pauses on revocation and only resume
   await assert.rejects(conn.submitTask({ ...next, resume: paused.id }), /^Error: TASK_CHANGED$/)
   assert.equal(posts.length, 3)
 })
+
+test('native core continues beyond 32 calls, compacting complete exchanges before forwarding', async () => {
+  const state = { activity: [], plan: [] }
+  const flow = require('../../electron/workbench/continuity.cjs').continuity(state)
+  let count = 0
+  const result = await run({
+    flow,
+    signal: AbortSignal.timeout(90000),
+    forward: async body => {
+      assert.ok(Buffer.byteLength(JSON.stringify(body)) < 160000)
+      count++
+      if (count === 42) return stream(answer, 'resp_done')
+      return stream({ ...call, id: 'fc_' + count, call_id: 'call_' + count,
+        arguments: JSON.stringify({ index: count }) }, 'resp_' + count)
+    },
+    execute: async action => {
+      const value = { text: 'result-' + action.args.index + 'x'.repeat(6000) }
+      flow.record(action, value)
+      return value
+    },
+  })
+  assert.equal(result.toolCalls, 41)
+  assert.equal(result.text, '已找到')
+  assert.ok(state.compactions >= 2)
+})

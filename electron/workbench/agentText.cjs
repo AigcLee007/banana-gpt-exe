@@ -47,10 +47,11 @@ function receipt(response, key) {
   return result
 }
 
-async function readStream(response, key, signal, publish, provider, tools) {
+async function readStream(response, key, signal, publish, provider, tools, pulse) {
   let preview = '', held = ''
   try {
     return await readEvents(response, signal, event => {
+      pulse()
       const { delta = '', result, done } = provider.event(event, key)
       if (typeof delta !== 'string') throw Error()
       if (result) {
@@ -96,7 +97,15 @@ function createAgentText(request, selection) {
       if (toolConfig?.mode !== 'codex' && !route.engines.includes('general')) throw Error('BAD_REQUEST')
       if (toolConfig && classic) throw Error('BAD_REQUEST')
       const controller = new AbortController()
-      const deadline = AbortSignal.timeout(toolConfig?.mode && toolConfig.mode !== 'chat' ? 300000 : 120000)
+      const watchdog = new AbortController()
+      const deadline = watchdog.signal
+      let idle
+      function pulse() {
+        clearTimeout(idle)
+        idle = setTimeout(() => watchdog.abort(), toolConfig?.mode && toolConfig.mode !== 'chat' ? 300000 : 120000)
+        idle.unref?.()
+      }
+      pulse()
       const signal = AbortSignal.any([controller.signal, login, deadline])
       pending.set(localId, controller)
       function check() {
@@ -110,13 +119,16 @@ function createAgentText(request, selection) {
       }
       async function post(provider, requestSignal = signal) {
         check()
-        const body = JSON.stringify(provider.body)
+        pulse()
+        let body = JSON.stringify(provider.body)
         if (toolConfig && Buffer.byteLength(body) > 1024 * 1024) throw Error('CONTEXT_LIMIT')
         if (toolConfig && body.includes(key)) throw Error('BAD_REQUEST')
         const models = await fetchModels(key, request, requestSignal)
         check()
         if (!models.some(item => item.id === model)) throw Error('MODEL_UNAVAILABLE')
-        toolConfig?.onRequest?.()
+        toolConfig?.onRequest?.(provider.body)
+        body = JSON.stringify(provider.body)
+        if (toolConfig && (Buffer.byteLength(body) > 1024 * 1024 || body.includes(key))) throw Error('CONTEXT_LIMIT')
         check()
         requestSignal.throwIfAborted()
         let response
@@ -142,7 +154,7 @@ function createAgentText(request, selection) {
       }
       let previousText = false
       async function turn(session) {
-        const provider = classic ? classicTools(job) : providers[route.protocol](model, input, session)
+        const provider = classic ? classicTools(job) : providers[route.protocol](model, session?.prepared ?? input, session)
         const response = await post(provider)
         if (!classic && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream') {
           let emitted = false
@@ -151,7 +163,7 @@ function createAgentText(request, selection) {
             publish((!emitted && previousText ? '\n' : '') + text)
             emitted = true
           }
-          const result = await readStream(response, key, signal, send, provider, !!session)
+          const result = await readStream(response, key, signal, send, provider, !!session, pulse)
           check()
           // Some routes only supply assistant text in the terminal event.
           // Keep the same round boundaries in both live and interrupted output.
@@ -176,12 +188,12 @@ function createAgentText(request, selection) {
           if (!valid({ ...job, input })) throw Error('CONTEXT_LIMIT')
         }
         if (toolConfig?.mode === 'codex') {
-          const { core, instructions, tools, execute, maxCalls, maxRounds, maxTokens, onUsage } = toolConfig
+          const { core, instructions, tools, execute, onUsage } = toolConfig
           if (!core || route.protocol !== 'responses' || !route.engines.includes('codex')) throw Error('CODEX_UNAVAILABLE')
           const executable = await core.resolve()
           check()
           const result = await core.run({
-            executable, instructions, model, input, tools, signal, publish, maxCalls, maxRounds, maxTokens, onUsage, answerOnly: toolConfig.answerOnly, assertSafe,
+            executable, instructions, model, input, tools, signal, publish, onUsage, answerOnly: toolConfig.answerOnly, flow: toolConfig.flow, pulse, assertSafe,
             holdSuffix: text => holdSuffix(text, key),
             async execute(call, lifetime) {
               check()
@@ -200,12 +212,13 @@ function createAgentText(request, selection) {
           assertSafe(result.text)
           return result
         }
-        if (toolConfig && toolConfig.mode !== 'chat') return await runTools({ route, config: toolConfig, signal, check, turn, key })
+        if (toolConfig && toolConfig.mode !== 'chat') return await runTools({ route, config: { ...toolConfig, input }, signal, check, turn, key })
         return await turn()
       } catch (error) {
         check()
         throw error
       } finally {
+        clearTimeout(idle)
         pending.delete(localId)
       }
     },

@@ -22,7 +22,7 @@ function stream(...frames: object[]) {
 function session(extra = {}) {
   const { createSession } = require('../../../electron/workbench/codexStream.cjs')
   return createSession({ model, tools, input: [{ role: 'user', content: '查' }], instructions: '测试',
-    maxTokens: 128, maxCalls: 2, maxRounds: 1, ...extra })
+    ...extra })
 }
 function relay(state: ReturnType<typeof session>, frames: object[], output: object[] = []) {
   return state.relay(stream(...frames), new AbortController().signal, (frame: object) => output.push(frame))
@@ -42,10 +42,8 @@ it('checks the whole response and usage before forwarding any dynamic function t
   }
 })
 
-it('denies tool execution if the batch would exceed the token, round or call limits', async () => {
-  for (const limits of [{ maxTokens: 20 }, { maxRounds: 0 }, { maxCalls: 0 }]) {
-    await expect(relay(session(limits), [end([call])])).rejects.toThrow('TOOL_BUDGET')
-  }
+it('checks usage before dispatching tools even with no cumulative limit', async () => {
+  await expect(relay(session(), [end([call], { usage: { input_tokens: 100000, output_tokens: 100 } })])).resolves.toBeUndefined()
   await expect(relay(session(), [end([call], { usage: null })])).rejects.toThrow('TOOL_USAGE_UNKNOWN')
   await expect(relay(session(), [end([call], { usage: { ...usage, output_tokens: -1 } })]))
     .rejects.toThrow('TOOL_USAGE_UNKNOWN')

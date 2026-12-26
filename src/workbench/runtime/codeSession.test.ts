@@ -518,7 +518,7 @@ it.each(models)('answers the progress question directly from current project evi
   expect(JSON.parse(bodies[0])).not.toHaveProperty('tools')
 })
 
-it('reserves a text-only answer after a large first read and retains the billed final response', async () => {
+it('keeps exploration available after a large first read and retains the billed final response', async () => {
   const { conn, job, frame, steps, bodies, store } = await setup()
   const large = async (response: Response) => new Response((await response.text()).replaceAll(
     '"input_tokens":7', '"input_tokens":35000'), { headers: { 'content-type': 'text/event-stream' } })
@@ -529,11 +529,11 @@ it('reserves a text-only answer after a large first read and retains the billed 
   expect(result.text).toBe('完成')
   expect(bodies).toHaveLength(2)
   expect(bodies[1]).toContain('user edit')
-  expect(JSON.parse(bodies[1])).not.toHaveProperty('tools')
+  expect(JSON.parse(bodies[1])).toHaveProperty('tools')
   expect(store().checkpoint('p', 't')).toMatchObject({ status: 'done', inputTokens: 70000 })
 })
 
-it('ends read-only exploration after three requests and never executes a rejected final batch', async () => {
+it('detects an unchanged read loop and never executes a rejected final batch', async () => {
   const { conn, job, frame, steps, bodies, store } = await setup()
   const chunks: string[] = []
   for (let i = 0; i < 4; i++) steps.push(() => reply(job.model, 'read_file', { path, offset: 0 }))
@@ -544,4 +544,34 @@ it('ends read-only exploration after three requests and never executes a rejecte
   expect(chunks.join('')).toContain('user edit')
   expect(store().checkpoint('p', 't')).toMatchObject({ status: 'paused', requests: 4 })
   expect(store().checkpoint('p', 't').activity).toHaveLength(3)
+})
+
+it('continues through 45 distinct project reads and folds complete exchanges while keeping the user goal', async () => {
+  const { conn, job, root, frame, steps, bodies, store } = await setup()
+  for (let i = 0; i < 45; i++) {
+    const file = 'part-' + i + '.md'
+    writeFileSync(join(root, file), 'verified-' + i + '文'.repeat(2500))
+    steps.push(() => reply(job.model, 'read_file', { path: file, offset: 0 }))
+  }
+  const result = await conn.submitTask({ ...job, code: { ...job.code, access: 'read' } }, undefined, undefined, frame)
+  expect(result.toolCalls).toBe(45)
+  expect(bodies).toHaveLength(46)
+  expect(bodies.every(body => body.includes('修复测试') && Buffer.byteLength(body) < 200000)).toBe(true)
+  expect(bodies.at(-1)).toContain('verified-44')
+  expect(store().checkpoint('p', 't').compactions).toBeGreaterThan(1)
+}, 30000)
+
+it('reopens approved evidence on continuation, without storing source text or granting edits', async () => {
+  const { conn, job, root, frame, steps, bodies, store } = await setup()
+  const read = { ...job, code: { ...job.code, access: 'read' } }
+  steps.push(() => reply(job.model, 'read_file', { path, offset: 0 }), () => new Response('', { status: 503 }))
+  await expect(conn.submitTask(read, undefined, undefined, frame)).rejects.toThrow()
+  const paused = store().checkpoint('p', 't')
+  expect(JSON.stringify(paused)).not.toContain('user edit')
+  expect(conn.taskProgress(job.session, job.task)).not.toHaveProperty('readRefs')
+  writeFileSync(join(root, path), 'changed-on-disk')
+  await conn.submitTask({ ...read, resume: paused.id }, undefined, undefined, frame)
+  expect(bodies[2]).toContain('changed-on-disk')
+  expect(bodies[2]).not.toContain('edit_file')
+  expect(store().checkpoint('p', 't').restored).toBe(1)
 })
