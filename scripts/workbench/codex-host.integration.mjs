@@ -332,3 +332,56 @@ test('native core continues beyond 32 calls, compacting complete exchanges befor
   assert.equal(result.text, '已找到')
   assert.ok(state.compactions >= 2)
 })
+
+test('native Codex returns a real project command result only under host consent',
+  { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async t => {
+  const { createConnection } = require('../../electron/workbench/connection.cjs')
+  const { runCodex } = require('../../electron/workbench/codex.cjs')
+  const { workspaceStorage } = require('../../electron/workbench/workspaceStorage.cjs')
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  const key = 'workbench-fixture-login'
+  const store = () => workspaceStorage(db, {
+    encryptString: s => Buffer.from(s).reverse(), decryptString: b => Buffer.from(b).reverse().toString(),
+  }, { origin: 'test', profileId: 'p' }, key)
+  const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key,
+    workspace: store }
+  const turn = { prompt: '检查本地 Node 版本', answer: '', status: 'running', error: '' }
+  store().write({ active: 't', projects: [{ id: 'p', name: 'P' }],
+    tasks: [{ id: 't', project: 'p', draft: '', turns: [turn] }] })
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const parent = path.join(fs.realpathSync.native(process.cwd()), 'output/workbench')
+  fs.mkdirSync(parent, { recursive: true })
+  const base = fs.mkdtempSync(path.join(parent, 'native-host-'))
+  const root = path.join(base, 'project')
+  fs.mkdirSync(root)
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 }))
+  fs.mkdirSync(path.join(base, 'profile'))
+  const folder = { userData: path.join(base, 'profile'), confirmPolicy: async () => true,
+    dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) } }
+  const posts = []
+  const frames = [completed({ ...call, name: 'project_command', arguments: JSON.stringify({
+    action: 'run', program: 'node', args: ['--version'], port: 0,
+  }) }), completed(answer)]
+  const request = async (_, init) => {
+    if (init.method === 'GET') return Response.json({ data: [{ id: job.model }] })
+    posts.push(JSON.parse(init.body))
+    return events(frames.shift())
+  }
+  const conn = createConnection({ vault, request, folder, preview: true,
+    core: { resolve: async () => executable, run: runCodex } })
+  const { session } = conn.openWorkspace()
+  const { accountId } = await conn.textOptions(session)
+  const { selection } = await conn.chooseProject(session, 't')
+  const frame = { windowId: 1, current: () => true }
+  const token = await conn.codePolicy(session, 't', { policy: 'host', selection, accountId, model: job.model }, frame)
+  try {
+    await conn.submitTask({ session, accountId, localId: 'first', task: 't', project: 'p', turn: 1, model: job.model,
+      mode: 'codex', documents: false, resume: null, code: { selection, access: 'edit', token } }, undefined, undefined, frame)
+    assert.ok(posts[0].tools.some(tool => tool.name === 'project_command'))
+    const result = posts[1].input.find(item => item.type === 'function_call_output')
+    assert.match(JSON.stringify(result.output), /v[0-9]+[.][0-9]+[.][0-9]+/)
+    assert.ok(!JSON.stringify(posts).includes(token))
+  } finally { await conn.codePolicy(session, 't', { revoke: token }, frame) }
+})
