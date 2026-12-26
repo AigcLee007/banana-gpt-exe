@@ -16,7 +16,7 @@ export function AgentGuide({ connected, hasDraft, useExample }: {
         <p>普通文字模型会收到相关摘录。支持工具的模型还能查找文件、查看代码和 Git 差异。回复旁会显示读过的文件。</p>
       </li>
       <li><strong>需要修改时再切换到智能体</strong>
-        <p>点输入框左下角，选「请求批准」。写入或运行命令前会逐次确认。中断后可点击「继续本轮」。</p>
+        <p>点输入框左下角选择审批方式。完全访问仅限当前任务的项目工具。中断后可点击「继续本轮」。</p>
       </li>
     </ol>
     {connected && <div>

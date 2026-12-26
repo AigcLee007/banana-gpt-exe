@@ -154,7 +154,7 @@ export function CodeWorkspace({ scope, review, progress, running, timeline, revi
         <h3><Icon name="code" />工作台修改 <small>当前任务 · 仅本机</small></h3>
         {notice && <p role="status">{notice}</p>}
         {warning && <p role="alert">{warning}</p>}
-        {review.data && !groups.size && <p>暂无工作台修改。{scope.writable && '可在「浏览文件」中编辑，也可以让智能体在本轮编程执行。每次写入都要单独确认。'}</p>}
+        {review.data && !groups.size && <p>暂无工作台修改。{scope.writable && '可在「浏览文件」中编辑，也可以在输入框左下角选择智能体的审批方式。'}</p>}
         {Array.from(groups).map(([id, items], index) => {
           const current = (progress?.codeGroup ?? progress?.id) === id
           const row = current ? progress : timeline?.find(t => (t.codeGroup ?? t.id) === id)
@@ -236,7 +236,7 @@ export function CodeTerminal({ scope, review, progress, running, stop, draft, ma
     {manual && scope.terminal && <LocalTerminal manual={manual} disabled={running} />}
     {draft && !running && !manual?.busy && scope.writable && scope.terminal && <>
       <button className="ats-code-template" onClick={draft}><Icon name="plus" />填入测试修复任务</button>
-      <p>仅填入草稿。发送前请选择支持工具的模型，并在输入框左下角选「请求批准」。</p>
+      <p>仅填入草稿。发送前请选择支持工具的模型，并在输入框左下角选择编程审批方式。</p>
     </>}
     {review.error && <p role="alert">{review.error}</p>}
     {live && <Command key={live.id} item={live} first stop={live.local && manual ? manual.stop : stop} />}

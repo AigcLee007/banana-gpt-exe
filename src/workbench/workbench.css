@@ -1659,3 +1659,7 @@ html:has(#root > #atstudio) {
   border-bottom: 1px dotted;
   border-radius: 0;
 }
+
+#atstudio .ats-choices button[data-policy=full]:enabled,
+#atstudio .ats-compose .ats-mode[data-full=true] { color: light-dark(#ae410c, #ffad76); }
+#atstudio .ats-choices button[data-policy=full][aria-pressed=true] { background: light-dark(#fff1e7, #402d23); }

@@ -59,7 +59,7 @@ test('read-only GPT answers the project progress question without spending every
     await page.getByRole('button', { name: /^请求批准/ }).click()
     await expect(access).toHaveText('请求批准')
     await access.click()
-    await page.locator('.ats-choices button').first().click()
+    await page.locator('.ats-choices').getByRole('button', { name: '只读分析' }).click()
     await expect(access).toHaveText('只读分析')
     await model.click()
     await page.getByRole('radio', { name: '高' }).click()

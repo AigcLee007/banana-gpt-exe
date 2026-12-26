@@ -58,7 +58,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       </>}
       {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
       {state.documents && <span>{status === 'running' ? '本次允许查阅项目资料' : '此次曾授权查阅项目资料'}</span>}
-      {state.code === 'edit' && <span>编程执行 · {status === 'running' ? '逐次确认' : '已结束'}</span>}
+      {state.code === 'edit' && <span>编程执行 · {status !== 'running' ? '已结束' : state.approvalPolicy === 'full' ? '完全访问' : state.approvalPolicy === 'assist' ? '帮我批准' : '请求批准'}</span>}
       {state.code && (files.length ? <span title={files.join('\n')}>已读 {files.length} 个文件 · <bdi>{files.slice(0, 3).join('、')}{files.length > 3 && '…'}</bdi></span> :
         reads.length ? <span>读取文件 {reads.length} 次</span> :
         activity.some(item => item.name === 'read_file') && <span>未读到文件</span>)}
@@ -92,7 +92,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
     </footer>}
     {paused && !historical && <footer>
       <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
-        {state.code === 'edit' && '如需继续修改或运行，请重新选择编程执行。'}
+        {state.code === 'edit' && '如需继续修改或运行，请核对当前编程权限。'}
         继续会发起新请求，可能计费。请先核对本站记录。</p>
       <button type="button" disabled={!onResume || !resumeLabel} onClick={() => onResume?.(state.id)}>继续本轮</button>
     </footer>}

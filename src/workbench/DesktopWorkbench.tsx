@@ -30,7 +30,7 @@ import { ApprovalDialog } from './CodeApproval'
 import { useLocalCode } from './LocalCode'
 import { allowRepair, CodeTerminal, CodeWorkspace, repairTemplate, useCodeReview, type CodeScope } from './CodeWorkspace'
 import { AgentBudgetControl } from './AgentBudget'
-import type { AgentBudget, CodeGrant } from './runtime/contracts'
+import type { AgentBudget, CodeGrant, CodePolicy } from './runtime/contracts'
 import { Connection } from './Connection'
 import type { AppMode } from '../types'
 import { Workbench } from './Workbench'
@@ -119,7 +119,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const scope = JSON.stringify([profileId, generation, session, replayTask])
   const [agentScope, setAgentScope] = useState<string>()
   const [consent, setConsent] = useState<string>()
-  const [permission, setPermission] = useState<{ grant: string; code: CodeGrant }>()
+  const [permission, setPermission] = useState<{ grant: string; code: CodeGrant; policy?: CodePolicy }>()
+  const [authorizing, setAuthorizing] = useState(false)
+  const policyRequest = useRef(0)
   const agent = agentScope === scope
   const grant = JSON.stringify([scope, choice?.accountId, choice?.model, agent])
   const documents = agent && consent === grant
@@ -134,9 +136,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const code: CodeGrant | undefined = !codeScope || folder.paused ? undefined :
     agent && permission?.grant === grant && permission.code.selection === codeScope.selection
       ? permission.code : { selection: codeScope.selection, access: 'read' }
+  const policy = code?.access === 'edit' ? permission?.policy : undefined
+  const policyLabel = policy === 'full' ? '完全访问' : policy === 'assist' ? '帮我批准' : '请求批准'
+  const unavailable = !code ? '请先选择项目并启用读取' : !choice?.engine ? '请选择支持工具的模型'
+    : !(codeScope?.writable || codeScope?.terminal) ? '当前项目仅支持读取' : ''
   const useTools = agent || (!!code && !!choice?.engine)
   const ready = !!choice && (useTools ? !!choice.engine : !choice.agentOnly)
-  const permitted = ready && !manual.busy && !folder.busy && !warning
+  const permitted = ready && !authorizing && !manual.busy && !folder.busy && !warning
   const repairBlocked = !allowRepair(active?.draft ?? '', codeScope, code)
   const canSend = permitted && !repairBlocked
   const pricingScope = JSON.stringify([scope, active?.turns.length, choice?.model, choice?.accountId])
@@ -150,25 +156,60 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   useEffect(() => { setChoice(undefined) }, [session, profileId])
   useEffect(() => { setAgentScope(undefined) }, [scope])
   useEffect(() => { setConsent(undefined) }, [grant, mode])
-  useEffect(() => { setPermission(undefined) }, [scope, choice?.accountId, choice?.model, mode, folder.selection, folder.paused])
-  function access(level: 'chat' | 'read' | 'edit') {
-    setAgentScope(level === 'chat' ? undefined : scope)
-    setPermission(level === 'edit' && codeScope && !folder.paused && choice?.engine ? {
-      grant: JSON.stringify([scope, choice.accountId, choice.model, true]),
-      code: { selection: codeScope.selection, access: 'edit' },
-    } : undefined)
+  useEffect(() => {
+    setPermission(undefined)
+    setAuthorizing(false)
+    return () => { policyRequest.current++ }
+  }, [scope, choice?.accountId, choice?.model, mode, folder.selection, folder.paused])
+  useEffect(() => {
+    const token = permission?.code.token
+    const task = active?.id
+    if (!token || !session || !task) return
+    return () => { void window.workbench!.codePolicy(session, task, { revoke: token }).catch(() => {}) }
+  }, [permission, session, active?.id])
+  async function access(level: 'chat' | 'read' | 'edit' | CodePolicy) {
+    if (running || authorizing) return
+    if (level === 'chat' || level === 'read') {
+      setPermission(undefined)
+      setAgentScope(level === 'read' ? scope : undefined)
+      return
+    }
+    if (!codeScope || unavailable || !choice?.engine || folder.busy || manual.busy) return
+    const { selection, session, task } = codeScope
+    const { accountId, model } = choice
+    const next = { grant: JSON.stringify([scope, accountId, model, true]), code: { selection, access: 'edit' as const } }
+    if (level === 'edit') {
+      setPermission(next)
+      setAgentScope(scope)
+      return
+    }
+    if (policy === level) return
+    const seq = ++policyRequest.current
+    setAuthorizing(true)
+    try {
+      const token = await window.workbench!.codePolicy(session, task, { selection, accountId, model, policy: level })
+      if (!token) return
+      if (seq !== policyRequest.current) {
+        await window.workbench!.codePolicy(session, task, { revoke: token })
+        return
+      }
+      setPermission({ ...next, policy: level, code: { ...next.code, token } })
+      setAgentScope(scope)
+    } catch {
+      if (seq === policyRequest.current) useStore.getState().showToast('授权未生效，请核对项目和模型后重试。')
+    } finally {
+      if (seq === policyRequest.current) setAuthorizing(false)
+    }
   }
   function submit(resume?: string) {
     if (!(resume ? canResume : canSend) || !choice || running) return
     setConsent(undefined)
-    setPermission(undefined)
     void workspace.send(choice, { agent: useTools, documents, resume, code, budget: useTools ? budget : undefined,
       onUnavailable: () => setChoice(selected => selected === choice ? undefined : selected) })
   }
   function prepareRepair() {
     if (!active || active.draft || running) return
     setAgentScope(scope)
-    setPermission(undefined)
     setConsent(undefined)
     append(repairTemplate)
   }
@@ -320,23 +361,26 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           label: choice?.label,
           running,
           agent, ready: canSend,
-          accessLabel: code?.access === 'edit' ? '请求批准' : agent ? '智能体' : code ? '只读分析' : '对话',
-          notice: repairBlocked ? '修复需要在权限菜单选择「请求批准」。'
+          accessLabel: authorizing ? '等待授权' : code?.access === 'edit' ? policyLabel : agent ? '智能体' : code ? '只读分析' : '对话',
+          notice: repairBlocked ? '请在权限菜单中选择编程审批方式。'
             : choice && !ready ? choice.agentOnly ? '请切换到智能体。' : '当前模型无法调用工具，请切换模型或对话模式。' : undefined,
           permissions: <>
-            <p>操作权限</p>
-            <button aria-pressed={!agent} onClick={() => access('chat')}>
-              <span>{code ? '只读分析' : '对话'}<small>{code ? '按需读取项目文件，发送给模型分析' : '根据对话和附件回答'}</small></span>
+            <p>如何批准智能体操作？</p>
+            {([
+              ['edit', '请求批准', '修改文件和运行命令前逐次询问'],
+              ['assist', '帮我批准', '自动批准新建小型文本、隔离测试和语法检查'],
+              ['full', '完全访问权限', '本任务内项目写入和隔离命令不再询问'],
+            ] as const).map(([level, label, hint]) =>
+              <button key={level} data-policy={level} aria-pressed={code?.access === 'edit' && (policy ?? 'edit') === level}
+                disabled={!!unavailable || folder.busy || manual.busy || authorizing || running} onClick={() => void access(level)}>
+                <span>{label}<small>{hint}</small></span>
+              </button>)}
+            {unavailable && <p>{unavailable}</p>}
+            <button aria-pressed={!agent} disabled={authorizing || running} onClick={() => void access('chat')}>
+              <span>{code ? '只读分析' : '对话'}</span>
             </button>
-            <button aria-pressed={agent && code?.access !== 'edit'} disabled={!choice?.engine} onClick={() => access('read')}>
-              <span>智能体<small>{choice?.engine ? '可持续调用工具，项目文件只读' : '请选择支持工具的模型'}</small></span>
-            </button>
-            <button aria-pressed={code?.access === 'edit'} onClick={() => access('edit')}
-              disabled={!choice?.engine || !code || folder.busy || !(codeScope?.writable || codeScope?.terminal)}>
-              <span>请求批准<small>{!code ? '请先选择项目并启用读取' : !choice?.engine ? '请选择支持工具的模型'
-                : !(codeScope?.writable || codeScope?.terminal) ? '当前项目仅支持读取'
-                : '本轮写入和命令逐次确认，输出可发给模型'}</small></span>
-            </button>
+            <button aria-pressed={agent && code?.access !== 'edit'} disabled={!choice?.engine || authorizing || running}
+              onClick={() => void access('read')}>智能体 · 不写入</button>
           </>,
           projects: <>
             <p>切换项目</p>
@@ -367,7 +411,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           status: manual.busy ? '正在处理本机操作' : folder.busy ? '正在打开目录…' : !choice ? '请选择账户和模型'
             : code ? `${choice.mask} · ${useTools ? '工具按次计费' : '按次计费'}` : `${choice.mask} 扣费 · 发送本任务文字历史`,
           chooseFolder: folder.busy || running || manual.busy || warning ? undefined : () => void workspace.changeFolder(),
-          folderStatus: codeScope ? folder.paused ? '读取已暂停' : code?.access === 'edit' ? '逐次确认' : '项目只读' : undefined,
+          folderStatus: codeScope ? folder.paused ? '读取已暂停' : code?.access === 'edit' ? policyLabel : '项目只读' : undefined,
           folderHint: folder.paused ? '暂停读取新文件，仍会发送本任务的文字历史。点击管理目录。' : codeScope
             ? `按需发送项目内容和本任务文字历史。${useTools ? '可持续调用工具，按次计费。' : ''}点击管理目录。` : undefined,
           picker: session
@@ -429,7 +473,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               void review.refresh()
             }}
             resumeLabel={canResume ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}${
-              code ? ` · ${folder.label} ${code.access === 'read' ? '只读分析' : '编程执行'}` : ''}` : undefined}
+              code ? ` · ${folder.label} ${code.access === 'read' ? '只读分析' : policyLabel}` : ''}` : undefined}
           /> : identity && preview ? <div className="ats-empty ats-welcome">
             <Icon name="agent" />
             <h2>{codeScope ? <>你想在 <button onClick={() => open('changes')}>{folder.label}</button> 中构建什么？</> : '今天想做什么？'}</h2>
@@ -478,7 +522,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
                 <h2>{folder.label || '选择项目目录'}</h2></div>
             </div>
             <p>{folder.label ? folder.paused ? '本项目已暂停读取。仍可在本机浏览，已有对话记录会随提问发送。'
-              : '本项目的所有对话都能按需读取文件并发送给模型。写入和运行命令前会逐次确认。' :
+              : '本项目的所有对话都能按需读取文件并发送给模型。智能体按输入框所选权限执行。' :
               '选择一次，本项目的新对话和重启后都会沿用此文件夹。可随时暂停读取或解除绑定。'}</p>
             <div className="ats-folder-buttons">
               {folder.label && <button disabled={folder.busy || !!warning} onClick={() => void workspace.previewFolder()}>
@@ -533,7 +577,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           ),
         }}
         status={{ browser: latest.length ? '回复代码块 · 仅作预览' : guide ? '智能体体验版 · 数据保存在独立目录' : '暂无预览',
-          changes: codeScope ? codeScope.writable ? '本机审阅 · 写入前逐次确认' : '目录已绑定 · 仅支持读取' : '未绑定目录',
+          changes: codeScope ? codeScope.writable ? '本机审阅 · 手动操作逐次确认' : '目录已绑定 · 仅支持读取' : '未绑定目录',
           terminal: codeScope ? codeScope.terminal ? '隔离终端 · 临时副本' : '当前环境不支持隔离终端' : '本地自检与离线回放',
           library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
       />
