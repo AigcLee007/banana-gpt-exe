@@ -6,7 +6,7 @@ const actions: Record<string, string> = {
   update_plan: '更新计划', calculate: '计算', inspect_text: '检查文字', search_history: '查询历史', read_history: '阅读历史',
   list_documents: '列出资料', search_documents: '检索资料', read_document: '阅读资料',
   list_project: '列出目录', search_project: '搜索项目', read_file: '读取文件',
-  git_diff: '审阅 Git', edit_file: '编辑文件', run_command: '运行命令',
+  git_diff: '审阅 Git', edit_file: '编辑文件', run_command: '运行命令', project_command: '本机终端',
 }
 const labels = { in_progress: '进行中', pending: '待处理', completed: '已完成' }
 export function toolLabel(protocol: TaskProgress['protocol'], mode?: TaskMode) {
@@ -58,7 +58,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       </>}
       {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
       {state.documents && <span>{status === 'running' ? '本次允许查阅项目资料' : '此次曾授权查阅项目资料'}</span>}
-      {state.code === 'edit' && <span>编程执行 · {status !== 'running' ? '已结束' : state.approvalPolicy === 'full' ? '完全访问' : state.approvalPolicy === 'assist' ? '帮我批准' : '请求批准'}</span>}
+      {state.code === 'edit' && <span>编程执行 · {status !== 'running' ? '已结束' : state.approvalPolicy === 'host' ? '本机终端' : state.approvalPolicy === 'full' ? '完全访问' : state.approvalPolicy === 'assist' ? '帮我批准' : '请求批准'}</span>}
       {state.code && (files.length ? <span title={files.join('\n')}>已读 {files.length} 个文件 · <bdi>{files.slice(0, 3).join('、')}{files.length > 3 && '…'}</bdi></span> :
         reads.length ? <span>读取文件 {reads.length} 次</span> :
         activity.some(item => item.name === 'read_file') && <span>未读到文件</span>)}

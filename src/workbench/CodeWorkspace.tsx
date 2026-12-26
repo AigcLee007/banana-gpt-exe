@@ -37,7 +37,7 @@ export function useCodeReview(scope: CodeScope | undefined, progress: TaskProgre
     }
   }, [session, task, selection])
   // Reload once after each operation, never once per output chunk or token.
-  const completed = progress?.code ? progress.activity.filter(a => a.name === 'edit_file' || a.name === 'run_command').length : 0
+  const completed = progress?.code ? progress.activity.filter(a => a.name === 'edit_file' || a.name === 'run_command' || a.name === 'project_command').length : 0
   const runState = progress?.code ? `${progress.id}/${running}/${completed}` : ''
   useEffect(() => {
     if (!selection) { setSnapshot(undefined); return }
@@ -190,15 +190,16 @@ function Command({ item, first, stop }: {
   item: CodeCommand | NonNullable<TaskProgress['liveCommand']>; first: boolean; stop: () => void
 }) {
   const [copied, setCopied] = useState('')
-  const line = commandText(item)
+  const line = item.hostAction === 'stop' ? '停止服务' : item.hostAction === 'status' ? '查询服务' :
+    commandText(item) + (item.hostAction === 'start' ? ' · 端口 ' + item.port : '')
   const live = !('status' in item)
   const status = live ? '执行中' : item.status === 'unknown' ? '结果未确认' : item.cancelled ? '已停止' :
-    item.timedOut ? '超时' : item.exitCode == null ? '无退出码' : `退出码 ${item.exitCode}`
+    item.timedOut ? '超时' : item.hostAction && item.hostAction !== 'run' ? item.summary : item.exitCode == null ? '无退出码' : `退出码 ${item.exitCode}`
   const duration = live || item.durationMs === undefined ? '' : ` · ${item.durationMs} ms`
   const truncated = !live && item.truncated
-  const ok = !live && item.exitCode === 0 && !item.timedOut && !item.cancelled && !truncated &&
+  const ok = !live && (item.exitCode === 0 || (item.hostAction && item.hostAction !== 'run')) && !item.timedOut && !item.cancelled && !truncated &&
     !item.incomplete && !item.tests?.failed && !!item.summary
-  const range = (!live && item.summary) || (item.files == null ? '未记录副本范围' :
+  const range = (!live && item.summary) || (item.hostAction ? '直接在项目目录执行' : item.files == null ? '未记录副本范围' :
     `复制 ${item.files} 个文件${item.skipped ? ` · 跳过 ${item.skipped} 个文件` : ''}`)
   const caution = !live && item.incomplete ? ' · 范围不完整' : ''
   const copy = async () => {
@@ -209,7 +210,7 @@ function Command({ item, first, stop }: {
   }
   return <details className="ats-code-command" open={first || live} data-result={live ? 'running' : ok ? 'ok' : 'warn'}>
     <summary><Icon name="right" /><code dir="ltr">{line}</code><span>{status}{duration}{caution}</span></summary>
-    <div className="ats-code-row"><small>{item.local ? '本机手动运行' : '智能体'} · {timestamp(item.at)}</small>
+    <div className="ats-code-row"><small>{item.hostAction ? '智能体 · 本机终端' : item.local ? '本机手动运行' : '智能体'} · {timestamp(item.at)}</small>
       {live && <button onClick={stop}>停止执行</button>}
       <button onClick={() => void copy()}><Icon name="copy" />{copied || '复制日志'}</button>
     </div>
@@ -223,15 +224,48 @@ function Command({ item, first, stop }: {
   </details>
 }
 
-export function CodeTerminal({ scope, review, progress, running, stop, draft, manual }: Shared & {
-  stop: () => void; draft?: () => void
+function ProjectService({ scope, token }: { scope: CodeScope; token: string }) {
+  const [service, setService] = useState<{ port: number; running: boolean; stdout: string; stderr: string }>()
+  const [error, setError] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const { session, task } = scope
+  useEffect(() => {
+    let current = true
+    let timer: ReturnType<typeof setTimeout>
+    async function update() {
+      try {
+        const result = await window.workbench!.projectService(session, task, { token, action: stopping ? 'stop' : 'status' })
+        if (current) { setService(result); setError(false) }
+      } catch { if (current) setError(true) }
+      if (current) {
+        if (stopping) setStopping(false)
+        else timer = setTimeout(update, 2000)
+      }
+    }
+    void update()
+    return () => { current = false; clearTimeout(timer) }
+  }, [session, task, token, stopping])
+  return <div>
+    <p>智能体可直接安装依赖、执行 npm、Node 和本地 Git 命令。命令修改不纳入文件撤销。</p>
+    {error ? <p role="alert">无法读取服务状态，请检查授权。</p> : service?.running ?
+      <div className="ats-code-row"><code>http://127.0.0.1:{service.port}</code>
+        <button disabled={stopping} onClick={() => setStopping(true)}>停止项目服务</button></div>
+      : <small>{service ? '没有运行中的项目服务' : '正在读取项目服务'}</small>}
+    {service && (service.stdout || service.stderr) && <details><summary>服务日志</summary>
+      <pre className="ats-console">{displayedText(service.stdout + '\n' + service.stderr)}</pre></details>}
+  </div>
+}
+
+export function CodeTerminal({ scope, review, progress, running, stop, draft, manual, hostToken }: Shared & {
+  stop: () => void; draft?: () => void; hostToken?: string
 }) {
   const live = running ? progress?.liveCommand : manual?.progress?.liveCommand
   const logs = review.data?.commands.filter(c => c.id !== live?.id) ?? []
   return <section className="ats-code-workspace ats-code-terminal" aria-label="项目终端">
-    <h3><Icon name="term" />项目终端 <small><bdi>{displayedText(scope.label)}</bdi> · 隔离副本</small>
+    <h3><Icon name="term" />项目终端 <small><bdi>{displayedText(scope.label)}</bdi> · {hostToken ? '本机终端' : '隔离副本'}</small>
       <button aria-label="刷新终端" disabled={review.busy} onClick={() => void review.refresh()}><Icon name="refresh" /></button></h3>
-    <p>{scope.terminal ? '可运行 Node 脚本、语法检查和测试。每次需确认，副本不含依赖目录，不回写项目。'
+    {hostToken && <ProjectService token={hostToken} scope={scope} />}
+    <p>{scope.terminal ? '下方手动操作在隔离副本中运行 Node 脚本、语法检查和测试。每次需确认，副本不含依赖目录，不回写项目。'
       : '当前环境不能启动 Windows 隔离终端。'}</p>
     {manual && scope.terminal && <LocalTerminal manual={manual} disabled={running} />}
     {draft && !running && !manual?.busy && scope.writable && scope.terminal && <>

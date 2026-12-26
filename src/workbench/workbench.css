@@ -1660,6 +1660,6 @@ html:has(#root > #atstudio) {
   border-radius: 0;
 }
 
-#atstudio .ats-choices button[data-policy=full]:enabled,
+#atstudio .ats-choices button:is([data-policy=full],[data-policy=host]):enabled,
 #atstudio .ats-compose .ats-mode[data-full=true] { color: light-dark(#ae410c, #ffad76); }
-#atstudio .ats-choices button[data-policy=full][aria-pressed=true] { background: light-dark(#fff1e7, #402d23); }
+#atstudio .ats-choices button:is([data-policy=full],[data-policy=host])[aria-pressed=true] { background: light-dark(#fff1e7, #402d23); }

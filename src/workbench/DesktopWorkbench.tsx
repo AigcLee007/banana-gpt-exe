@@ -137,7 +137,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     agent && permission?.grant === grant && permission.code.selection === codeScope.selection
       ? permission.code : { selection: codeScope.selection, access: 'read' }
   const policy = code?.access === 'edit' ? permission?.policy : undefined
-  const policyLabel = policy === 'full' ? '完全访问' : policy === 'assist' ? '帮我批准' : '请求批准'
+  const policyLabel = policy === 'host' ? '本机终端' : policy === 'full' ? '完全访问' : policy === 'assist' ? '帮我批准' : '请求批准'
   const unavailable = !code ? '请先选择项目并启用读取' : !choice?.engine ? '请选择支持工具的模型'
     : !(codeScope?.writable || codeScope?.terminal) ? '当前项目仅支持读取' : ''
   const useTools = agent || (!!code && !!choice?.engine)
@@ -369,10 +369,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             {([
               ['edit', '请求批准', '修改文件和运行命令前逐次询问'],
               ['assist', '帮我批准', '自动批准新建小型文本、隔离测试和语法检查'],
-              ['full', '完全访问权限', '本任务内项目写入和隔离命令不再询问'],
+              ['full', '完全访问权限', '项目写入与隔离命令免确认'],
+              ['host', '完全访问 · 本机终端', '可信项目专用 · 安装、构建、启动和本地 Git'],
             ] as const).map(([level, label, hint]) =>
               <button key={level} data-policy={level} aria-pressed={code?.access === 'edit' && (policy ?? 'edit') === level}
-                disabled={!!unavailable || folder.busy || manual.busy || authorizing || running} onClick={() => void access(level)}>
+                disabled={!!unavailable || (level === 'host' && !codeScope?.terminal) || folder.busy || manual.busy || authorizing || running} onClick={() => void access(level)}>
                 <span>{label}<small>{hint}</small></span>
               </button>)}
             {unavailable && <p>{unavailable}</p>}
@@ -545,7 +546,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             <CodeChanges key={codeKey} previous={previous} latest={latest} />}
           </> : <div className="ats-empty">连接并保存工作台账户后可选择项目目录。</div>,
           terminal: <div className="ats-diagnostics">
-            {codeScope && <CodeTerminal key={codeScope.selection} scope={codeScope} review={review} manual={manual}
+            {codeScope && <CodeTerminal key={codeScope.selection} hostToken={policy === 'host' ? code?.token : undefined} scope={codeScope} review={review} manual={manual}
               progress={workspace.progress} running={running} stop={workspace.stop}
               draft={!active?.draft ? prepareRepair : undefined} />}
             {!codeScope && active && <div className="ats-code-workspace ats-code-terminal"><h3><Icon name="term" />项目终端</h3>
@@ -578,7 +579,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         }}
         status={{ browser: latest.length ? '回复代码块 · 仅作预览' : guide ? '智能体体验版 · 数据保存在独立目录' : '暂无预览',
           changes: codeScope ? codeScope.writable ? '本机审阅 · 手动操作逐次确认' : '目录已绑定 · 仅支持读取' : '未绑定目录',
-          terminal: codeScope ? codeScope.terminal ? '隔离终端 · 临时副本' : '当前环境不支持隔离终端' : '本地自检与离线回放',
+          terminal: policy === 'host' ? '本机命令 · 直接作用于项目' : codeScope ? codeScope.terminal ? '隔离终端 · 临时副本' : '当前环境不支持隔离终端' : '本地自检与离线回放',
           library: `本任务 · ${previewReady ? 1 : 0} 张示例构图 · ${entries.length} 段代码` }}
       />
     </>

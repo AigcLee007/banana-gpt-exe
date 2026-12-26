@@ -319,7 +319,7 @@ export function Workbench(props: Props) {
                   </button>}
                   <button
                     className="ats-mode"
-                    data-wb="mode" title="操作权限" data-full={props.text?.accessLabel === '完全访问'}
+                    data-wb="mode" title="操作权限" data-full={props.text?.accessLabel === '完全访问' || props.text?.accessLabel === '本机终端'}
                     aria-pressed={props.text?.agent}
                     disabled={props.text?.running}
                     aria-expanded={menu === 'modes'}

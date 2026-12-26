@@ -7,8 +7,8 @@ import './codeWorkspace.css'
 export const displayedText = (text: string) => text.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu,
   c => `⟨U+${c.charCodeAt(0).toString(16).toUpperCase()}⟩`)
 
-export function commandText({ program, args }: { program: string; args: string[] }) {
-  const actual = args[0] === '--test' ? ['--test', '--test-isolation=none', ...args.slice(1)] : args
+export function commandText({ program, args, hostAction }: { program: string; args: string[]; hostAction?: string }) {
+  const actual = !hostAction && args[0] === '--test' ? ['--test', '--test-isolation=none', ...args.slice(1)] : args
   return [program, ...actual.map(a => /^[\w./=-]+$/.test(a) ? a : JSON.stringify(a))].join(' ')
 }
 
