@@ -99,8 +99,10 @@ function registerConnection(ipc, getMain, getConnection) {
     setProjectReading: ['setProjectReading', projectAction(value => value && Object.keys(value).length === 2 &&
       validId(value.selection) && typeof value.enabled === 'boolean')],
     codeView: ['codeView', projectAction(validView)],
-    projectService: ['projectService', projectAction(value => !!value && Object.keys(value).length === 2 &&
-      validId(value.token) && ['status', 'stop'].includes(value.action))],
+    projectService: ['projectService', projectAction(value => !!value && validId(value.token) &&
+      (value.action === 'input' ? Object.keys(value).length === 3 && typeof value.line === 'string' &&
+        value.line.length > 0 && value.line.length <= 1024 && !/[\r\n\0]/.test(value.line) :
+        Object.keys(value).length === 2 && ['status', 'stop', 'open', 'read', 'close'].includes(value.action)))],
     codePolicy: ['codePolicy', projectAction(validPolicy)],
     codeDecision: ['codeDecision', projectAction(validDecision)],
     desktopAction: ['desktopAction',projectAction(require('./tools/desktop.cjs').validDesktop)],

@@ -156,6 +156,7 @@ const coding = (access, host = false) => [
   '仅在对应工具可用时才能申请修改或执行。用 / 分隔相对路径。每次只能根据最新 version 编辑唯一原文。不要篡改测试来伪造通过。',
   ...(host ? [
     '已授权真实本机项目终端。优先用 project_command 在根目录安装依赖、构建、测试或执行用户要求的本地 Git 操作。先检查 package.json、锁文件和 Git 状态。run_command 仍是无依赖隔离副本。',
+    '多包项目用 workspace_command，cwd 为项目内相对目录或空字符串。按 packageManager 和锁文件选 npm、pnpm --filter 或 yarn workspace。PowerShell 只运行必要命令，cmd 持久会话完成后关闭。不要执行无关操作或接收任何凭据。',
     '运行 npm 脚本用 program=npm、args=["run","build"] 等。启动用 action=start、port=实际端口，传入 PORT、HOST=127.0.0.1，必要时加 -- --host 127.0.0.1 --port 端口。只允许本机监听。用 status 核对，stop 停止。不要用前台运行常驻服务。',
     '只有用户要求时才创建分支或提交，只暂存本次修改的明确文件。不得推送、发布、越界访问、打印凭据或用脚本绕过限制。核对命令退出码及输出，失败后诊断再试。',
   ] : []),

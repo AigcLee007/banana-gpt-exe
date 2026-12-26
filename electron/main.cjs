@@ -89,8 +89,8 @@ function getConnection() {
         const { response } = await dialog.showMessageBox(mainWindow, {
           type: 'warning', title: '本机终端授权', buttons: ['取消', '信任项目并启用本机终端'], defaultId: 0, cancelId: 0,
           message: '允许 ' + model + ' 在真实项目中执行命令？',
-          detail: root + '\n\n当前任务内免逐次确认写入、安装依赖、运行 Node 和 npm 脚本、启动服务及本地 Git 操作。' +
-            '脚本和依赖会以你的 Windows 身份执行，能联网并访问项目外文件。输出会发给模型，命令造成的变更不能用工作台直接撤销。' +
+          detail: root + '\n\n当前任务内免逐次确认写入、安装依赖、运行 npm、pnpm、Yarn、Node、Git、PowerShell 和任意 CMD 命令、启动服务。' +
+            '命令、脚本和依赖会以你的 Windows 身份执行，能联网并访问项目外文件。输出会发给模型，命令造成的变更不能用工作台直接撤销。' +
             '仅对可信项目启用。切换授权或任务将停止托管服务。',
         })
         return response === 1

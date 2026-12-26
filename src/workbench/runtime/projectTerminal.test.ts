@@ -71,3 +71,25 @@ it.runIf(win)('installs offline, builds, tests, runs a server, stops on revoke a
   await terminal.stop()
   await expect(fetch(started.url)).rejects.toThrow()
 }, 90000)
+
+it.runIf(win)('runs PowerShell in a package, keeps console state and prevents cwd escapes', async () => {
+  const root = projectFixture('workspace-host-')
+  const owner = new AbortController()
+  const terminal = createProjectTerminal({ root, key: 'private-sentinel', signal: owner.signal })
+  const cwd = 'packages/app'
+  mkdirSync(join(root, cwd), { recursive: true })
+  const run = (program: string, args: string[], action = 'run', folder = cwd) =>
+    terminal.execute({ program, args, action, port: 0, cwd: folder }, owner.signal, () => {})
+  try {
+    await expect(run('powershell', ['pwd'], 'run', '../')).rejects.toThrow()
+    const ps = await run('powershell', ['(Get-Location).Path | Split-Path -Leaf'])
+    expect(ps.stdout.trim()).toBe('app')
+    expect((await run('powershell', ['exit 13'])).exitCode).toBe(13)
+    expect((await run('cmd', [], 'open')).running).toBe(true)
+    await run('cmd', ['set VALUE=retained'], 'input')
+    await run('cmd', ['echo %VALUE%-state'], 'input')
+    await expect.poll(async () => (await run('cmd', [], 'read')).stdout).toContain('retained-state')
+    expect((await run('cmd', [], 'close')).running).toBe(false)
+    await expect(run('cmd', ['dir'], 'input')).rejects.toThrow('CONSOLE_CLOSED')
+  } finally { owner.abort(); rmSync(root, { recursive: true, force: true, maxRetries: 3 }) }
+}, 30000)

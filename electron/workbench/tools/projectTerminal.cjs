@@ -30,12 +30,31 @@ function gitArgs(args) {
   }
 }
 
-function validateProjectCommand({ program, args, action, port }) {
-  if (!['run', 'start', 'status', 'stop'].includes(action) || !['node', 'npm', 'git'].includes(program) ||
+function directory(root, cwd = '') {
+  if (!cwd || cwd === '.') return root
+  if (!safePath(cwd)) invalid()
+  let current = root
+  for (const segment of cwd.split('/')) {
+    current = path.join(current, segment)
+    const stat = fs.lstatSync(current)
+    if (!stat.isDirectory() || stat.isSymbolicLink() ||
+      fs.realpathSync.native(current).toLowerCase() !== current.toLowerCase()) invalid()
+  }
+  return current
+}
+
+function validateProjectCommand({ program, args, action, port, cwd = '' }) {
+  if (typeof cwd !== 'string' || (cwd && cwd !== '.' && !safePath(cwd))) invalid()
+  if (!['run', 'start', 'status', 'stop', 'open', 'input', 'read', 'close'].includes(action) || !['node', 'npm', 'git', 'pnpm', 'yarn', 'powershell', 'cmd'].includes(program) ||
       !Array.isArray(args) || args.length > 64 || args.some(s => typeof s !== 'string' || !s.length ||
         !s.isWellFormed() || s.length > 1024 || /[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s) ||
         sensitive.test(s) || /(?:gh[pousr]_|github_pat_|npm_)[\w-]{12,}/i.test(s)) ||
       Buffer.byteLength(JSON.stringify(args)) > 8192) invalid()
+  if (program === 'cmd') {
+    if (!['open', 'input', 'read', 'close'].includes(action) || port !== 0 || args.length !== Number(action === 'input')) invalid()
+    return
+  }
+  if (!['run', 'start', 'status', 'stop'].includes(action)) invalid()
   if (action === 'status' || action === 'stop') {
     if (args.length || port !== 0) invalid()
     return
@@ -44,6 +63,14 @@ function validateProjectCommand({ program, args, action, port }) {
   const [cmd, ...rest] = args
   const service = action === 'start'
   if (!cmd) invalid()
+  if (program === 'powershell') {
+    if (args.length !== 1) invalid()
+    return
+  }
+  if (program === 'pnpm' || program === 'yarn' || (program === 'npm' && args.some(a => /^(-w|--workspace(s)?)(=|$)/.test(a)))) {
+    if (!args.every(a => /^[a-zA-Z0-9@_./:=,^~*+!-]+$/.test(a) && !a.includes('..') && !a.startsWith('/'))) invalid()
+    return
+  }
   if (program === 'git') {
     if (service || !gitArgs(args)) invalid()
     return
@@ -67,21 +94,60 @@ function validateProjectCommand({ program, args, action, port }) {
 
 // Resolve installed programs outside the repository. Never resolve a project-local
 // git.exe, npm.cmd, shell alias or Electron's own process.execPath.
-function invocation(root, program, args) {
+function invocation(root, program, args, boundary) {
   const base = process.env.ProgramFiles
   const node = path.join(base, 'nodejs', 'node.exe')
   const git = path.join(base, 'Git', 'cmd', 'git.exe')
   const npm = path.join(path.dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  const global = path.join(process.env.APPDATA, 'npm')
+  const system = path.join(process.env.SystemRoot, 'System32')
+  const ps = path.join(system, 'WindowsPowerShell', 'v1.0')
   const env = {}
   for (const name of ['SystemRoot','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP','ProgramData',
     'ProgramFiles','ProgramFiles(x86)','HOMEDRIVE','HOMEPATH','USERNAME','PATHEXT','COMSPEC']) {
     if (process.env[name]) env[name] = process.env[name]
   }
   Object.assign(env, {
-    PATH: [path.dirname(node), path.dirname(git), path.join(env.SystemRoot, 'System32'), env.SystemRoot].join(';'),
-    CI: 'true', BROWSER: 'none', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', GIT_CEILING_DIRECTORIES: path.dirname(root),
+    PATH: [path.dirname(node), path.dirname(git), system, ps, env.SystemRoot, global].join(';'),
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: '0', COREPACK_ENABLE_AUTO_PIN: '0', CI: 'true', BROWSER: 'none', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0', GIT_CEILING_DIRECTORIES: path.dirname(root),
     npm_config_audit: 'false', npm_config_fund: 'false', npm_config_update_notifier: 'false',
   })
+  if (program === 'cmd') {
+    env.AITTCO_CONSOLE = '1'
+    delete env.CI
+    return { env, argv: [path.join(system, 'cmd.exe'), '/D', '/Q', '/K', 'chcp 65001>nul'] }
+  }
+  if (program === 'powershell') {
+    const script = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ErrorActionPreference="Stop"; ' +
+      args[0] + '\nif (!$?) { exit 1 }; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }'
+    return { env, argv: [path.join(ps, 'powershell.exe'), '-NoLogo', '-NonInteractive', '-NoProfile',
+      '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] }
+  }
+  if (program === 'pnpm' || program === 'yarn') {
+    const home = path.join(global, 'node_modules', program)
+    const native = path.join(home, 'pnpm.exe')
+    const core = path.join(path.dirname(node), 'node_modules', 'corepack', 'dist', program + '.js')
+    // Respect a workspace's pinned manager even if a different global version exists.
+    if (fs.existsSync(core)) {
+      for (let dir = root; ; dir = path.dirname(dir)) {
+        const manifest = path.join(dir, 'package.json')
+        if (fs.existsSync(manifest)) {
+          let pinned
+          try { pinned = JSON.parse(fs.readFileSync(manifest, 'utf8')).packageManager } catch {}
+          if (pinned) {
+            if (typeof pinned !== 'string' || !pinned.startsWith(program + '@')) throw Error('MANAGER_MISMATCH')
+            return { env, argv: [node, core, ...args] }
+          }
+        }
+        if (dir === boundary || dir === path.dirname(dir)) break
+      }
+    }
+    const cli = path.join(home, 'bin', program === 'pnpm' ? 'pnpm.cjs' : 'yarn.js')
+    if (program === 'pnpm' && fs.existsSync(native)) return { env, argv: [native, ...args] }
+    if (fs.existsSync(cli)) return { env, argv: [node, cli, ...args] }
+    if (!fs.existsSync(core)) throw Error('MANAGER_MISSING')
+    return { env, argv: [node, core, ...args] }
+  }
   if (program === 'git') {
     if (!['init', '--version'].includes(args[0]) && !fs.existsSync(path.join(root, '.git'))) throw Error('PROJECT_GIT_ROOT')
     return { env, argv: [git, '--no-pager', '-c', 'color.ui=false', ...args] }
@@ -115,21 +181,30 @@ function listening(port) {
 }
 function startProcess(exe, root, key, spec, lifetime, onOutput) {
   const started = Date.now()
-  const { env, argv } = invocation(root, spec.program, spec.args)
+  const cwd = directory(root, spec.cwd)
+  const { env, argv } = invocation(cwd, spec.program, spec.args, root)
   if (spec.action === 'start') { env.HOST = '127.0.0.1'; env.PORT = String(spec.port) }
-  const child = spawn(exe, argv, { cwd: root, env, windowsHide: true, shell: false, stdio: ['pipe','pipe','pipe'] })
+  const child = spawn(exe, argv, { cwd, env, windowsHide: true, shell: false, stdio: ['pipe','pipe','pipe'] })
   const output = { stdout: '', stderr: '', truncated: false }
   let remaining = 48000, stopped = false, timedOut = false, done = false, exitCode = null
+  const interactive = spec.action === 'open'
   let updates = onOutput
-  const read = () => ({ ...output, exitCode, cancelled: stopped, timedOut, durationMs: Date.now() - started,
-    running: !done, port: spec.port })
+  const redact = line => (line.includes(key) || sensitive.test(line) || /(?:gh[pousr]_|github_pat_|npm_)[\w-]{12,}/i.test(line))
+    ? '[已隐藏敏感输出]\n' : line.replaceAll(root, '<project>').replaceAll(root.replaceAll('\\', '/'), '<project>')
+      .replaceAll(os.homedir(), '<home>').replaceAll(os.homedir().replaceAll('\\', '/'), '<home>')
+  const partial = { stdout: '', stderr: '' }
+  const read = () => ({ ...output, stdout: output.stdout + partial.stdout, stderr: output.stderr + partial.stderr,
+    exitCode, cancelled: stopped, timedOut, durationMs: Date.now() - started, running: !done, port: spec.port })
   for (const stream of ['stdout', 'stderr']) {
     let pending = ''
     function write(line) {
       if (!line || !remaining) return
-      const clean = (line.includes(key) || sensitive.test(line) || /(?:gh[pousr]_|github_pat_|npm_)[\w-]{12,}/i.test(line))
-        ? '[已隐藏敏感输出]\n' : line.replaceAll(root, '<project>').replaceAll(root.replaceAll('\\', '/'), '<project>')
-          .replaceAll(os.homedir(), '<home>').replaceAll(os.homedir().replaceAll('\\', '/'), '<home>')
+      const clean = redact(line)
+      if (interactive) {
+        if (output[stream].length + clean.length > 16000) output.truncated = true
+        output[stream] = (output[stream] + clean).slice(-16000)
+        return
+      }
       output[stream] += clean.slice(0, remaining)
       remaining -= Math.min(clean.length, remaining)
       if (!remaining) output.truncated = true
@@ -140,8 +215,9 @@ function startProcess(exe, root, key, spec, lifetime, onOutput) {
       pending += chunk
       const index = pending.lastIndexOf('\n')
       if (index >= 0) { write(pending.slice(0, index + 1)); pending = pending.slice(index + 1) }
-      if (pending.length > 65536) { pending = ''; output.truncated = true; remaining = 0 }
-    }).on('end', () => write(pending))
+      if (pending.length > 65536) { pending = ''; output.truncated = true; if (!interactive) remaining = 0 }
+      if (interactive) partial[stream] = redact(pending).slice(-4000)
+    }).on('end', () => { partial[stream] = ''; write(pending) })
   }
   child.stdin.on('error', () => {})
   function stop() {
@@ -159,13 +235,27 @@ function startProcess(exe, root, key, spec, lifetime, onOutput) {
       resolve(read())
     })
   })
-  return { read, closed, stop, detach() { updates = undefined } }
+  function input(line) {
+    if (done || stopped || !interactive || child.stdin.writableNeedDrain) throw Error('CONSOLE_CLOSED')
+    child.stdin.write(line + '\r\n', 'utf8')
+  }
+  return { read, closed, stop, input, detach() { updates = undefined } }
 }
 
 // A host belongs to one native grant. A dev server may outlive a successful
 // model turn, but never the grant or the supervisor's parent pipe.
 function createProjectTerminal({ root, key, signal }) {
   let service, active, compiling
+  const consoles = new Map()
+  const empty = { running: false, port: 0, stdout: '', stderr: '' }
+  async function closeConsole(slot) {
+    const proc = consoles.get(slot)
+    if (!proc) return empty
+    proc.stop()
+    const result = await proc.closed
+    if (consoles.get(slot) === proc) consoles.delete(slot)
+    return result
+  }
   const status = () => service?.read() ?? { running: false, port: 0, stdout: '', stderr: '' }
   async function stop() {
     if (!service) return status()
@@ -177,12 +267,28 @@ function createProjectTerminal({ root, key, signal }) {
   }
   signal.addEventListener('abort', () => {
     active?.stop()
-    const closed = Promise.all([stop(), active?.closed])
+    const closed = Promise.all([stop(), active?.closed, closeConsole('manual'), closeConsole('agent')])
     if (compiling) void compiling.then(async host => { await closed; await host.clean() }).catch(() => {})
   }, { once: true })
-  async function execute(spec, request, check, onOutput, beforeSpawn = check, runId) {
+  async function execute(spec, request, check, onOutput, beforeSpawn = check, runId, slot = 'agent') {
     validateProjectCommand(spec)
     check()
+    request.throwIfAborted()
+    signal.throwIfAborted()
+    if (JSON.stringify(spec).includes(key)) invalid()
+    if (spec.program === 'cmd' && spec.action !== 'open') {
+      const proc = consoles.get(slot)
+      beforeSpawn()
+      if (spec.action === 'close') return closeConsole(slot)
+      if (spec.action === 'input') {
+        if (!proc) throw Error('CONSOLE_CLOSED')
+        proc.runId = runId
+        proc.input(spec.args[0])
+        await delay(250)
+        check()
+      }
+      return proc?.read() ?? empty
+    }
     if (spec.action === 'status') return status()
     if (spec.action === 'stop') return stop()
     if (spec.action === 'start' && (status().running || await listening(spec.port))) throw Error('PROJECT_PORT_BUSY')
@@ -191,6 +297,13 @@ function createProjectTerminal({ root, key, signal }) {
     request.throwIfAborted()
     signal.throwIfAborted()
     beforeSpawn()
+    if (spec.action === 'open') {
+      if (consoles.get(slot)?.read().running) throw Error('CONSOLE_BUSY')
+      const consoleProc = startProcess(host.exe, root, key, spec, signal)
+      consoleProc.runId = runId
+      consoles.set(slot, consoleProc)
+      return consoleProc.read()
+    }
     const proc = active = startProcess(host.exe, root, key, spec, signal, onOutput)
     request.addEventListener('abort', proc.stop, { once: true })
     try {
@@ -218,6 +331,8 @@ function createProjectTerminal({ root, key, signal }) {
       active = undefined
     }
   }
-  return { execute, status, stop, interrupt: id => service?.runId === id ? stop() : undefined }
+  return { execute, status, stop, interrupt: id => Promise.all([
+    service?.runId === id && stop(), consoles.get('agent')?.runId === id && closeConsole('agent'),
+  ]) }
 }
 module.exports = { createProjectTerminal, validateProjectCommand }

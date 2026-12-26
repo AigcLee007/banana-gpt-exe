@@ -131,9 +131,16 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
     async projectService(session, task, request, frame) {
       const owner = scope(session, task)
       const grant = policies.get(owner.signal)
-      if (!grant?.host || grant.token !== request.token || grant.windowId !== frame.windowId ||
-          !frame.current() || !grant.current() || grant.signal.aborted || owner.folder().paused) throw Error('WORKBENCH_DENIED')
-      const result = request.action === 'stop' ? await grant.host.stop() : grant.host.status()
+      function check() {
+        if (!grant?.host || grant.token !== request.token || grant.windowId !== frame.windowId ||
+            !frame.current() || !grant.current() || grant.signal.aborted || owner.signal.aborted ||
+            grant !== policies.get(owner.signal) || owner.folder().paused) throw Error('WORKBENCH_DENIED')
+      }
+      check()
+      const result = request.action === 'stop' ? await grant.host.stop() : request.action === 'status' ?
+        grant.host.status() : await grant.host.execute({ program: 'cmd', action: request.action,
+          args: request.action === 'input' ? [request.line] : [], port: 0 }, grant.signal, check, undefined, check, undefined, 'manual')
+      check()
       return { port: result.port, running: result.running, stdout: result.stdout.slice(-4000), stderr: result.stderr.slice(-4000) }
     },
     async codePolicy(session, task, request, frame) {

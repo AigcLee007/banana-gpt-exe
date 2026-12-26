@@ -328,6 +328,7 @@ it('binds local reads, approval replies and undo to the originating frame withou
     ['codeView', { kind: 'read', path: 'src/part.js', offset: 0, selection },
       [{ path: '../file' }, { path: 'C:/root.js' }, { path: '.env' }, { offset: -1 }, { kind: 'write' }]],
     ['codeView', { kind: 'change', id: approvalId, selection }, [{ id: 'old' }, { path: 'file.txt' }]],
+    ['projectService', { action: 'input', token: approvalId, line: 'dir' }, [{ line: 'a\nb' }, { line: '' }, { token: 'fake' }]],
     ['projectService', { action: 'status', token: approvalId }, [{ action: 'start' }, { token: 'fake' }, { args: [] }]],
     ['codePolicy', { selection, accountId: runId, model: 'model', policy: 'full' },
       [{ policy: 'always' }, { accountId: 'x' }, { revoke: approvalId }, { selection: null }]],

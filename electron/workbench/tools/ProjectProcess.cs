@@ -25,16 +25,29 @@ static class ProjectProcess {
         if (job == IntPtr.Zero || !SetInformationJobObject(job, 9, buffer, info.Length) ||
             !AssignProcessToJobObject(job, Process.GetCurrentProcess().Handle)) return 125;
         Marshal.FreeHGlobal(buffer);
-        var watch = new Thread(() => { try { Console.OpenStandardInput().ReadByte(); } finally { Environment.Exit(130); } });
-        watch.IsBackground = true;
-        watch.Start();
+        bool interactive = Environment.GetEnvironmentVariable("AITTCO_CONSOLE") == "1";
         try {
             var line = new StringBuilder();
             for (int i=1; i<args.Length; i++) line.Append(Quote(args[i])).Append(" ");
             using (var child = Process.Start(new ProcessStartInfo(args[0], line.ToString()) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
             })) {
-                child.StandardInput.Close();
+                if (!interactive) child.StandardInput.Close();
+                var watch = new Thread(() => {
+                    try {
+                        var input = Console.OpenStandardInput();
+                        var bytes = new byte[4096];
+                        int n;
+                        while ((n = input.Read(bytes, 0, bytes.Length)) > 0) {
+                            if (!interactive) break;
+                            child.StandardInput.BaseStream.Write(bytes, 0, n);
+                            child.StandardInput.BaseStream.Flush();
+                        }
+                    } catch { }
+                    Environment.Exit(130);
+                });
+                watch.IsBackground = true;
+                watch.Start();
                 child.WaitForExit();
                 return child.ExitCode;
             }

@@ -109,8 +109,20 @@ const projectCommand = tool('project_command',
     args: { type: 'array', maxItems: 64, items: { ...string(1024), minLength: 1 } },
     port: integer(65535),
   })
+const workspaceCommand = tool('workspace_command',
+  '真实项目命令。cwd 为空字符串表示根目录，子包填 packages/app。run 前台或 start 端口服务，其余 port=0。PowerShell 的 args 为一条命令。cmd 持久控制台用 open、input（args 传一行）、read、close，除 input 外 args=[]，结果是最近输出，运行中不表示成功。', {
+    cwd: string(240),
+    program: { type: 'string', enum: ['npm', 'pnpm', 'yarn', 'git', 'node', 'powershell', 'cmd'] },
+    action: { type: 'string', enum: ['run', 'start', 'open', 'input', 'read', 'close'] },
+    args: { type: 'array', maxItems: 64, items: { ...string(1024), minLength: 1 } },
+    port: integer(65535),
+  })
 const errors = {
-  INVALID_PROJECT_COMMAND: '不支持该命令或参数。请核对工具说明，只能执行支持的 npm、node 和本地 Git 操作。',
+  CONSOLE_CLOSED: '请先打开交互终端。',
+  CONSOLE_BUSY: '已有终端，请先读取或关闭。',
+  MANAGER_MISMATCH: '请使用 packageManager 指定的包管理器。',
+  MANAGER_MISSING: '请安装对应的包管理器或 Corepack。',
+  INVALID_PROJECT_COMMAND: '不支持该命令、工作目录或参数。请核对工作区工具说明。',
   PROJECT_PORT_BUSY: '已有服务或端口被占用，请先查询服务状态或更换端口。',
   HOST_UNAVAILABLE: '无法启动本机终端，请检查 Windows x64、.NET、Node.js 和 Git 安装。',
   PROJECT_GIT_ROOT: '请打开仓库根目录。不会向上查找其他仓库。',
@@ -190,7 +202,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
   const tools = [...reads]
   if (access === 'edit' && files.writable) tools.push(edit)
   if (access === 'edit' && terminalAvailable()) tools.push(run)
-  if (!local && policy?.host && access === 'edit' && terminalAvailable()) tools.push(projectCommand)
+  if (!local && policy?.host && access === 'edit' && terminalAvailable()) tools.push(projectCommand, workspaceCommand)
   const closing = new AbortController()
   let tail = Promise.resolve(), pending
   function current(signal) {
@@ -297,6 +309,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
       }
+      case 'workspace_command':
       case 'project_command': {
         const { validateProjectCommand } = require('./tools/projectTerminal.cjs')
         validateProjectCommand(args)
@@ -304,7 +317,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         policy.check()
         const { program, args: argv, action, port } = args
         const recheck = await ask(id, 'shell', args, files.rootId, { kind: 'command', program, args: argv }, signal)
-        const command = { program, args: argv, hostAction: action, port }
+        const command = { program, args: argv, hostAction: action, port, cwd: args.cwd || '' }
         const commandId = journal.beginCommand(runId, id, command)
         const state = { ...command, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: state })
@@ -324,7 +337,8 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
           throw error
         }
         const failed = action === 'run' ? result.exitCode !== 0 : action === 'start' && !result.running
-        const summary = action === 'run' ? result.timedOut ? '命令超时' : result.cancelled ? '命令已停止' :
+        const summary = program === 'cmd' ? result.running ? '交互终端运行中' : '交互终端已关闭' :
+          action === 'run' ? result.timedOut ? '命令超时' : result.cancelled ? '命令已停止' :
           '本机退出码 ' + (result.exitCode ?? '未知') : result.running ? '本机服务运行中 · 端口 ' + result.port :
           failed ? '启动失败，服务未就绪' : '本机服务已停止'
         const report = { ...result, summary, incomplete: failed || !!result.truncated }
