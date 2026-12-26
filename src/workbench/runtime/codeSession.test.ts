@@ -168,6 +168,50 @@ it.runIf(win)('blocks concurrent local and model jobs during approval, supports 
   expect(bodies).toHaveLength(0)
 }, 20000)
 
+it('adds a bounded project overview to plain chat without tool calls or saving excerpts as conversation history', async () => {
+  const { root, job, data, session, conn, frame, steps, bodies, store } = await setup('gpt-6-astra')
+  writeFileSync(join(root, 'README.md'), '示例说明' + 'x'.repeat(40000) + '文末标志')
+  writeFileSync(join(root, 'package.json'), '{"name":"demo-chat"}')
+  writeFileSync(join(root, 'secrets.txt'), 'secret-only-fixture')
+  writeFileSync(join(root, 'private.js'), 'irrelevant-implementation')
+  const prompt = '读取项目内容，理解项目'
+  data.tasks[0].turns[0].prompt = prompt
+  conn.saveWorkspace(session, data)
+  const chat = { ...job, mode: 'chat', code: { ...job.code, access: 'read' } }
+  await expect(conn.submitTask({ ...chat, code: job.code }, undefined, undefined, frame)).rejects.toThrow('BAD_REQUEST')
+  steps.push(() => Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '已阅读' }] }] }))
+  await conn.submitTask(chat, undefined, undefined, frame)
+  expect(bodies).toHaveLength(1)
+  const body = JSON.parse(bodies[0])
+  expect(body.tools).toBeUndefined()
+  expect(body.input.at(-1).content).toContain(prompt)
+  expect(bodies[0]).toContain('示例说明')
+  expect(bodies[0]).toContain('demo-chat')
+  expect(bodies[0]).not.toMatch(/文末标志|secret-only-fixture|irrelevant-implementation|\.env|fixture-local-site-key/)
+  expect(bodies[0]).not.toContain(JSON.stringify(root).slice(1,-1))
+  expect(Buffer.byteLength(bodies[0])).toBeLessThan(28000)
+  const checkpoint = store().checkpoint('p', 't')
+  expect(checkpoint.activity).toContainEqual(expect.objectContaining({ name: 'read_file', file: 'README.md' }))
+  expect(JSON.stringify(checkpoint)).not.toContain('示例说明')
+  expect(store().read().tasks[0].turns[0].prompt).toBe(prompt)
+})
+
+it.each(['读一下 sum.js', '你好', '不要读取项目文件，直接回答'])('uses the selected text model with the matching file scope for %s', async prompt => {
+  const { root, job, data, session, conn, frame, steps, bodies } = await setup('gpt-6-astra')
+  writeFileSync(join(root, 'README.md'), 'unrelated-manual')
+  data.tasks[0].turns[0].prompt = prompt
+  conn.saveWorkspace(session, data)
+  steps.push(() => Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '已回复' }] }] }))
+  await conn.submitTask({ ...job, mode: 'chat', code: { ...job.code, access: 'read' } }, undefined, undefined, frame)
+  expect(bodies).toHaveLength(1)
+  const body = JSON.parse(bodies[0])
+  expect(body.tools).toBeUndefined()
+  expect(body.model).toBe('gpt-6-astra')
+  expect(bodies[0]).not.toContain('unrelated-manual')
+  if (prompt === '读一下 sum.js') expect(bodies[0]).toContain('user edit')
+  else expect(body.input).toEqual([{ role: 'user', content: prompt }])
+})
+
 it('blocks model access when project reading is paused while keeping local browsing available', async () => {
   const { conn, session, selected, frame, job, bodies } = await setup()
   const paused = await conn.setProjectReading(session, 't', { selection: selected.selection, enabled: false })

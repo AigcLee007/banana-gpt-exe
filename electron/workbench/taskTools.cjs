@@ -131,7 +131,7 @@ function createTaskTools({ turns, documents, code, record }) {
         if (!code) throw Error('BAD_TOOL_ARGUMENTS')
         const [result, detail, failed] = await code.execute({ id, name, args }, signal)
         signal.throwIfAborted()
-        record({ name, detail, failed })
+        record({ name, detail, failed, ...(name === 'read_file' && !failed && { file: result.path }) })
         return result
       }
     }

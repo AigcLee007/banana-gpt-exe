@@ -22,13 +22,16 @@ export type RunProps = {
 }
 
 export function TaskRun({ progress: state, resumeLabel, onResume, openCode, historical }: RunProps & { historical?: boolean }) {
-  if (!state || (state.mode === 'chat' && !state.compressed && !state.previousModel && state.status === 'done')) return null
+  if (!state || ((state.mode === 'chat' || state.code === 'read') && !state.activity.length &&
+    !state.compressed && !state.previousModel && state.status === 'done' && state.requests <= 1)) return null
   const { activity, plan, requests, inputTokens, outputTokens, compressed, model, previousModel, status } = state
   const paused = status === 'paused'
   const tokens = inputTokens + outputTokens
   const priorRequests = state.priorRequests ?? 0
   const totalTokens = tokens + (state.priorTokens ?? 0)
   const last = activity.at(-1)
+  const reads = activity.filter(item => item.name === 'read_file' && !item.failed)
+  const files = [...new Set(reads.flatMap(item => item.file ? [item.file] : []))]
   const completed = plan.filter(item => item.status === 'completed').length
   return <section className="ats-agent-run" aria-label={historical ? `第 ${state.turn} 轮执行记录` : '本轮执行进度'} data-state={status}>
     <header>
@@ -46,15 +49,19 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       </span>}
       {!!compressed && <span title="保留首轮要求和最近对话，原始问答仍在本机">已压缩 {compressed} 轮</span>}
       {state.documents && <span>{status === 'running' ? '本次允许查阅项目资料' : '此次曾授权查阅项目资料'}</span>}
-      {state.code && <span>{state.code === 'read' ? '目录只读' : '编程执行 · 逐次确认'}{status !== 'running' && ' · 授权已结束'}</span>}
+      {state.code === 'edit' && <span>编程执行 · {status === 'running' ? '逐次确认' : '已结束'}</span>}
+      {state.code && (files.length ? <span title={files.join('\n')}>已读 {files.length} 个文件 · <bdi>{files.slice(0, 3).join('、')}{files.length > 3 && '…'}</bdi></span> :
+        reads.length ? <span>读取文件 {reads.length} 次</span> :
+        activity.some(item => item.name === 'read_file') && <span>未读到文件</span>)}
     </div>
     {plan.length > 0 && <ol aria-label="模型计划">{plan.map(({ step, status: phase }, index) =>
       <li key={index} data-step={phase}><span>{phase === 'in_progress' && status !== 'running'
         ? paused ? '已暂停' : '未确认完成' : labels[phase]}</span>{step}</li>)}</ol>}
     {last && <details>
       <summary>{activity.length} 条工具记录 · {actions[last.name] ?? '项目操作'}　{last.detail}</summary>
-      <ol aria-label="工具记录">{activity.map(({ name, detail, failed }, index) =>
-        <li key={index} data-failed={failed}><span>{actions[name] ?? '项目操作'}</span>{detail}</li>)}</ol>
+      <ol aria-label="工具记录">{activity.map(({ name, detail, failed, file }, index) =>
+        <li key={index} data-failed={failed}><span>{actions[name] ?? '项目操作'}</span>
+          <div>{file && <bdi>{file} · </bdi>}{detail}</div></li>)}</ol>
     </details>}
     {!!state.receipts?.length && <details className="ats-agent-receipts">
       <summary>模型请求明细 · 最近 {state.receipts.length} 次</summary>
@@ -70,13 +77,13 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       </ol>
       <small>用量只统计模型已报告的数字。HTTP 状态仅表示网关响应，费用请以本站账单为准。</small>
     </details>}
-    {!historical && state.code && openCode && <footer>
+    {!historical && state.code === 'edit' && openCode && <footer>
       <button onClick={() => openCode('changes')}>查看项目变更</button>
-      {state.code === 'edit' && <button onClick={() => openCode('terminal')}>查看命令输出</button>}
+      <button onClick={() => openCode('terminal')}>查看命令输出</button>
     </footer>}
     {paused && !historical && <footer>
       <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
-        {state.code && '如需继续使用项目工具，请重新核对目录并授权本轮权限。'}
+        {state.code === 'edit' && '如需继续修改或运行，请重新选择编程执行。'}
         继续会发起新请求，可能计费。请先核对本站记录。</p>
       <button type="button" disabled={!onResume || !resumeLabel} onClick={() => onResume?.(state.id)}>继续本轮</button>
     </footer>}

@@ -30,7 +30,8 @@ function taskContext(turns, resume) {
   const input = [{ role: 'user', content: prompt }]
   const notes = []
   if (resume) {
-    const state = { plan: resume.plan, activity: resume.activity.slice(-12), partial: excerpt(resume.partial || '', 1200) }
+    const activity = resume.activity.slice(-12).map(({ name, detail, failed }) => ({ name, detail, failed }))
+    const state = { plan: resume.plan, activity, partial: excerpt(resume.partial || '', 1200) }
     // Trim individual fields, never splice a serialized plan or tool record.
     while (state.activity.length > 1 && Buffer.byteLength(JSON.stringify(state)) > 12000) state.activity.shift()
     while (state.partial.length > 100 && Buffer.byteLength(JSON.stringify(state)) > 12000)

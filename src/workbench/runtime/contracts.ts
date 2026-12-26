@@ -79,7 +79,7 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   inputTokens: number
   outputTokens: number
   plan: { step: string; status: 'pending' | 'in_progress' | 'completed' }[]
-  activity: { name: string; detail: string; failed?: boolean }[]
+  activity: { name: string; detail: string; failed?: boolean; file?: string }[]
   code?: CodeGrant['access']
   codeGroup?: string
   approval?: CodeApproval

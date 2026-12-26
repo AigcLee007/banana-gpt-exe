@@ -88,7 +88,8 @@ function createAgentText(request, selection) {
       const classic = exact(job, ['accountId', 'imageId', 'localId', 'model', 'input', 'instructions', 'tools']) &&
         validLocalId(job.imageId) && validLocalId(job.accountId) && validLocalId(job.localId)
       if ((!classic && !valid(job)) || pending.has(job.localId)) throw Error('BAD_REQUEST')
-      const { localId, accountId, model, input } = job
+      const { localId, accountId, model } = job
+      let input = job.input
       const { key, routes, signal: login } = selection(accountId, classic ? job.imageId : undefined, toolConfig)
       const route = routes.find(row => row.modelId === model)
       if (!route || !Object.hasOwn(providers, route.protocol)) throw Error('BAD_REQUEST')
@@ -169,6 +170,11 @@ function createAgentText(request, selection) {
         return provider.json(data, key)
       }
       try {
+        if (toolConfig?.prepareInput) {
+          input = await toolConfig.prepareInput(input, signal)
+          check()
+          if (!valid({ ...job, input })) throw Error('CONTEXT_LIMIT')
+        }
         if (toolConfig?.mode === 'codex') {
           const { core, instructions, tools, execute, maxCalls, maxRounds, maxTokens, onUsage } = toolConfig
           if (!core || route.protocol !== 'responses' || !route.engines.includes('codex')) throw Error('CODEX_UNAVAILABLE')

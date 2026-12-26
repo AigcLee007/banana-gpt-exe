@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto')
 const { canUseTools } = require('./general.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const { taskContext, excerpt } = require('./taskContext.cjs')
+const { projectContext } = require('./projectContext.cjs')
 const { instructions, coding, createTaskTools } = require('./taskTools.cjs')
 const { createCodeSession, openProject, validGrant, validView, validUndo } = require('./codeSession.cjs')
 const { localCall, validLocalCode, validStop } = require('./localCode.cjs')
@@ -15,7 +16,7 @@ const fields = ['localId', 'session', 'task', 'project', 'accountId', 'turn', 'm
 function valid(job) {
   const code = !!job && Object.hasOwn(job, 'code')
   return job && typeof job === 'object' && !Array.isArray(job) && Object.keys(job).length === fields.length + (code ? 1 : 0) &&
-    (!code || (job.mode !== 'chat' && validGrant(job.code))) &&
+    (!code || (validGrant(job.code) && (job.mode !== 'chat' || job.code.access === 'read'))) &&
     fields.every(k => Object.hasOwn(job, k)) && [job.localId, job.session, job.task, job.project, job.accountId].every(validLocalId) &&
     Number.isSafeInteger(job.turn) && job.turn > 0 && typeof job.model === 'string' && job.model.length <= 256 &&
     ['chat', 'general', 'codex'].includes(job.mode) && typeof job.documents === 'boolean' &&
@@ -240,7 +241,16 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           save()
         },
       }
-      if (context) execution.code = createCodeSession({
+      if (context && job.code.access === 'read') config.prepareInput = async (input, requestSignal) => {
+        const result = await projectContext(context.files, turns, input, requestSignal)
+        check()
+        if (!result) return input
+        if (result.content.includes(key)) throw Error('BAD_TOOL_RESULT')
+        state.activity = [...state.activity, ...result.activity].slice(-32)
+        save()
+        return [...input.slice(0, -1), { role: 'user', content: result.content }]
+      }
+      if (context && mode !== 'chat') execution.code = createCodeSession({
         context, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
         budget: () => state.requests <= allowed.maxRounds && state.inputTokens + state.outputTokens < allowed.maxTokens,
         authorize: signal => authorize(accountId, model, signal),
@@ -252,17 +262,17 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           check()
           return storage.documents(project, task, action)
         } : undefined,
-        record({ name, detail, failed, plan }) {
+        record({ name, detail, failed, plan, file }) {
           check()
-          if (JSON.stringify([detail, plan]).includes(key)) throw Error('BAD_TOOL_RESULT')
+          if (JSON.stringify([detail, plan, file]).includes(key)) throw Error('BAD_TOOL_RESULT')
           if (plan) state.plan = plan
-          state.activity = [...state.activity.slice(-31), { name, detail, ...(failed ? { failed: true } : {}) }]
+          state.activity = [...state.activity.slice(-31), { name, detail, ...(file && { file }), ...(failed ? { failed: true } : {}) }]
           save()
         },
       }))
       running.set(lifetime, runs)
       runs.set(task, state.id)
-      if (context) sessions.set(state.id, execution)
+      if (execution.code) sessions.set(state.id, execution)
       activeTasks++
       let partial = '', savedAt = 0
       try {
@@ -292,7 +302,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         return result
       } catch (error) {
         execution.transient = {}
-        if (mode !== 'chat' && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
+        if ((mode !== 'chat' || context) && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
           throw Error('AGENT_TASK_SWITCHED')
         if (!signal.aborted && state.status !== 'done') {
           state.status = 'paused'

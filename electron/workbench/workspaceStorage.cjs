@@ -345,7 +345,8 @@ function workspaceStorage(db, storage, scope, key) {
       if (stored.value.turn !== turn || stored.link !== agentLink(ref, turn, turns[turn - 1].prompt)) continue
       const value = stored.value
       if (value.status === 'running') value.status = 'paused'
-      if (value.mode !== 'chat' || value.compressed || value.previousModel) earlier.push(value)
+      if (value.compressed || value.previousModel || value.activity.length || (value.mode !== 'chat' && value.code !== 'read'))
+        earlier.push(value)
     }
     return earlier
   }

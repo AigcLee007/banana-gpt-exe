@@ -104,6 +104,21 @@ it('shows only actual progress on the matching turn and resumes with explicit co
   expect(host.textContent).toContain('42 token')
 })
 
+it('shows real project sources in a normal chat and distinguishes a failed file read', () => {
+  const progress: TaskProgress = { id: 'read', turn: 2, model: 'text', mode: 'chat', code: 'read', documents: false,
+    protocol: 'responses', status: 'done', requests: 1, inputTokens: 0, outputTokens: 0, compressed: 0, plan: [],
+    activity: [{ name: 'read_file', file: 'src/app.ts', detail: '已读 6 个字符' },
+      { name: 'read_file', file: 'src/app.ts', detail: '已读 4 个字符' },
+      { name: 'read_file', failed: true, detail: '不可用' }] }
+  root = createRoot(host)
+  act(() => root.render(<TextTimeline conversation={conversation} progress={progress} />))
+  expect(host.textContent).toContain('已读 1 个文件')
+  expect(host.textContent).toContain('src/app.ts')
+  expect(host.textContent).not.toContain('授权已结束')
+  act(() => root.render(<TextTimeline conversation={conversation} progress={{ ...progress, activity: progress.activity.slice(-1) }} />))
+  expect(host.textContent).toContain('未读到文件')
+})
+
 it('copies the complete original reply including folded code and skips streaming replies', async () => {
   const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
   renderTimeline()
