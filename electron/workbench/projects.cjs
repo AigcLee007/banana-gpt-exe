@@ -53,11 +53,15 @@ async function chooseProject(dialog, userData, isCurrent = () => true) {
   if (!userData || !path.isAbsolute(userData)) return null
   const { canceled, filePaths } = await dialog.showOpenDialog({ properties: ['openDirectory'] })
   if (!isCurrent() || canceled !== false || !Array.isArray(filePaths) || filePaths.length !== 1) return null
-  const root = filePaths[0]
+  return openDirectory(filePaths[0], userData)
+}
+
+function openDirectory(root, userData, expected) {
   try {
+    if (!userData || !path.isAbsolute(userData) || !path.isAbsolute(root)) return null
     if (protectedRoot(root, fs.realpathSync.native(userData))) return null
     const original = directoryChain(root)
-    if (!original) return null
+    if (!original || (expected !== undefined && original !== expected)) return null
     const projectId = randomUUID()
     let revoked = false
 
@@ -177,8 +181,15 @@ function createProjectSelection({ dialog, userData, runSignal, accountSignal }) 
   async function choose() {
     if (closed) return null
     const ticket = ++generation
+    const project = await chooseProject(dialog, userData, () => !closed && ticket === generation)
+    return activate(project, ticket)
+  }
+  function restore({ root, original }) {
+    if (closed || !original || typeof original !== 'string') return null
+    return activate(openDirectory(root, userData, original), ++generation)
+  }
+  function activate(project, ticket) {
     const isCurrent = () => !closed && ticket === generation
-    const project = await chooseProject(dialog, userData, isCurrent)
     if (!project) return null
     if (isCurrent()) clear()
     // Revoking the previous scope can synchronously stop the run.
@@ -201,7 +212,7 @@ function createProjectSelection({ dialog, userData, runSignal, accountSignal }) 
     if (closed || !active || active.controller.signal.aborted) throw Error('PROJECT_UNAVAILABLE')
     return { project: active.project, projectSignal: active.controller.signal }
   }
-  return { choose, close, preview, current }
+  return { choose, restore, close, preview, current }
 }
 
 module.exports = { chooseProject, createProjectSelection, validPart }

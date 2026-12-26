@@ -181,6 +181,9 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       },
       listProjectAssets: (session, task, page) => ipcRenderer.invoke('workbench:listProjectAssets', session, task, page),
       chooseProject: (session, task) => ipcRenderer.invoke('workbench:chooseProject', session, task),
+      openFolderProject: (session, task) => ipcRenderer.invoke('workbench:openFolderProject', session, task),
+      restoreProject: (session, task) => ipcRenderer.invoke('workbench:restoreProject', session, task),
+      setProjectReading: (session, task, action) => ipcRenderer.invoke('workbench:setProjectReading', session, task, action),
       codeView: (session, task, action) => ipcRenderer.invoke('workbench:codeView', session, task, action),
       codeDecision: async (session, task, reply) => {
         if (reply?.decision === 'accept' && !navigator.userActivation.isActive) throw Error('Confirm action first')

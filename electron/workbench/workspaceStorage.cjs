@@ -60,6 +60,7 @@ function workspaceStorage(db, storage, scope, key) {
   db.exec(`CREATE TABLE IF NOT EXISTS workspace_seed(id INTEGER PRIMARY KEY CHECK(id=1), sealed BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS workspace_snapshots(owner TEXT PRIMARY KEY, sealed BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS workspace_histories(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS workspace_folders(owner TEXT PRIMARY KEY, sealed BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS workspace_agents(ref TEXT PRIMARY KEY, sealed BLOB NOT NULL)`)
   const unseal = bytes => storage.decryptString(Buffer.from(bytes))
   function seal(plain) {
@@ -140,7 +141,27 @@ function workspaceStorage(db, storage, scope, key) {
     if (repaired) write(record.data)
     return record.data
   }
-  function write(data) {
+  // Main process only. Keep absolute paths and filesystem identities out of
+  // renderer-editable snapshots, exported messages and transient selections.
+  function projectFolders() {
+    const row = db.prepare('SELECT sealed FROM workspace_folders WHERE owner=?').get(owner)
+    if (!row) return new Map()
+    const saved = JSON.parse(unseal(row.sealed))
+    if (saved.owner !== owner || !Array.isArray(saved.entries) || saved.entries.length > 500)
+      throw Error('CREDENTIAL_UNAVAILABLE')
+    return new Map(saved.entries)
+  }
+  function saveProjectFolder(project, binding) {
+    if (!id(project)) throw Error('BAD_REQUEST')
+    const folders = projectFolders()
+    if (binding) folders.set(project, binding)
+    else folders.delete(project)
+    if (folders.size > 500) throw Error('BAD_REQUEST')
+    const plain = JSON.stringify({ owner, entries: [...folders] })
+    if (Buffer.byteLength(plain) > maxBytes) throw Error('BAD_REQUEST')
+    db.prepare('INSERT OR REPLACE INTO workspace_folders VALUES(?, ?)').run(owner, seal(plain))
+  }
+  function write(data, newFolder) {
     let length = workspaceSize(data)
     if (!length) throw Error('BAD_REQUEST')
     const next = new Map()
@@ -162,18 +183,19 @@ function workspaceStorage(db, storage, scope, key) {
       next.set(task.id, cached(ref, turns))
       return { ...task, ref }
     })
-    persist({ ...data, tasks }, next, inserts, length)
+    persist({ ...data, tasks }, next, inserts, length, newFolder)
   }
   function sealIndex(data) {
     const version = data.tasks.some(t => t.fragments?.length) ? 3 : 2
     return seal(JSON.stringify({ version, owner, data }))
   }
-  function persist(metadata, next, inserts, length) {
+  function persist(metadata, next, inserts, length, newFolder) {
     const bytes = sealIndex(metadata)
     db.exec('BEGIN IMMEDIATE')
     try {
       const insert = db.prepare('INSERT INTO workspace_histories VALUES(?, ?)')
       for (const args of inserts) insert.run(...args)
+      if (newFolder) saveProjectFolder(newFolder.id, newFolder.binding)
       db.prepare('INSERT INTO workspace_snapshots VALUES(?, ?) ON CONFLICT(owner) DO UPDATE SET sealed=excluded.sealed').run(owner, bytes)
       const remove = db.prepare('DELETE FROM workspace_histories WHERE ref=?')
       for (const [id, { ref, fragments }] of histories) {
@@ -356,6 +378,7 @@ function workspaceStorage(db, storage, scope, key) {
     const ref = createHmac('sha256', seed).update(JSON.stringify(['code', owner, project, task, files.rootId])).digest('hex')
     return require('./checkpoints.cjs').createJournal({ db, ref, seal, unseal, key, files })
   }
-  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint, taskTimeline, codeJournal }
+  return { read, write, writeDraft, writeReply, mediaPartition, documents, creationDraft, taskHistory, checkpoint, taskTimeline,
+    codeJournal, projectFolders, saveProjectFolder }
 }
 module.exports = { workspaceStorage }

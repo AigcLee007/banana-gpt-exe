@@ -3,7 +3,8 @@ import type { ModelDescriptor } from '../models/selection'
 export type StoredConnection = { mask: string; persistent: boolean }
 export type TextTurn = { prompt: string; answer: string; status: 'running' | 'done' | 'error'; error: string }
 export type TaskMode = 'chat' | 'general' | 'codex'
-export type SelectedProject = { label: string; selection: string; writable: boolean; terminal: boolean }
+export type ProjectFolder = { id: string; label: string }
+export type SelectedProject = { label: string; selection: string; writable: boolean; terminal: boolean; paused?: boolean }
 export type CodeGrant = { selection: string; access: 'read' | 'edit' }
 export type CodeList = {
   entries: { path: string; kind: 'file' | 'folder' }[]
@@ -139,7 +140,7 @@ export interface WorkbenchBridge {
     Promise<A extends {kind:'list'} ? DocumentEntry[] : A extends {kind:'read'} ? ProjectDocument : A extends {kind:'remove'} ? boolean : string>
   imageAccount(): Promise<{accountId:string; mask:string}>
   agentAccount(): Promise<{accountId:string; mask:string}>
-  openWorkspace(): Promise<{session: string; mediaPartition?: string; data: WorkspaceData | null}>
+  openWorkspace(): Promise<{session: string; mediaPartition?: string; data: WorkspaceData | null; folders?: ProjectFolder[]}>
   saveWorkspace(session: string, data: WorkspaceData): Promise<void>
   saveDraft(session: string, id: string, draft: string): Promise<void>
   saveReply(session: string, id: string, patch: { count: number; offset: number; delta: string; status: TextTurn['status']; error: string }): Promise<void>
@@ -215,6 +216,9 @@ export interface WorkbenchBridge {
     more: boolean
   }>
   chooseProject(session: string, task: string): Promise<SelectedProject | null>
+  openFolderProject(session: string, task: string): Promise<ProjectFolder | null>
+  restoreProject(session: string, task: string): Promise<SelectedProject | null>
+  setProjectReading(session: string, task: string, action: { selection: string; enabled: boolean }): Promise<SelectedProject>
   codeView<A extends CodeView>(session: string, task: string, action: A): Promise<
     A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile :
       A extends {kind:'change'} ? CodeDiff : CodeReview>

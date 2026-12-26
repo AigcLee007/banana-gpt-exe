@@ -87,7 +87,7 @@ function getConnection() {
     },
     dialog: { showOpenDialog(options) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
-      return dialog.showOpenDialog(mainWindow, { ...options, title: '为当前任务选择项目目录', buttonLabel: '选择目录' })
+      return dialog.showOpenDialog(mainWindow, { ...options, title: '打开项目文件夹 · 项目对话可按需读取文件并发给模型', buttonLabel: '打开项目' })
     } },
   } })
   return connection

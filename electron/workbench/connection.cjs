@@ -4,7 +4,7 @@ const { createTaskAgent } = require('./taskAgent.cjs')
 const { origin, fetchModels, fetchBalance, fetchH3, fetchH3Content, validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { createSubmissions } = require('./h3Submit.cjs')
 const { createDirectory } = require('./providers/directory.cjs')
-const { createProjectSelection } = require('./projects.cjs')
+const { chooseProject, createProjectSelection } = require('./projects.cjs')
 const { describeProject } = require('./codeSession.cjs')
 
 const { classic, textRoutes } = require('./providers/textRoutes.cjs')
@@ -98,11 +98,29 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     const previous = owner.selection
     owner.selection = null
     owner.picker = null
+    owner.pending = null
+    owner.stagedFolder = null
+    owner.paused = false
     owner.previewing = null
     previous?.close()
   }
+  function pickerFor(owner) {
+    if (!folder || owner.pending || owner.previewing || !owner.toolScope) throw Error('PROJECT_UNAVAILABLE')
+    if (!owner.picker) {
+      const dialog = { showOpenDialog: async options => {
+        const result = await folder.dialog.showOpenDialog(options)
+        owner.canceled = result.canceled === true
+        return result
+      } }
+      owner.selection?.close()
+      owner.picker = owner.selection = createProjectSelection({ dialog, userData: folder.userData,
+        runSignal: owner.toolScope.signal, accountSignal: account.signal })
+    }
+    return owner.picker
+  }
   function setTask(owner, data) {
     const projects = new Set(data?.projects?.filter(p => !p.archived).map(p => p.id))
+    owner.projectIds = new Set(data?.projects?.map(p => p.id))
     owner.liveTasks = new Set(data?.tasks.filter(t => !t.archived && projects.has(t.project))
       .map(t => JSON.stringify([t.project, t.id])))
     const task = data?.tasks.find(t => t.id === data.active)
@@ -167,7 +185,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
         folder() {
           activeStorage(session)
           if (owner !== workspace || task !== owner.task || owner.pending || !owner.picker) throw Error('PROJECT_UNAVAILABLE')
-          return { ...owner.picker.current(), key: vault.resolve({ ...scope, credentialRef: owner.ref }) }
+          return { ...owner.picker.current(), paused: owner.paused, key: vault.resolve({ ...scope, credentialRef: owner.ref }) }
         } }
     },
   })
@@ -190,7 +208,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       const session = require('node:crypto').randomUUID()
       workspace = { storage, session, lifetime: new AbortController(), ref: active.credentialRef }
       setTask(workspace, data)
-      return { session, data, mediaPartition: storage.mediaPartition }
+      const folders = [...(storage.projectFolders?.() ?? [])].filter(([id]) => workspace.projectIds.has(id))
+        .map(([id, binding]) => ({ id, label: require('node:path').basename(binding.root) }))
+      return { session, data, mediaPartition: storage.mediaPartition, ...(folders.length && { folders }) }
     },
     // Main-process metadata checks only. The renderer cannot supply a path or
     // invoke this selector, and no existing grant survives a task switch.
@@ -269,32 +289,89 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
       return bindAsset(id, verify)
     },
-    async chooseProject(session, task) {
-      activeStorage(session)
+    // The sidebar opens a saved project, or stages a new folder for the
+    // next matching project creation. The old project is never rebound.
+    async openFolderProject(session, task) {
+      const storage = activeStorage(session)
       const owner = workspace
       if (!task || task !== owner.task) throw Error('STALE_PROFILE')
       if (!folder || owner.pending || owner.previewing) throw Error('PROJECT_UNAVAILABLE')
-      if (!owner.picker) {
-        const dialog = { showOpenDialog: async options => {
+      const ticket = owner.pending = Symbol()
+      owner.stagedFolder = null
+      let canceled = false, project
+      try {
+        project = await chooseProject({ showOpenDialog: async options => {
           const result = await folder.dialog.showOpenDialog(options)
-          owner.canceled = result.canceled === true
+          canceled = result.canceled === true
           return result
-        } }
-        owner.picker = this.projectSelection(session, task, {
-          dialog, userData: folder.userData, runSignal: new AbortController().signal,
-        })
+        } }, folder.userData, () => owner.pending === ticket)
+        activeStorage(session)
+        if (owner.pending !== ticket || owner.task !== task) throw Error('STALE_PROFILE')
+        if (canceled) return null
+        if (!project) throw Error('PROJECT_UNAVAILABLE')
+        const binding = project.directory()
+        for (const [id, saved] of storage.projectFolders()) {
+          if (owner.projectIds.has(id) && saved.root === binding.root && saved.original === binding.original)
+            return { id, label: project.label }
+        }
+        const id = require('node:crypto').randomUUID()
+        owner.stagedFolder = { id, binding }
+        return { id, label: project.label }
+      } finally {
+        project?.revoke()
+        if (owner.pending === ticket) owner.pending = null
       }
-      const picker = owner.picker
-      owner.pending = true
+    },
+    async chooseProject(session, task) {
+      const storage = activeStorage(session)
+      const owner = workspace
+      if (!task || task !== owner.task) throw Error('STALE_PROFILE')
+      const picker = pickerFor(owner)
+      owner.pending = picker
       try {
         const chosen = await picker.choose()
         activeStorage(session)
         if (owner.picker !== picker || owner.task !== task) throw Error('STALE_PROFILE')
         if (!chosen && !owner.canceled) throw Error('PROJECT_UNAVAILABLE')
-        return chosen ? describeProject(chosen.project) : null
+        if (!chosen) return null
+        try {
+          const result = describeProject(chosen.project)
+          storage.saveProjectFolder?.(owner.project, chosen.project.directory())
+          owner.paused = false
+          return result
+        } catch (error) {
+          release(owner)
+          throw error
+        }
       } finally {
-        owner.pending = false
+        if (owner.pending === picker) owner.pending = null
       }
+    },
+    async restoreProject(session, task) {
+      const storage = activeStorage(session)
+      const owner = workspace
+      if (!task || task !== owner.task) throw Error('STALE_PROFILE')
+      const saved = storage.projectFolders().get(owner.project)
+      if (!saved) return null
+      const picker = pickerFor(owner)
+      const selected = picker.restore(saved)
+      if (!selected) {
+        release(owner)
+        storage.saveProjectFolder(owner.project, null)
+        throw Error('PROJECT_UNAVAILABLE')
+      }
+      owner.paused = saved.paused === true
+      return { ...describeProject(selected.project), ...(owner.paused && { paused: true }) }
+    },
+    async setProjectReading(session, task, { selection, enabled }) {
+      const storage = activeStorage(session)
+      const owner = workspace
+      if (!task || task !== owner.task) throw Error('STALE_PROFILE')
+      if (!owner.picker || owner.pending || owner.previewing || typeof enabled !== 'boolean') throw Error('PROJECT_UNAVAILABLE')
+      const { project } = owner.picker.current()
+      if (selection !== project.projectId) throw Error('PROJECT_UNAVAILABLE')
+      storage.saveProjectFolder(owner.project, { ...project.directory(), paused: !enabled })
+      return this.restoreProject(session, task)
     },
     async previewProject(session, task) {
       activeStorage(session)
@@ -316,8 +393,9 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       }
     },
     releaseProject(session, task) {
-      activeStorage(session)
+      const storage = activeStorage(session)
       if (workspace.task !== task) throw Error('STALE_PROFILE')
+      storage.saveProjectFolder?.(workspace.project, null)
       release(workspace)
     },
     // Main-process only. A switch away and back must not revive an old run.
@@ -333,7 +411,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       const storage = activeStorage(session)
       const owner = workspace
       try {
-        storage.write(data)
+        const pending = owner.stagedFolder
+        const attach = pending && !owner.projectIds.has(pending.id) &&
+          data?.tasks?.some(t => t.id === data.active && t.project === pending.id)
+        storage.write(data, attach ? pending : undefined)
       } catch (error) {
         setTask(owner, null)
         throw error

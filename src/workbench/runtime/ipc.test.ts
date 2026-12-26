@@ -184,6 +184,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'listProjectAssets',
     'nextImage',
     'onEvent',
+    'openFolderProject',
     'openWorkspace',
     'pollH3',
     'previewLocalAsset',
@@ -196,6 +197,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'releaseProject',
     'removeProjectAsset',
     'replay',
+    'restoreProject',
     'resumeExample',
     'resumeH3',
     'runLocalCode',
@@ -203,6 +205,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'saveReply',
     'saveWorkspace',
     'sealH3',
+    'setProjectReading',
     'start',
     'startExample',
     'stop',
@@ -428,12 +431,16 @@ it('rejects a renderer-specified URL, revision or profile and sanitizes key erro
   await expect(assets(event, request.runId, 'task', 0, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(assets({ ...event, senderFrame: {} }, request.runId, 'task', 0)).rejects.toThrow('WORKBENCH_DENIED')
   const balance = handlers.get('workbench:queryBalance')
-  for (const method of ['chooseProject', 'previewProject', 'releaseProject']) {
+  for (const method of ['chooseProject', 'previewProject', 'releaseProject', 'restoreProject', 'openFolderProject']) {
     const run = handlers.get('workbench:' + method)
     await expect(run(event)).rejects.toThrow('WORKBENCH_DENIED')
     await expect(run(event, request.runId, '../outside')).rejects.toThrow('WORKBENCH_DENIED')
     await expect(run(event, request.runId, 'task', 'path')).rejects.toThrow('WORKBENCH_DENIED')
     await expect(run({ ...event, senderFrame: {} }, request.runId, 'task')).rejects.toThrow('WORKBENCH_DENIED')
+  }
+  for (const arg of [{ selection: 'path', enabled: true }, { selection: request.runId, enabled: 'yes' },
+    { selection: request.runId, enabled: true, root: 'C:/fake' }]) {
+    await expect(handlers.get('workbench:setProjectReading')(event, request.runId, 'task', arg)).rejects.toThrow('WORKBENCH_DENIED')
   }
   await expect(handlers.get('workbench:openWorkspace')(event, 'other')).rejects.toThrow('WORKBENCH_DENIED')
   await expect(handlers.get('workbench:saveWorkspace')(event, '../other', {})).rejects.toThrow('WORKBENCH_DENIED')

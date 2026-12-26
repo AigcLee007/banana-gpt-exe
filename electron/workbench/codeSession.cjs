@@ -30,9 +30,9 @@ function describeProject(project) {
   return { label: project.label, selection: project.projectId,
     writable: projectFiles(project).writable, terminal: terminalAvailable() }
 }
-function openProject(scope, task, selection) {
-  const { project, projectSignal, key } = scope.folder()
-  if (project.projectId !== selection || projectSignal.aborted) throw Error('PROJECT_UNAVAILABLE')
+function openProject(scope, task, selection, { model = false } = {}) {
+  const { project, projectSignal, key, paused } = scope.folder()
+  if (project.projectId !== selection || projectSignal.aborted || (model && paused)) throw Error('PROJECT_UNAVAILABLE')
   const files = projectFiles(project, key)
   const journal = scope.storage.codeJournal(scope.project, task, files)
   const check = () => {

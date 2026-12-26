@@ -170,7 +170,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const { session, accountId, localId, task, project, model, mode, turn } = job
       const owner = scope(session, task)
       const { storage, signal: toolScope, lifetime, project: activeProject } = owner
-      const context = job.code && openProject(owner, task, job.code.selection)
+      const context = job.code && openProject(owner, task, job.code.selection, { model: true })
       if (context && (!Number.isSafeInteger(frame?.windowId) || frame.windowId <= 0 ||
           !frame.current() || restoring.has(context.files.rootId))) throw Error('BAD_REQUEST')
       const signal = context ? AbortSignal.any([toolScope, context.projectSignal]) : mode === 'chat' ? lifetime : toolScope
@@ -218,7 +218,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       }
       const config = {
         ...allowed, mode, core, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
-        instructions: `${instructions}\n${context ? coding(job.code.access) : '无法执行本机命令、修改文件。'}`,
+        instructions: `${instructions}\n${context ? coding(job.code.access) :
+          '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,
         onRequest() {
           if (state.requests >= allowed.maxRounds + 1) throw Error('TOOL_BUDGET')
           state.requests++

@@ -168,6 +168,17 @@ it.runIf(win)('blocks concurrent local and model jobs during approval, supports 
   expect(bodies).toHaveLength(0)
 }, 20000)
 
+it('blocks model access when project reading is paused while keeping local browsing available', async () => {
+  const { conn, session, selected, frame, job, bodies } = await setup()
+  const paused = await conn.setProjectReading(session, 't', { selection: selected.selection, enabled: false })
+  expect((await conn.codeView(session, 't', { selection: paused.selection, kind: 'read', path, offset: 0 })).text).toBe(before)
+  for (const access of ['read', 'edit']) {
+    await expect(conn.submitTask({ ...job, code: { selection: paused.selection, access } }, undefined, undefined, frame))
+      .rejects.toThrow('PROJECT_UNAVAILABLE')
+  }
+  expect(bodies).toHaveLength(0)
+})
+
 it('keeps browsing local, requires exact per-turn scope and excludes writes from read-only model requests', async () => {
   const { selected, session, root, conn, view, job, frame, bodies, steps } = await setup()
   expect(selected).toEqual({ label: 'sample', selection: expect.any(String), writable: expect.any(Boolean), terminal: expect.any(Boolean) })
@@ -188,6 +199,9 @@ it('keeps browsing local, requires exact per-turn scope and excludes writes from
   expect(bodies[1]).toContain('user edit')
   expect(bodies.join('')).not.toMatch(/edit_file|run_command|fixture-local-site-key|\.env/)
   expect(bodies[0]).toContain('仅限读取')
+  expect(bodies[0]).toContain('先用 list_project')
+  expect(bodies[0]).toContain('用 read_file')
+  expect(bodies[0]).toContain('实际读过的相对路径')
   expect(bodies.join('')).not.toContain(JSON.stringify(root).slice(1, -1))
   const fresh = await conn.chooseProject(session, 't')
   expect(fresh.selection).not.toEqual(selected.selection)

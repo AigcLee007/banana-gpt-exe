@@ -94,6 +94,10 @@ function registerConnection(ipc, getMain, getConnection) {
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&
       Number.isSafeInteger(args[2]) && args[2] >= 0],
     chooseProject: ['chooseProject', task],
+    openFolderProject: ['openFolderProject', task],
+    restoreProject: ['restoreProject', task],
+    setProjectReading: ['setProjectReading', projectAction(value => value && Object.keys(value).length === 2 &&
+      validId(value.selection) && typeof value.enabled === 'boolean')],
     codeView: ['codeView', projectAction(validView)],
     codeDecision: ['codeDecision', projectAction(validDecision)],
     runLocalCode: ['runLocalCode', projectAction(validLocalCode)],
