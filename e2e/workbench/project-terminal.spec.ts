@@ -19,7 +19,12 @@ test('trusted host runs npm and git, serves real build and stops from the termin
   writeFileSync(join(root, 'lib/index.js'), 'module.exports = "installed"')
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'test-project', version: '1.0.0',
     scripts: { build: 'node build.js', start: 'node serve.js' }, dependencies: { 'test-lib': 'file:./lib' } }))
-  writeFileSync(join(root, 'build.js'), 'require("fs").writeFileSync("result.txt",require("test-lib"))')
+  writeFileSync(join(root, 'build.js'), [
+    'const fs = require("fs")',
+    'fs.mkdirSync("dist")',
+    'fs.copyFileSync("entry.js", "dist/entry.js")',
+  ].join('\n'))
+  writeFileSync(join(root, 'entry.js'), 'require("fs").writeFileSync("result.txt",require("test-lib"))')
   writeFileSync(join(root, 'serve.js'), 'require("http").createServer((_,r)=>r.end(require("fs").readFileSync("result.txt"))).listen(+process.env.PORT,"127.0.0.1")')
   const app = await launchOffline({
     executablePath, args: ['--user-data-dir=' + info.outputPath('profile'), ...(executablePath ? [] : ['.'])],
@@ -38,6 +43,7 @@ test('trusted host runs npm and git, serves real build and stops from the termin
       const steps = [
         ['project_command', { action: 'run', program: 'npm', args: ['install', '--offline'], port: 0 }],
         ['project_command', { action: 'run', program: 'npm', args: ['run', 'build'], port: 0 }],
+        ['project_command', { action: 'run', program: 'node', args: ['dist/entry.js'], port: 0 }],
         ['project_command', { action: 'run', program: 'git', args: ['init'], port: 0 }],
         ['project_command', { action: 'start', program: 'npm', args: ['start'], port }],
         null,
@@ -83,7 +89,7 @@ test('trusted host runs npm and git, serves real build and stops from the termin
     await choose('host')
     await expect(access).toHaveText('本机终端')
     await send('安装、构建、初始化仓库并启动服务')
-    await expect(page.getByText('已核对结果5', { exact: true }).first()).toBeVisible({ timeout: 70000 })
+    await expect(page.getByText('已核对结果6', { exact: true }).first()).toBeVisible({ timeout: 70000 })
     expect(readFileSync(join(root, 'result.txt'), 'utf8')).toBe('installed')
     expect(readFileSync(join(root, '.git/HEAD'), 'utf8')).toContain('refs/heads/')
     const url = 'http://127.0.0.1:' + port
