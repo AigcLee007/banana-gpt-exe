@@ -5,7 +5,7 @@ export type TextTurn = { prompt: string; answer: string; status: 'running' | 'do
 export type TaskMode = 'chat' | 'general' | 'codex'
 export type ProjectFolder = { id: string; label: string }
 export type SelectedProject = { label: string; selection: string; writable: boolean; terminal: boolean; paused?: boolean }
-export type CodePolicy = 'assist' | 'full'
+export type CodePolicy = 'assist' | 'full' | 'host'
 export type CodeGrant = { selection: string; access: 'read' | 'edit'; token?: string }
 export type CodeList = {
   entries: { path: string; kind: 'file' | 'folder' }[]
@@ -28,7 +28,7 @@ export type CodeChange = CodeDiff & {
   deferred?: boolean; local?: boolean
   status: 'ready' | 'conflict' | 'unknown' | 'undone'
 }
-export type CommandInfo = { id: string; runId: string; at: number; program: string; args: string[]; files?: number; skipped?: number; local?: boolean }
+export type CommandInfo = { hostAction?: 'run' | 'start' | 'stop' | 'status'; port?: number; id: string; runId: string; at: number; program: string; args: string[]; files?: number; skipped?: number; local?: boolean }
 export type CodeCommand = CommandInfo & {
   status: 'unknown' | 'done'; stdout?: string; stderr?: string; exitCode?: number | null
   cancelled?: boolean; timedOut?: boolean; truncated?: boolean; durationMs?: number
@@ -237,6 +237,8 @@ export interface WorkbenchBridge {
   codeView<A extends CodeView>(session: string, task: string, action: A): Promise<
     A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile :
       A extends {kind:'change'} ? CodeDiff : CodeReview>
+  projectService(session: string, task: string, request: { action: 'status' | 'stop'; token: string }):
+    Promise<{ port: number; running: boolean; stdout: string; stderr: string }>
   codePolicy(session: string, task: string, request: { revoke: string } | {
     selection: string; accountId: string; model: string; policy: CodePolicy
   }): Promise<string | null>

@@ -99,6 +99,8 @@ function registerConnection(ipc, getMain, getConnection) {
     setProjectReading: ['setProjectReading', projectAction(value => value && Object.keys(value).length === 2 &&
       validId(value.selection) && typeof value.enabled === 'boolean')],
     codeView: ['codeView', projectAction(validView)],
+    projectService: ['projectService', projectAction(value => !!value && Object.keys(value).length === 2 &&
+      validId(value.token) && ['status', 'stop'].includes(value.action))],
     codePolicy: ['codePolicy', projectAction(validPolicy)],
     codeDecision: ['codeDecision', projectAction(validDecision)],
     desktopAction: ['desktopAction',projectAction(require('./tools/desktop.cjs').validDesktop)],
@@ -151,7 +153,7 @@ function registerConnection(ipc, getMain, getConnection) {
           if (!origin.current()) throw Error('STALE_PROFILE')
           return result
         }
-        if (method === 'codeView' || method === 'codePolicy' || method === 'codeDecision' || method === 'undoCode' || method === 'stopLocalCode') {
+        if (method === 'codeView' || method === 'projectService' || method === 'codePolicy' || method === 'codeDecision' || method === 'undoCode' || method === 'stopLocalCode') {
           const connection = getConnection()
           const result = method === 'codeView' ? await connection.codeView(...args) : await connection[method](...args, origin)
           if (!origin.current()) throw Error('STALE_PROFILE')

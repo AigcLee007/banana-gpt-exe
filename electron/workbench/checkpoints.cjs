@@ -92,8 +92,8 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return afterVersion
   }
-  function beginCommand(runId, callId, { program, args, files, skipped, local }) {
-    return begin(runId, callId, { kind: 'command', program, args, files, skipped, ...(local && { local }) }).id
+  function beginCommand(runId, callId, { program, args, files, skipped, local, hostAction, port }) {
+    return begin(runId, callId, { kind: 'command', program, args, ...(hostAction ? { hostAction, port } : { files, skipped }), ...(local && { local }) }).id
   }
   function finishCommand(id, result) {
     const item = get(id)

@@ -35,6 +35,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
   const running = new WeakMap()
   // Workspace tool scopes end on task/account changes, even after switching back.
   const policies = new WeakMap()
+  function revoke(owner) {
+    policies.get(owner.signal)?.controller.abort()
+    policies.delete(owner.signal)
+  }
   function policyFor(owner, job, frame, context) {
     const token = job.code?.token
     if (!token || !context) return
@@ -47,7 +51,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           owner.signal.aborted || grant.signal.aborted || owner.folder().paused) throw Error('WORKBENCH_DENIED')
     }
     check()
-    return { mode: grant.policy, check }
+    return { mode: grant.policy, host: grant.host, check }
   }
   const sessions = new Map()
   const restoring = new Set()
@@ -124,12 +128,20 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       if (!validView(action)) throw Error('BAD_REQUEST')
       return openProject(scope(session, task), task, action.selection).view(action)
     },
+    async projectService(session, task, request, frame) {
+      const owner = scope(session, task)
+      const grant = policies.get(owner.signal)
+      if (!grant?.host || grant.token !== request.token || grant.windowId !== frame.windowId ||
+          !frame.current() || !grant.current() || grant.signal.aborted || owner.folder().paused) throw Error('WORKBENCH_DENIED')
+      const result = request.action === 'stop' ? await grant.host.stop() : grant.host.status()
+      return { port: result.port, running: result.running, stdout: result.stdout.slice(-4000), stderr: result.stderr.slice(-4000) }
+    },
     async codePolicy(session, task, request, frame) {
       if (!validPolicy(request) || !frame?.current()) throw Error('BAD_REQUEST')
       const owner = scope(session, task)
       const previous = policies.get(owner.signal)
       if (request.revoke) {
-        if (previous?.token === request.revoke && previous.windowId === frame.windowId) policies.delete(owner.signal)
+        if (previous?.token === request.revoke && previous.windowId === frame.windowId) revoke(owner)
         return null
       }
       const { selection, accountId, model, policy } = request
@@ -137,13 +149,19 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const route = routes.find(row => row.modelId === model)
       if (!route || !engine(route) || context.key !== selected(accountId) || running.get(owner.lifetime)?.has(task))
         throw Error('WORKBENCH_DENIED')
-      const accepted = await confirmPolicy?.({ label: context.project.label, model, policy })
+      const root = context.project.directory().root
+      if (policy === 'host' && !require('./tools/terminal.cjs').terminalAvailable()) throw Error('HOST_UNAVAILABLE')
+      const accepted = await confirmPolicy?.({ label: context.project.label, model, policy, root })
       if (accepted !== true) return null
       context.check()
       if (!frame.current() || owner.folder().paused || policies.get(owner.signal) !== previous ||
           selected(accountId) !== context.key || running.get(owner.lifetime)?.has(task)) throw Error('STALE_PROFILE')
       const token = randomUUID()
-      policies.set(owner.signal, { selection, accountId, model, policy, token, windowId: frame.windowId,
+      revoke(owner)
+      const controller = new AbortController()
+      const signal = AbortSignal.any([controller.signal, owner.signal, context.projectSignal])
+      const host = policy === 'host' ? require('./tools/projectTerminal.cjs').createProjectTerminal({ root, key: context.key, signal }) : undefined
+      policies.set(owner.signal, { selection, accountId, model, policy, token, controller, host, windowId: frame.windowId,
         current: frame.current, signal: context.projectSignal })
       return token
     },
@@ -307,7 +325,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       let summary, lastRead
       const config = {
         flow, mode, core, effort: job.effort, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
-        instructions: `${instructions}\n${context ? coding(job.code.access) : skipProject ?
+        instructions: `${instructions}\n${context ? coding(job.code.access, !!policy?.host) : skipProject ?
           '用户要求本次不查阅项目。仅依据对话回答，不要要求用户重新选择或上传文件夹。' :
           '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,
         answerOnly: () => !!summary || flow.stalled(),
@@ -457,6 +475,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         }
         throw error
       } finally {
+        if (state.status !== 'done') await policy?.host?.interrupt(state.id)
         sessions.delete(state.id)
         await execution.code?.close()
         runs.delete(task)

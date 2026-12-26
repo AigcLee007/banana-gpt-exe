@@ -14,11 +14,11 @@ const validGrant = grant => uuid(grant?.selection) && (
 const validPolicy = request => (exact(request, 'revoke') && uuid(request.revoke)) ||
   (exact(request, 'selection', 'accountId', 'model', 'policy') && uuid(request.selection) && uuid(request.accountId) &&
     typeof request.model === 'string' && request.model.length > 0 && request.model.length <= 256 &&
-    ['assist', 'full'].includes(request.policy))
+    ['assist', 'full', 'host'].includes(request.policy))
 
 // Classify validated, concrete proposals only. Never rely on a model's risk label.
 function automatic(policy, tool, display) {
-  if (policy === 'full') return tool === 'patch' || tool === 'shell'
+  if (policy === 'full' || policy === 'host') return tool === 'patch' || tool === 'shell'
   if (policy !== 'assist') return false
   if (tool === 'shell') return display.program === 'node' && ['--check', '--test'].includes(display.args[0])
   return tool === 'patch' && display.created && /\.(md|txt)$/i.test(display.path) && display.added <= 100
@@ -102,7 +102,20 @@ const run = tool('run_command', '申请在隔离快照中运行 Node。args 用 
   program: { type: 'string', enum: ['node'] },
   args: { type: 'array', minItems: 1, maxItems: 24, items: { ...string(512), minLength: 1 } },
 })
+const projectCommand = tool('project_command',
+  '在真实项目根目录运行已授权的结构化命令。run 前台执行，start 后台启动并等待本机端口，status/stop 查询或停止服务（program=node,args=[]）。除 start 外 port=0。npm install/ci/test/run build/run dev/start，node 脚本或测试，git init/status/diff/log/branch/switch/add/commit。每个参数单独传入，不支持 shell 拼接。', {
+    action: { type: 'string', enum: ['run', 'start', 'status', 'stop'] },
+    program: { type: 'string', enum: ['npm', 'node', 'git'] },
+    args: { type: 'array', maxItems: 64, items: { ...string(1024), minLength: 1 } },
+    port: integer(65535),
+  })
 const errors = {
+  INVALID_PROJECT_COMMAND: '不支持该命令或参数。请核对工具说明，只能执行支持的 npm、node 和本地 Git 操作。',
+  PROJECT_PORT_BUSY: '已有服务或端口被占用，请先查询服务状态或更换端口。',
+  HOST_UNAVAILABLE: '无法启动本机终端，请检查 Windows x64、.NET、Node.js 和 Git 安装。',
+  PROJECT_GIT_ROOT: '请打开仓库根目录。不会向上查找其他仓库。',
+  PROJECT_PACKAGE: '项目根目录缺少 package.json，未执行 npm。',
+
   CODE_WRITE_CONFLICT: '文件版本变化或不可写，请重新读取并核对，勿覆盖人工修改。',
   CODE_WRITE_DISABLED: '当前无法启用安全写入。请检查 Windows x64、NTFS 文件事务和系统 .NET 编译器，未写入文件。',
   CODE_WRITE_UNKNOWN: '写入结果未确认，请核对本机文件和变更记录，勿自动重试。',
@@ -177,6 +190,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
   const tools = [...reads]
   if (access === 'edit' && files.writable) tools.push(edit)
   if (access === 'edit' && terminalAvailable()) tools.push(run)
+  if (!local && policy?.host && access === 'edit' && terminalAvailable()) tools.push(projectCommand)
   const closing = new AbortController()
   let tail = Promise.resolve(), pending
   function current(signal) {
@@ -282,6 +296,42 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         const version = await journal.apply(runId, id, proposal, groupId, recheck, local)
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
+      }
+      case 'project_command': {
+        const { validateProjectCommand } = require('./tools/projectTerminal.cjs')
+        validateProjectCommand(args)
+        if (JSON.stringify(args).includes(context.key)) throw Error('INVALID_PROJECT_COMMAND')
+        policy.check()
+        const { program, args: argv, action, port } = args
+        const recheck = await ask(id, 'shell', args, files.rootId, { kind: 'command', program, args: argv }, signal)
+        const command = { program, args: argv, hostAction: action, port }
+        const commandId = journal.beginCommand(runId, id, command)
+        const state = { ...command, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
+        notify({ liveCommand: state })
+        let last = 0
+        let result
+        try {
+          result = await policy.host.execute(args, signal, () => { current(signal); policy.check(); if (!budget()) throw Error('CODE_REJECTED') },
+            output => {
+              if (signal.aborted || Date.now() - last < 160) return
+              last = Date.now()
+              try { notify({ liveCommand: { ...state, stdout: output.stdout, stderr: output.stderr } }) }
+              catch { closing.abort() }
+            }, recheck, runId)
+        } catch (error) {
+          journal.finishCommand(commandId, { exitCode: null, stdout: '', stderr: errors[error.message] || '命令未完成',
+            incomplete: true, summary: '本机命令未完成' })
+          throw error
+        }
+        const failed = action === 'run' ? result.exitCode !== 0 : action === 'start' && !result.running
+        const summary = action === 'run' ? result.timedOut ? '命令超时' : result.cancelled ? '命令已停止' :
+          '本机退出码 ' + (result.exitCode ?? '未知') : result.running ? '本机服务运行中 · 端口 ' + result.port :
+          failed ? '启动失败，服务未就绪' : '本机服务已停止'
+        const report = { ...result, summary, incomplete: failed || !!result.truncated }
+        journal.finishCommand(commandId, report)
+        current(signal)
+        notify({})
+        return [forModel(report), program + ' · ' + summary, failed]
       }
       case 'run_command': {
         const cmd = validateCommand(args)

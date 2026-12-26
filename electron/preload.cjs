@@ -186,6 +186,7 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
       restoreProject: (session, task) => ipcRenderer.invoke('workbench:restoreProject', session, task),
       setProjectReading: (session, task, action) => ipcRenderer.invoke('workbench:setProjectReading', session, task, action),
       codeView: (session, task, action) => ipcRenderer.invoke('workbench:codeView', session, task, action),
+      projectService: (session, task, request) => ipcRenderer.invoke('workbench:projectService', session, task, request),
       codePolicy: async (session, task, request) => {
         if (!request?.revoke && !navigator.userActivation.isActive) throw Error('Confirm policy first')
         return ipcRenderer.invoke('workbench:codePolicy', session, task, request)

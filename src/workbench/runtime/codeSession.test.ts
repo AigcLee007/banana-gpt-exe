@@ -592,6 +592,7 @@ it.runIf(win).each(['assist', 'full'])('uses %s only after consent and keeps com
     () => reply(job.model))
   const asked: string[] = []
   await submit(p => { asked.push(p.kind); decide(p) })
+  expect(bodies.join('')).not.toContain('project_command')
   expect(asked).toEqual(policy === 'full' ? [] : ['edit', 'command'])
   expect(readFileSync(join(root, 'notes.md'), 'utf8')).toBe('ok')
   expect(readFileSync(join(root, path), 'utf8')).toContain('a + b')
@@ -616,3 +617,21 @@ it.runIf(win)('rejects cancelled, forged, cross-window and revoked auto approval
   await expect(conn.submitTask(job, undefined, undefined, frame)).rejects.toThrow('WORKBENCH_DENIED')
   expect(bodies).toEqual([])
 })
+
+it.runIf(win)('routes real commands through fresh host consent and returns output to the model', async () => {
+  const { conn, session, job, frame, steps, view, submit, bodies } = await setup()
+  const token = await conn.codePolicy(session, 't', {
+    policy: 'host', selection: job.code.selection, accountId: job.accountId, model: job.model,
+  }, frame)
+  Object.assign(job.code, { token })
+  steps.push(() => reply(job.model, 'project_command', { action: 'run', program: 'node', args: ['--version'], port: 0 }),
+    () => reply(job.model))
+  await submit(() => { throw Error('unexpected approval') })
+  expect(bodies[0]).toContain('project_command')
+  const [cmd] = (await view({ kind: 'review' })).commands
+  expect(cmd.exitCode).toBe(0)
+  expect(cmd.stdout).toMatch(/^v\d+/)
+  expect(bodies[1]).toContain(cmd.stdout.trim())
+  expect(bodies.join('')).not.toContain(token)
+  await conn.codePolicy(session, 't', { revoke: token }, frame)
+}, 30000)
