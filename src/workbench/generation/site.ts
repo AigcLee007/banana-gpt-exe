@@ -15,17 +15,18 @@ export function siteSteps(goal: string, raw: string) {
 
 export function starter(goal: string) {
   const title = goal.match(/(?:为|给)([^，。]{1,28}?)(?:做|制作|设计|搭建)/)?.[1] || '当季精选'
+  const tea = goal.includes('茶')
   return `<header>${title.replace(/[<>]/g, '')}</header>
 <main>
 <hero/>
-<h1>春茶上新</h1>
-<p>山雾渐散，新芽舒展。让一杯春茶，留住这一季的清香。</p>
+<h1>${tea ? '春茶上新' : '新品上市'}</h1>
+<p>${tea ? '山雾渐散，新芽舒展。让一杯春茶，留住这一季的清香。' : '从一张照片开始，看看这一季的新品。'}</p>
 <section>
 <product/>
-<h2>从枝头到杯中</h2>
-<p>温杯，注水，等叶片慢慢展开。先闻香，再小口慢饮。</p>
+<h2>${tea ? '从枝头到杯中' : '产品细节'}</h2>
+<p>${tea ? '温杯，注水，等叶片慢慢展开。先闻香，再小口慢饮。' : '从轮廓到质感，近距离看看它的每一处细节。'}</p>
 </section>
-<h2>山间一瞬</h2>
+<h2>${tea ? '山间一瞬' : '新品短片'}</h2>
 <film/>
 </main>`
 }

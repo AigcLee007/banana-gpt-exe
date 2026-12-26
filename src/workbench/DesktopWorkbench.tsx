@@ -263,7 +263,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         mode={mode}
         navigate={navigate}
         decorations={identity && active && snapshot && <>
-          <CreativePlan selectModel={setChoice} connect={connect} key={'plan'+scope} identity={identity} choice={chatChoice} queue={queue} draft={active.draft}
+          <CreativePlan
+            write={codeScope?.writable && !folder.paused && !running && !manual.busy && !warning
+              ? html => { void manual.run({kind:'edit',path:'index.html',version:'new',text:html}).then(result=>useStore.getState().showToast(result.detail)) }
+              : undefined}
+            selectModel={setChoice} connect={connect} key={'plan'+scope} identity={identity} choice={chatChoice} queue={queue} draft={active.draft}
             launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id,false,{count:step.count,seconds:step.seconds})} />
           <TaskCenter key={'tasks'+scope} identity={identity} data={projectList!} queue={queue} navigate={locate} stop={workspace.stop}
             select={selectTask} />

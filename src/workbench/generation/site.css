@@ -1,0 +1,39 @@
+#atstudio .wb-site textarea,
+#atstudio .wb-site pre {
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#atstudio .wb-viewport {
+  overflow: auto;
+  max-height: 490px;
+  background: #ecebe8;
+  border-radius: 10px;
+  container-type: inline-size;
+}
+#atstudio .wb-viewport[aria-hidden='true'] {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+}
+#atstudio .wb-viewport iframe {
+  display: block;
+  margin: auto;
+  border: none;
+  max-width: none;
+}
+#atstudio .wb-viewport iframe[width='1280'] {
+  transform-origin: top left;
+  transform: scale(0.46);
+  margin-bottom: -432px;
+}
+@container (max-width:590px) {
+  #atstudio .wb-viewport iframe[width='1280'] {
+    transform: scale(0.32);
+    margin-bottom: -544px;
+  }
+}

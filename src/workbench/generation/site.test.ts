@@ -25,3 +25,16 @@ it('compiles only a static, complete homepage', () => {
     expect(() => compileSite(code.replace('<hero/>', injection), sources)).toThrow()
   expect(() => compileSite(code, ['blob:x" onerror="x', ...sources])).toThrow()
 })
+
+it('keeps non-tea briefs independent and verifies model step dependencies', () => {
+  expect(starter('为书店做官网')).not.toContain('春茶')
+  const plan = [
+    { tool: 'image', prompt: '主视觉' },
+    { tool: 'image', prompt: '产品图' },
+    { tool: 'video', prompt: '影片', seconds: 5, source: 1 },
+  ]
+  const steps = siteSteps(goal, JSON.stringify(plan))
+  expect(steps[2].source).toBe(steps[0].id)
+  plan[2].source = 2
+  expect(() => siteSteps(goal, JSON.stringify(plan))).toThrow()
+})

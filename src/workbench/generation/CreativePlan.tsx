@@ -12,13 +12,16 @@ import { canPersistDraft } from '../workspaceStore'
 import { imageFile, originalImage } from './imageCreation'
 import { imageHistory, imageKey } from './imageHistory'
 import { useCreationDraft } from './drafts'
-import { localPlan, parseSteps, planningRequest, type Plan, type Step } from './planning'
+import { localPlan, siteGoal, planningRequest, type Plan, type Step } from './planning'
 import type { CreationProps } from './types'
 import { type ImageQueue, useJobs } from './queue'
 import './tasks.css'
+import { SiteDelivery } from './SiteDelivery'
+import { siteSteps } from './site'
 
 export type Identity = Pick<CreationProps, 'owner' | 'project' | 'session' | 'task'>
 type Props = {
+  write?: (html: string) => void
   identity: Identity
   draft: string
   selectModel: (choice?: TextChoice) => void
@@ -53,7 +56,7 @@ function estimatePlan(steps: Step[]) {
   return `按默认 GPT Image 2 特价 1K 和 H3 支持时长估算 ${Number(total.toFixed(3))} 积分`
 }
 const empty: Plan = { goal: '', steps: [] }
-export function CreativePlan({ identity, draft, choice, queue, launch, selectModel, connect }: Props) {
+export function CreativePlan({ write, identity, draft, choice, queue, launch, selectModel, connect }: Props) {
   const [plan, setPlan] = useState(empty)
   const [busy, setBusy] = useState(false)
   const [error, warn] = useState('')
@@ -99,6 +102,12 @@ export function CreativePlan({ identity, draft, choice, queue, launch, selectMod
   }
   const history = show ? images() : []
   const outputs = (id: string) => [...new Set(history.filter((i) => i.stepId === id).flatMap((i) => i.outputs))]
+  const siteIds = plan.steps.slice(0, 3).map(step => {
+    if (step.tool === 'video') return videos.find(v => belongsToProjectVideo(v,identity.owner,identity.project)
+      && v.workbench?.task === identity.task && v.workbench.stepId === step.id && v.status === 'done' && v.outputVideoId)?.outputVideoId || ''
+    const ids = outputs(step.id)
+    return step.selected && ids.includes(step.selected) ? step.selected : ids.length === 1 ? ids[0] : ''
+  })
   const edit = (id: string, patch: Partial<Step>) =>
     setPlan((p) => ({ ...p, steps: p.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)) }))
   function addStep(tool: Step['tool']) {
@@ -129,7 +138,7 @@ export function CreativePlan({ identity, draft, choice, queue, launch, selectMod
         ),
       )
       if (!valid(result.text)) throw Error()
-      if (!abort.signal.aborted) setPlan({ goal, steps: parseSteps(result.text) })
+      if (!abort.signal.aborted) setPlan({ goal, steps: siteSteps(goal,result.text) })
     } catch {
       warn(
         abort.signal.aborted
@@ -426,6 +435,12 @@ export function CreativePlan({ identity, draft, choice, queue, launch, selectMod
               </article>
             )
           })}
+        {show && !plan.paused && !review && !busy && siteGoal(plan.goal) &&
+          plan.steps.map(s=>s.tool).join() === 'image,image,video' &&
+          <SiteDelivery key={JSON.stringify([siteIds,plan.steps,choice?.accountId,choice?.model])}
+            identity={identity} ids={siteIds} seconds={plan.steps[2].seconds ?? 5} goal={plan.goal}
+            page={plan.page} valid={valid} choice={choice} change={page=>setPlan(p=>({...p,page}))}
+            write={write && (html=>{dialog.current?.close();write(html)})} />}
         <div className="wb-tools">
           {(['image', 'video'] as const).map((tool) => (
             <button
