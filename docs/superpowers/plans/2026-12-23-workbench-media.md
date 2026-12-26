@@ -153,6 +153,8 @@ export function resolveAsset(link: AssetLink, projectId: string, allowed: boolea
 
 ## C3 · 扣费确认、去重和故障恢复
 
+- [x] 2026-12-26 · 本机图片、视频确认仅能使用一次，支持单批预估上限，按项目提示未决请求。离线测试覆盖拒绝、超限、提交后断流和重启。跨进程预算和上游幂等仍待完成。
+
 **改动点**　新增 `electron/workbench/media/schema.sql`、`ledger.cjs`、`ledger.test.cjs`、`src/workbench/media/quote.ts`、`quote.test.ts`。复用 `src/lib/bananaModels.ts:446–480`、`src/lib/videoModels.ts:380–404`。SQLite 沿用运行时连接和写队列。打包时同步纳入 SQL 文件。
 
 - [x] 第 101 批 `7ada54c` 验证缺模块后补齐实现，两个测试通过。在 `quote.test.ts` 写入下列测试，运行 `npm test -- src/workbench/media/quote.test.ts`，预期缺少报价函数。
@@ -277,6 +279,8 @@ export async function saveImages(
 
 ## C5 · 异步视频、取消与恢复
 
+- [x] 2026-12-26 · 网络恢复时已受理视频按原号查询，跳过手动暂停任务。独立体验包重启未新增 POST。
+
 **改动点**　`src/workbench/media/video.ts`、`video.test.ts`、`src/videoStore.ts:397–462,574–667`、`src/lib/videoTypes.ts:12,82`、`src/lib/videoApi.ts:124–180`、`src/lib/desktopWorkActivity.ts`、`src/lib/desktopUpdater.ts:39`。
 
 - [ ] 在 `video.test.ts` 固定五秒短片预检。运行 `npm test -- src/workbench/media/video.test.ts`，预期缺少 `planClip`。
@@ -311,6 +315,8 @@ export function planClip(model: string, seconds: number) {
 
 ## C6 · 安全导出与办公工具
 
+- [x] 2026-12-26 · Windows NTFS 官网导出经独立确认后在单个事务中新建四份文件。仅支持约定文件名和绑定素材，不覆盖或撤销已有文件。
+
 **改动点**　`electron/workbench/media/export.cjs`、`electron/workbench/documents/policy.cjs`、`office.cjs`、`pdf.cjs`、`documents.test.cjs`，后三个文件与 `policy.cjs` 同目录。若采用下列依赖，同步更新 `package.json`、`package-lock.json` 与正式桌面打包白名单。
 
 - [ ] 先在 `documents.test.cjs` 约束导出名称，执行 `node --test electron/workbench/documents/documents.test.cjs`，预期找不到 `./policy.cjs`。
@@ -344,6 +350,8 @@ module.exports = { documentType }
 - [ ] 样本集使用包含「云岫春茶」的 DOCX、两行销量且合计 30 的 XLSX、三页含产品图的 PPTX、两页中文文本 PDF。逐份写入、回读、用独立阅读器打开，核对中文未乱码、图片无裁切、表格数值一致。补测越界写入、同名覆盖拒绝、导出中断、压缩炸弹限额。复跑上面的 Node 测试及 `npm run build`，拟提交 `feat: add scoped media export and document tools`。
 
 ## C7 · 云岫茶社端到端验收
+
+- [x] 2026-12-26 · 云岫真实联测，四笔 1.627144 元。原始 MP4 5.175 秒，官网副本完整播放 4.992 秒，独立浏览器两种视口通过。详见 [联测记录](../../workbench-p06.md)。
 
 - [x] 2026-12-26 · `7734f9c` 通过 [Windows 离线验收](../../workbench-p05.md)。下方离线检查由 `e2e/workbench/yunxiu.spec.ts` 实际驱动，专用命令 `node scripts/workbench/yunxiu-e2e.mjs --offline`。使用两张不同的画布图和五秒 VP9 测试片。单独批准静态首页写入和 Node 测试。完整素材通过 ZIP 导出。
 
