@@ -333,8 +333,8 @@ test('native core continues beyond 32 calls, compacting complete exchanges befor
   assert.ok(state.compactions >= 2)
 })
 
-test('native Codex returns a real project command result only under host consent',
-  { skip: process.platform !== 'win32' || process.arch !== 'x64' }, async t => {
+const windowsHost = { skip: process.platform !== 'win32' || process.arch !== 'x64' }
+async function hostFixture(t, prompt, respond) {
   const { createConnection } = require('../../electron/workbench/connection.cjs')
   const { runCodex } = require('../../electron/workbench/codex.cjs')
   const { workspaceStorage } = require('../../electron/workbench/workspaceStorage.cjs')
@@ -346,7 +346,7 @@ test('native Codex returns a real project command result only under host consent
   }, { origin: 'test', profileId: 'p' }, key)
   const vault = { latest: () => ({ credentialRef: 'ref', persistent: true, mask: '****' }), resolve: () => key,
     workspace: store }
-  const turn = { prompt: '检查本地 Node 版本', answer: '', status: 'running', error: '' }
+  const turn = { prompt, answer: '', status: 'running', error: '' }
   store().write({ active: 't', projects: [{ id: 'p', name: 'P' }],
     tasks: [{ id: 't', project: 'p', draft: '', turns: [turn] }] })
   const fs = require('node:fs')
@@ -361,13 +361,10 @@ test('native Codex returns a real project command result only under host consent
   const folder = { userData: path.join(base, 'profile'), confirmPolicy: async () => true,
     dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) } }
   const posts = []
-  const frames = [completed({ ...call, name: 'project_command', arguments: JSON.stringify({
-    action: 'run', program: 'node', args: ['--version'], port: 0,
-  }) }), completed(answer)]
   const request = async (_, init) => {
     if (init.method === 'GET') return Response.json({ data: [{ id: job.model }] })
     posts.push(JSON.parse(init.body))
-    return events(frames.shift())
+    return events(respond(posts.at(-1), posts.length))
   }
   const conn = createConnection({ vault, request, folder, preview: true,
     core: { resolve: async () => executable, run: runCodex } })
@@ -376,12 +373,77 @@ test('native Codex returns a real project command result only under host consent
   const { selection } = await conn.chooseProject(session, 't')
   const frame = { windowId: 1, current: () => true }
   const token = await conn.codePolicy(session, 't', { policy: 'host', selection, accountId, model: job.model }, frame)
+  const revoke = () => conn.codePolicy(session, 't', { revoke: token }, frame)
+  const submit = () => conn.submitTask({ session, accountId, localId: 'first', task: 't', project: 'p', turn: 1,
+    model: job.model, mode: 'codex', documents: false, resume: null, code: { selection, access: 'edit', token } },
+    undefined, undefined, frame)
+  return { root, submit, posts, token, revoke, review: () => conn.codeView(session, 't', { kind: 'review', selection }) }
+}
+
+test('native Codex returns a real project command result only under host consent', windowsHost, async t => {
+  const frames = [completed({ ...call, name: 'project_command', arguments: JSON.stringify({
+    action: 'run', program: 'node', args: ['--version'], port: 0,
+  }) }), completed(answer)]
+  const { submit, posts, token, revoke } = await hostFixture(t, '检查本地 Node 版本', () => frames.shift())
   try {
-    await conn.submitTask({ session, accountId, localId: 'first', task: 't', project: 'p', turn: 1, model: job.model,
-      mode: 'codex', documents: false, resume: null, code: { selection, access: 'edit', token } }, undefined, undefined, frame)
+    await submit()
     assert.ok(posts[0].tools.some(tool => tool.name === 'project_command'))
     const result = posts[1].input.find(item => item.type === 'function_call_output')
     assert.match(JSON.stringify(result.output), /v[0-9]+[.][0-9]+[.][0-9]+/)
     assert.ok(!JSON.stringify(posts).includes(token))
-  } finally { await conn.codePolicy(session, 't', { revoke: token }, frame) }
+  } finally { await revoke() }
+})
+
+// Script only the model decisions. The host, failed child, file versions, edits,
+// rebuild, output readback and encrypted review all use the production path.
+test('a failed build check can drive two versioned edits and a clean recheck', windowsHost, async t => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const run = file => ['project_command', { program: 'node', action: 'run', port: 0, args: [file] }]
+  const read = path => ['read_file', { path, offset: 0 }]
+  const edit = (path, find, replace) => result => ['edit_file', { path, version: result.version, find, replace }]
+  const steps = [run('build.js'), run('dist/verify.js'),
+    read('core.js'), edit('core.js', 'a - b', 'a + b'),
+    read('cli.js'), edit('cli.js', '3, 1', '3, 4'),
+    run('build.js'), run('dist/verify.js')]
+  const outputs = []
+  const fixture = await hostFixture(t, '修复已有工程并重新验证构建结果', (post, n) => {
+    const item = post.input.find(row => row.call_id === 'step_' + (n - 1) && row.type === 'function_call_output')
+    const result = item && JSON.parse(item.output)
+    if (item) outputs.push(result)
+    const step = steps[n - 1]
+    if (!step) return completed(answer)
+    const [name, args] = typeof step === 'function' ? step(result) : step
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'step_' + n, arguments: JSON.stringify(args) })
+  })
+  const file = name => path.join(fixture.root, name)
+  fs.writeFileSync(file('package.json'), JSON.stringify({ type: 'commonjs' }))
+  fs.writeFileSync(file('core.js'), 'module.exports = (a,b) => a - b')
+  fs.writeFileSync(file('cli.js'), "module.exports = require('./core')(3, 1)")
+  fs.writeFileSync(file('build.js'), [
+    "const fs = require('node:fs')",
+    "fs.mkdirSync('dist', { recursive: true })",
+    "for (const f of ['cli.js','core.js','verify.js']) fs.copyFileSync(f, 'dist/' + f)",
+  ].join('\n'))
+  fs.writeFileSync(file('verify.js'), [
+    "const value = require('./cli')",
+    "console.log('built=' + value)",
+    "if (value !== 7) process.exitCode = 1",
+  ].join('\n'))
+  try {
+    await fixture.submit()
+    assert.equal(outputs.length, steps.length)
+    assert.equal(outputs[0].exitCode, 0, outputs[0].stderr)
+    assert.equal(outputs[1].exitCode, 1)
+    assert.match(outputs[1].stdout, /built=2/)
+    assert.equal(outputs[3].applied, true)
+    assert.equal(outputs[5].applied, true)
+    assert.equal(outputs[6].exitCode, 0, outputs[6].stderr)
+    assert.equal(outputs[7].exitCode, 0, outputs[7].stderr)
+    assert.match(outputs[7].stdout, /built=7/)
+    const review = await fixture.review()
+    assert.deepEqual(review.commands.map(c => c.exitCode).sort(), [0, 0, 0, 1])
+    for (const name of ['core.js', 'cli.js'])
+      assert.deepEqual(fs.readFileSync(file('dist/' + name)), fs.readFileSync(file(name)))
+  } finally { await fixture.revoke() }
 })

@@ -10,7 +10,8 @@ const win = process.platform === 'win32' && process.arch === 'x64'
 
 it('refuses unsupported executable, destructive Git, external and malformed commands', () => {
   for (const [program, ...args] of [['cmd','/c','echo'], ['npm','install','--prefix','..'], ['npm','run','abc&whoami'],
-    ['git','push','origin','main'], ['git','reset','--hard'], ['git','add','../file'], ['node','-e','1']])
+    ['git','push','origin','main'], ['git','reset','--hard'], ['git','add','../file'], ['node','-e','1'], ['node','dist/../escape.js'],
+    ['node','dist/.hidden.js'], ['node','dist/node_modules/x.js'], ['node','C:/dist/cli.js']])
     expect(() => validateProjectCommand({ program, args, port: 0, action: 'run' })).toThrow('INVALID_PROJECT_COMMAND')
 })
 
@@ -39,6 +40,12 @@ it.runIf(win)('installs offline, builds, tests, runs a server, stops on revoke a
   expect(existsSync(join(root, 'package-lock.json'))).toBe(true)
   expect(await run('npm', ['run','build'])).toMatchObject({ exitCode: 0 })
   expect(readFileSync(join(root, 'result.txt'), 'utf8')).toBe('installed')
+  mkdirSync(join(root, 'dist'))
+  writeFileSync(join(root, 'dist/entry.js'), 'console.log("standalone")')
+  expect((await run('node', ['dist/entry.js'])).stdout.trim()).toBe('standalone')
+  expect((await run('node', ['--check', 'dist/entry.js'])).exitCode).toBe(0)
+  await expect(terminal.execute({ program: 'node', args: ['entry.js'], cwd: 'dist', action: 'run', port: 0 },
+    owner.signal, () => {})).rejects.toThrow('INVALID_PROJECT_COMMAND')
   const tested = await run('npm', ['test'])
   expect(tested.stdout).toContain('ok')
   expect(tested.stderr).not.toContain('private-sentinel')

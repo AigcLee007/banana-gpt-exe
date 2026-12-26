@@ -43,6 +43,14 @@ function directory(root, cwd = '') {
   return current
 }
 
+// Generated scripts remain excluded from source browsing, editing and isolated
+// snapshots. Only a trusted host command may name a dist entry point.
+function hostScript(value) {
+  return typeof value === 'string' && value.length <= 240 && !value.startsWith('-') &&
+    value.split('/').every((part, index, parts) =>
+      (index < parts.length - 1 && /^dist$/i.test(part)) || safePath(part))
+}
+
 function validateProjectCommand({ program, args, action, port, cwd = '' }) {
   if (typeof cwd !== 'string' || (cwd && cwd !== '.' && !safePath(cwd))) invalid()
   if (!['run', 'start', 'status', 'stop', 'open', 'input', 'read', 'close'].includes(action) || !['node', 'npm', 'git', 'pnpm', 'yarn', 'powershell', 'cmd'].includes(program) ||
@@ -77,8 +85,8 @@ function validateProjectCommand({ program, args, action, port, cwd = '' }) {
   }
   if (!service && cmd === '--version' && !rest.length) return
   if (program === 'node') {
-    if (!service && ['--test', '--check'].includes(cmd) && rest.every(s => safePath(s) && !s.startsWith('-'))) return
-    if (!safePath(cmd) || cmd.startsWith('-') || !/\.[cm]?[jt]s$/i.test(cmd)) invalid()
+    if (!service && ['--test', '--check'].includes(cmd) && rest.every(hostScript)) return
+    if (!hostScript(cmd) || !/\.[cm]?[jt]s$/i.test(cmd)) invalid()
     return
   }
   if (!service && ['install', 'ci', 'i', 'uninstall'].includes(cmd)) {
