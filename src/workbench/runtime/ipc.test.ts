@@ -173,6 +173,8 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'connectionStatus',
     'creationDraft',
     'decide',
+    'desktopAction',
+    'desktopAvailable',
     'disconnect',
     'downloadH3',
     'h3Account',
@@ -219,6 +221,14 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'textOptions',
     'undoCode',
   ])
+  await expect(api.desktopAction!('s', 't', {kind:'start', text:'test', click:false})).rejects.toThrow('Confirm')
+  const updates = vi.fn()
+  const pause = api.desktopAction!('s', 't', {kind:'pause'}, updates)
+  ipcRenderer.emit('workbench:desktopProgress', { private:true }, 's', 'other', {state:'typing', count:1})
+  ipcRenderer.emit('workbench:desktopProgress', { private:true }, 's', 't', {state:'paused', count:1})
+  await pause
+  expect(updates.mock.calls).toEqual([[{state:'paused', count:1}]])
+  expect(ipcRenderer.listenerCount('workbench:desktopProgress')).toBe(0)
   const first = vi.fn(),
     second = vi.fn()
   const off = api.onEvent(first)

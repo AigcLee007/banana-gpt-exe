@@ -190,6 +190,14 @@ if (typeof process !== 'undefined' && process.isMainFrame &&
         if (reply?.decision === 'accept' && !navigator.userActivation.isActive) throw Error('Confirm action first')
         return ipcRenderer.invoke('workbench:codeDecision', session, task, reply)
       },
+      desktopAvailable: process.platform==='win32' && process.arch==='x64',
+      desktopAction: async(session,task,request,onProgress)=>{
+        if(request?.kind==='start'&&!navigator.userActivation.isActive)throw Error('Confirm action first')
+        const listener=(_,owner,target,state)=>{if(session===owner&&task===target)onProgress(state)}
+        if(typeof onProgress==='function')ipcRenderer.on('workbench:desktopProgress',listener)
+        try{return await ipcRenderer.invoke('workbench:desktopAction',session,task,request)}
+        finally{ipcRenderer.removeListener('workbench:desktopProgress',listener)}
+      },
       runLocalCode: async (session, task, request, onProgress) => {
         if (!navigator.userActivation.isActive || typeof onProgress !== 'function') throw Error('Confirm action first')
         const progress = (_event, id, state) => {

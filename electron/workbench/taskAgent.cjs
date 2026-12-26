@@ -33,6 +33,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
   const sessions = new Map()
   const restoring = new Set()
   let activeTasks = 0
+  let desktop
   function view(state, active) {
     if (!state) return null
     const { completed, partial, ...visible } = state
@@ -41,6 +42,37 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
   }
   return {
     hasActiveTasks: () => activeTasks > 0,
+    async desktopAction(session,task,request,frame,progress) {
+      const {validDesktop,runDesktop}=require('./tools/desktop.cjs')
+      if(!frame?.current()||!validDesktop(request))throw Error('BAD_REQUEST')
+      const owner=scope(session,task)
+      if(request.kind!=='start'){
+        if(!desktop||desktop.owner!==owner.signal||desktop.windowId!==frame.windowId)return false
+        if(request.kind==='stop')desktop.stop.abort()
+        else {desktop.paused=true;desktop.pause?.()}
+        return true
+      }
+      if(desktop||activeTasks)throw Error('TASK_CHANGED')
+      const runs=running.get(owner.lifetime)??new Map()
+      if(runs.has(task))throw Error('TASK_CHANGED')
+      const id=randomUUID()
+      const control={owner:owner.signal,windowId:frame.windowId,stop:new AbortController()}
+      desktop=control
+      running.set(owner.lifetime,runs)
+      runs.set(task,id)
+      activeTasks++
+      const signal=AbortSignal.any([owner.signal,control.stop.signal])
+      try {
+        return await runDesktop(request,signal,state=>{
+          if(!frame.current()||signal.aborted||desktop!==control)throw Error('STALE_PROFILE')
+          progress(state)
+        },control)
+      }finally{
+        runs.delete(task)
+        desktop=undefined
+        activeTasks--
+      }
+    },
     async agentsFor(ids) {
       const agents = []
       let verifiedCore

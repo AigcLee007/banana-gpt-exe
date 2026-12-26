@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { CreativePlan } from './generation/CreativePlan'
+import { DesktopControl } from './DesktopControl'
 import { TaskCenter } from './generation/TaskCenter'
 import { ImageQueue } from './generation/queue'
 import { ProjectLibrary } from './ProjectLibrary'
@@ -270,6 +271,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               : undefined}
             selectModel={setChoice} connect={connect} key={'plan'+scope} identity={identity} choice={chatChoice} queue={queue} draft={active.draft}
             launch={(step,file)=>transfer(step.tool,step.prompt,file,step.id,false,{count:step.count,seconds:step.seconds})} />
+          <DesktopControl key={'desktop'+scope} session={identity.session} task={identity.task} choice={chatChoice}
+            disabled={running || manual.busy || folder.busy || !!warning}
+            save={codeScope?.writable && !folder.paused
+              ? text => { void manual.run({kind:'edit',path:'工作台回读.txt',version:'new',text}).then(result=>useStore.getState().showToast(result.detail)) }
+              : undefined} />
           <TaskCenter key={'tasks'+scope} identity={identity} data={projectList!} queue={queue} navigate={locate} stop={workspace.stop}
             select={selectTask} />
         </>}

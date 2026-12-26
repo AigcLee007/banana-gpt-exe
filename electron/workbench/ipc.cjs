@@ -45,7 +45,7 @@ function register(ipc, getMain, getRuntime) {
     })
   }
 }
-const publicErrors = new Set(['IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
+const publicErrors = new Set(['DESKTOP_UNAVAILABLE','IMAGE_RESULT_UNKNOWN','H3_STORAGE_FAILED','H3_RESULT_UNKNOWN','BAD_CONTENT','VIDEO_TOO_LARGE','VIDEO_NOT_FOUND','VIDEO_REDIRECT','BAD_REQUEST','BAD_VIDEO','PROFILE_MISMATCH','BAD_CATALOG','NETWORK_ERROR','TIMEOUT','UNAUTHORIZED',
   'FORBIDDEN','INSUFFICIENT_BALANCE','RATE_LIMITED','STALE_PROFILE','AGENT_INTERRUPTED','NO_CREDENTIAL','CREDENTIAL_UNAVAILABLE','BAD_BALANCE','CONNECTION_CANCELLED',
   'BAD_AGENT_RESPONSE','AGENT_CANCELLED','MODEL_UNAVAILABLE','AGENT_SERVICE_UNAVAILABLE','AGENT_RESULT_UNKNOWN','PROJECT_UNAVAILABLE',
   'CODEX_UNAVAILABLE','TOOL_USAGE_UNKNOWN','TOOL_BUDGET','BAD_TOOL_ARGUMENTS','BAD_TOOL_RESULT','TOOL_FAILED',
@@ -100,6 +100,7 @@ function registerConnection(ipc, getMain, getConnection) {
       validId(value.selection) && typeof value.enabled === 'boolean')],
     codeView: ['codeView', projectAction(validView)],
     codeDecision: ['codeDecision', projectAction(validDecision)],
+    desktopAction: ['desktopAction',projectAction(require('./tools/desktop.cjs').validDesktop)],
     runLocalCode: ['runLocalCode', projectAction(validLocalCode)],
     stopLocalCode: ['stopLocalCode', projectAction(validStop)],
     undoCode: ['undoCode', projectAction(validUndo)],
@@ -132,6 +133,14 @@ function registerConnection(ipc, getMain, getConnection) {
       try {
         const frame = event.senderFrame
         const origin = { windowId: event.sender.id, current: () => trusted(event, getMain()) && event.senderFrame === frame }
+        if(method==='desktopAction'){
+          const result=await getConnection().desktopAction(...args,origin,state=>{
+            if(!origin.current())throw Error('STALE_PROFILE')
+            frame.send('workbench:desktopProgress',args[0],args[1],state)
+          })
+          if(!origin.current())throw Error('STALE_PROFILE')
+          return result
+        }
         if (method === 'runLocalCode') {
           const send = state => {
             if (!origin.current()) throw Error('STALE_PROFILE')

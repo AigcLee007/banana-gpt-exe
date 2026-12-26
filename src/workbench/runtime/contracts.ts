@@ -135,7 +135,11 @@ export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export type ProjectDocument = { ref:string; name:string; text:string; created:number; source:string }
 export type DocumentEntry = Omit<ProjectDocument,'text'> & { length:number }
 export type DocumentAction = {kind:'list'} | {kind:'read'|'remove'; ref:string} | {kind:'add'; name:string; text:string}
+export type DesktopProgress={state:'waiting'|'typing'|'paused'|'cancelled'|'verified'|'blocked';count:number}
 export interface WorkbenchBridge {
+  desktopAvailable?: boolean
+  desktopAction?(session:string,task:string,request:{kind:'start';text:string;click:boolean}|{kind:'stop'|'pause'},
+    onProgress?:(state:DesktopProgress)=>void):Promise<DesktopProgress|boolean>
   creationDraft(session:string, task:string, project:string, kind:'image'|'video'|'plan'|'canvas', value?:string): Promise<string|null>
   projectDocuments<A extends DocumentAction>(session:string, task:string, project:string, action:A):
     Promise<A extends {kind:'list'} ? DocumentEntry[] : A extends {kind:'read'} ? ProjectDocument : A extends {kind:'remove'} ? boolean : string>
