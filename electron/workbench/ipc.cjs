@@ -2,7 +2,7 @@ const { validH3, validH3Ids, validH3Submission } = require('./transport.cjs')
 const { validLookup, validLocalId } = require('./h3Submit.cjs')
 const { examples } = require('./simulations.cjs')
 const { valid: validTask } = require('./taskAgent.cjs')
-const { validView, validUndo, validDecision } = require('./codeSession.cjs')
+const { validView, validUndo, validDecision, validPolicy } = require('./codeSession.cjs')
 const { validLocalCode, validStop } = require('./localCode.cjs')
 function trusted(event, main) {
   return Boolean(main && !main.isDestroyed() && event.sender === main &&
@@ -99,6 +99,7 @@ function registerConnection(ipc, getMain, getConnection) {
     setProjectReading: ['setProjectReading', projectAction(value => value && Object.keys(value).length === 2 &&
       validId(value.selection) && typeof value.enabled === 'boolean')],
     codeView: ['codeView', projectAction(validView)],
+    codePolicy: ['codePolicy', projectAction(validPolicy)],
     codeDecision: ['codeDecision', projectAction(validDecision)],
     desktopAction: ['desktopAction',projectAction(require('./tools/desktop.cjs').validDesktop)],
     runLocalCode: ['runLocalCode', projectAction(validLocalCode)],
@@ -150,7 +151,7 @@ function registerConnection(ipc, getMain, getConnection) {
           if (!origin.current()) throw Error('STALE_PROFILE')
           return result
         }
-        if (method === 'codeView' || method === 'codeDecision' || method === 'undoCode' || method === 'stopLocalCode') {
+        if (method === 'codeView' || method === 'codePolicy' || method === 'codeDecision' || method === 'undoCode' || method === 'stopLocalCode') {
           const connection = getConnection()
           const result = method === 'codeView' ? await connection.codeView(...args) : await connection[method](...args, origin)
           if (!origin.current()) throw Error('STALE_PROFILE')

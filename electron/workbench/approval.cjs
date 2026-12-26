@@ -24,11 +24,21 @@ function createApprovals(now = Date.now) {
 
   // Only reply comes from the renderer. Rebuild the action and gates before dispatch.
   function resolve(reply, current, gates) {
-    const entry = pending.get(reply?.approvalId)
+    return consume(reply?.approvalId, reply?.runId, reply?.decision === 'accept', current, gates)
+  }
+
+  // This entry point is private to the main process. It consumes the same
+  // single-use snapshot without inventing a user decision or exposing IPC.
+  function authorizePolicy(id, current, gates) {
+    return consume(id, current.runId, ['patch', 'shell'].includes(current.tool), current, gates)
+  }
+
+  function consume(id, runId, approved, current, gates) {
+    const entry = pending.get(id)
     if (!entry) return false
-    pending.delete(reply.approvalId)
+    pending.delete(id)
     const age = now() - entry.issued
-    return reply.decision === 'accept' && entry.snapshot.runId === reply.runId &&
+    return approved && entry.snapshot.runId === runId &&
       age >= 0 && age < lifetime && performance.now() - entry.start < lifetime &&
       current?.windowId === entry.windowId &&
       fields.every(key => entry.snapshot[key] === current[key]) &&
@@ -41,7 +51,7 @@ function createApprovals(now = Date.now) {
     seen.clear()
   }
 
-  return { request, resolve, revoke }
+  return { request, resolve, revoke, authorizePolicy }
 }
 
 module.exports = { createApprovals }

@@ -4,7 +4,7 @@ const { validLocalId } = require('./h3Submit.cjs')
 const { taskContext, excerpt } = require('./taskContext.cjs')
 const { projectContext, skipsProject } = require('./projectContext.cjs')
 const { instructions, coding, createTaskTools } = require('./taskTools.cjs')
-const { createCodeSession, openProject, validGrant, validView, validUndo } = require('./codeSession.cjs')
+const { createCodeSession, openProject, validGrant, validPolicy, validView, validUndo } = require('./codeSession.cjs')
 const { localCall, validLocalCode, validStop } = require('./localCode.cjs')
 
 const { continuity, validBudget, startBudget, reserve, settle } = require('./continuity.cjs')
@@ -31,8 +31,24 @@ function engine(route) {
   if (canUseTools(route)) return 'general'
 }
 
-function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo, projectAssets, confirmSite }) {
+function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo, confirmPolicy, projectAssets, confirmSite }) {
   const running = new WeakMap()
+  // Workspace tool scopes end on task/account changes, even after switching back.
+  const policies = new WeakMap()
+  function policyFor(owner, job, frame, context) {
+    const token = job.code?.token
+    if (!token || !context) return
+    const grant = policies.get(owner.signal)
+    function check() {
+      if (!grant || policies.get(owner.signal) !== grant || grant.token !== token ||
+          grant.accountId !== job.accountId || grant.model !== job.model ||
+          grant.selection !== job.code.selection || grant.signal !== context.projectSignal ||
+          grant.windowId !== frame.windowId || !grant.current() || !frame.current() ||
+          owner.signal.aborted || grant.signal.aborted || owner.folder().paused) throw Error('WORKBENCH_DENIED')
+    }
+    check()
+    return { mode: grant.policy, check }
+  }
   const sessions = new Map()
   const restoring = new Set()
   let activeTasks = 0
@@ -94,9 +110,11 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
     taskProgress(session, task) {
       const { storage, project, lifetime } = scope(session, task)
       const state = storage.checkpoint(project, task)
-      const active = running.get(lifetime)?.get(task) === state?.id
+      const active = !!state && running.get(lifetime)?.get(task) === state.id
       const result = view(state, active)
-      return active && result ? Object.assign(result, sessions.get(state.id)?.transient) : result
+      const execution = active && sessions.get(state.id)
+      if (execution?.policy && result) result.approvalPolicy = execution.policy
+      return active && result ? Object.assign(result, execution?.transient) : result
     },
     taskTimeline(session, task) {
       const { storage, project } = scope(session, task)
@@ -105,6 +123,29 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
     async codeView(session, task, action) {
       if (!validView(action)) throw Error('BAD_REQUEST')
       return openProject(scope(session, task), task, action.selection).view(action)
+    },
+    async codePolicy(session, task, request, frame) {
+      if (!validPolicy(request) || !frame?.current()) throw Error('BAD_REQUEST')
+      const owner = scope(session, task)
+      const previous = policies.get(owner.signal)
+      if (request.revoke) {
+        if (previous?.token === request.revoke && previous.windowId === frame.windowId) policies.delete(owner.signal)
+        return null
+      }
+      const { selection, accountId, model, policy } = request
+      const context = openProject(owner, task, selection, { model: true })
+      const route = routes.find(row => row.modelId === model)
+      if (!route || !engine(route) || context.key !== selected(accountId) || running.get(owner.lifetime)?.has(task))
+        throw Error('WORKBENCH_DENIED')
+      const accepted = await confirmPolicy?.({ label: context.project.label, model, policy })
+      if (accepted !== true) return null
+      context.check()
+      if (!frame.current() || owner.folder().paused || policies.get(owner.signal) !== previous ||
+          selected(accountId) !== context.key || running.get(owner.lifetime)?.has(task)) throw Error('STALE_PROFILE')
+      const token = randomUUID()
+      policies.set(owner.signal, { selection, accountId, model, policy, token, windowId: frame.windowId,
+        current: frame.current, signal: context.projectSignal })
+      return token
     },
     codeDecision(session, task, reply, frame) {
       const { lifetime } = scope(session, task)
@@ -215,6 +256,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const context = job.code && !skipProject && openProject(owner, task, job.code.selection, { model: true })
       if (context && (!Number.isSafeInteger(frame?.windowId) || frame.windowId <= 0 ||
           !frame.current() || restoring.has(context.files.rootId))) throw Error('BAD_REQUEST')
+      const policy = policyFor(owner, job, frame, context)
       const signal = context ? AbortSignal.any([toolScope, context.projectSignal]) : mode === 'chat' ? lifetime : toolScope
       const runs = running.get(lifetime) ?? new Map()
       if (project !== activeProject || runs.has(task)) throw Error('STALE_PROFILE')
@@ -248,13 +290,13 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key ||
             (context && !frame.current())) throw Error('STALE_PROFILE')
       }
-      const execution = { transient: {} }
+      const execution = { transient: {}, policy: policy?.mode }
       if (previous?.budget && mode === 'chat') throw Error('AGENT_PRICE')
       const budget = startBudget(job.budget, previous?.budget, model)
       if (budget) state.budget = budget
       if (previous?.compactions) state.compactions = previous.compactions
       const flow = continuity(state)
-      function emit() { progress({ ...view(state, true), ...execution.transient }) }
+      function emit() { progress({ ...view(state, true), ...(policy && { approvalPolicy: policy.mode }), ...execution.transient }) }
       function save(notify = true) {
         check()
         try { storage.checkpoint(project, task, state, last.prompt) }
@@ -327,7 +369,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         return [...input.slice(0, -1), { role: 'user', content: result.content }]
       }
       if (context && mode !== 'chat') execution.code = createCodeSession({
-        context, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
+        context, policy, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
         budget: () => !signal.aborted && (!budget || budget.spent + budget.uncertain <= budget.limit),
         authorize: signal => authorize(accountId, model, signal),
         notify(data) { check(); execution.transient = data; emit() },

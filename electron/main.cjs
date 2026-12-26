@@ -83,6 +83,19 @@ function getConnection() {
       })
       return response===1
     },
+    async confirmPolicy({ label, model, policy }) {
+      if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
+      const full = policy === 'full'
+      const title = full ? '完全访问权限' : '帮我批准'
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: full ? 'warning' : 'question', title, buttons: ['取消', '启用' + title], defaultId: 0, cancelId: 0,
+        message: '允许 ' + model + ' 在当前任务中使用「' + label + '」的' + title + '？',
+        detail: (full ? '智能体可直接修改项目文件并执行支持的隔离 Node 命令，不再逐次询问。'
+          : '自动批准新建小型文本资料、隔离测试和语法检查。其他写入和运行脚本仍会询问。') +
+          '操作结果可发给模型。仅限当前任务和模型，切换项目或重启后失效。不会授权全盘访问、任意命令或电脑控制。',
+      })
+      return response === 1
+    },
     async confirmUndo({ label, files, conflicts }) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
       const { response } = await dialog.showMessageBox(mainWindow, {

@@ -168,6 +168,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'cancelImage',
     'chooseProject',
     'codeDecision',
+    'codePolicy',
     'codeView',
     'connect',
     'connectionStatus',
@@ -264,6 +265,8 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   expect(ipcRenderer.listenerCount('workbench:taskState')).toBe(0)
   expect(ipcRenderer.listenerCount('workbench:taskDelta')).toBe(0)
   const approval = { runId: request.runId, approvalId: crypto.randomUUID(), decision: 'accept' as const }
+  const grant = { policy: 'full' as const, model: 'model', selection: crypto.randomUUID(), accountId: crypto.randomUUID() }
+  await expect(api.codePolicy(request.runId, 'task', grant)).rejects.toThrow()
   await expect(api.codeDecision(request.runId, 'task', approval)).rejects.toThrow()
   expect(ipcRenderer.invoke).not.toHaveBeenCalledWith('workbench:codeDecision', request.runId, 'task', approval)
   const command = { localId: crypto.randomUUID(), kind: 'test' as const, selection: crypto.randomUUID(), path: '' }
@@ -271,6 +274,8 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
   await expect(api.runLocalCode(request.runId, 'task', command, output)).rejects.toThrow()
   expect(ipcRenderer.invoke).not.toHaveBeenCalledWith('workbench:runLocalCode', request.runId, 'task', command)
   userActivation.isActive = true
+  await api.codePolicy(request.runId, 'task', grant)
+  expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:codePolicy', request.runId, 'task', grant)
   await api.codeDecision(request.runId, 'task', approval)
   expect(ipcRenderer.invoke).toHaveBeenCalledWith('workbench:codeDecision', request.runId, 'task', approval)
   const executed = api.runLocalCode(request.runId, 'task', command, output)
@@ -314,7 +319,7 @@ it('binds local reads, approval replies and undo to the originating frame withou
   const { event, main, frame } = setup()
   Object.assign(main, { id: 33 })
   const handlers = new Map()
-  const target = { codeDecision: vi.fn(), undoCode: vi.fn(), codeView: vi.fn(), submitTask: vi.fn() }
+  const target = { codePolicy: vi.fn(), codeDecision: vi.fn(), undoCode: vi.fn(), codeView: vi.fn(), submitTask: vi.fn() }
   registerConnection({ handle: handlers.set.bind(handlers) }, () => main, () => target)
   const selection = crypto.randomUUID(), runId = crypto.randomUUID(), approvalId = crypto.randomUUID()
   const call = (name:string, item:object) => handlers.get('workbench:' + name)(event, request.runId, 'task', item)
@@ -322,6 +327,8 @@ it('binds local reads, approval replies and undo to the originating frame withou
     ['codeView', { kind: 'read', path: 'src/part.js', offset: 0, selection },
       [{ path: '../file' }, { path: 'C:/root.js' }, { path: '.env' }, { offset: -1 }, { kind: 'write' }]],
     ['codeView', { kind: 'change', id: approvalId, selection }, [{ id: 'old' }, { path: 'file.txt' }]],
+    ['codePolicy', { selection, accountId: runId, model: 'model', policy: 'full' },
+      [{ policy: 'always' }, { accountId: 'x' }, { revoke: approvalId }, { selection: null }]],
     ['codeDecision', { runId, approvalId, decision: 'accept' }, [{ decision: true }, { approvalId: 'old' }, { args: [] }]],
     ['undoCode', { selection, runId, ids: [approvalId] }, [{ ids: [approvalId, approvalId] }, { ids: [] }, { path: 'file.js' }]],
   ] as const) {

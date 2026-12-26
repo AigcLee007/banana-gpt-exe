@@ -33,7 +33,7 @@ const path = 'sum.js'
 const command = { program: 'node', args: ['--test'] }
 const proposal = { path: 'fix.js', version: 'new', find: '', replace: 'module.exports = 5' }
 type Pending = { runId:string; approvalId:string; kind:string; diff?:string; args?:string[] }
-async function setup(model = models[0]) {
+async function setup(model = models[0], confirmPolicy = vi.fn(async (_options: object) => true)) {
   const base = projectFixture('code-session-')
   const root = join(base, 'sample')
   mkdirSync(root)
@@ -62,7 +62,7 @@ async function setup(model = models[0]) {
   }
   const confirmUndo = vi.fn(async (_options: object) => true)
   const folder = { dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) },
-    userData: join(base, 'state'), confirmUndo }
+    userData: join(base, 'state'), confirmUndo, confirmPolicy }
   const conn = createConnection({ vault, request, preview: true, folder })
   const { session } = conn.openWorkspace()
   const { accountId } = await conn.textOptions(session)
@@ -574,4 +574,45 @@ it('reopens approved evidence on continuation, without storing source text or gr
   expect(bodies[2]).toContain('changed-on-disk')
   expect(bodies[2]).not.toContain('edit_file')
   expect(store().checkpoint('p', 't').restored).toBe(1)
+})
+
+it.runIf(win).each(['assist', 'full'])('uses %s only after consent and keeps command and write checks', async policy => {
+  const confirm = vi.fn(async (_options: object) => true)
+  const { root, conn, session, job, frame, steps, view, submit, decide, bodies } = await setup(models[0], confirm)
+  const token = await conn.codePolicy(session, 't', {
+    policy, selection: job.code.selection, accountId: job.accountId, model: job.model,
+  }, frame)
+  expect(confirm).toHaveBeenCalledOnce()
+  Object.assign(job.code, { token })
+  steps.push(() => reply(job.model, 'edit_file', { path: 'notes.md', version: 'new', find: '', replace: 'ok' }),
+    () => reply(job.model, 'read_file', { path, offset: 0 }),
+    r => reply(job.model, 'edit_file', { path, version: r.version, find: 'a - b', replace: 'a + b' }),
+    () => reply(job.model, 'run_command', command),
+    () => reply(job.model, 'run_command', { program: 'node', args: [path] }),
+    () => reply(job.model))
+  const asked: string[] = []
+  await submit(p => { asked.push(p.kind); decide(p) })
+  expect(asked).toEqual(policy === 'full' ? [] : ['edit', 'command'])
+  expect(readFileSync(join(root, 'notes.md'), 'utf8')).toBe('ok')
+  expect(readFileSync(join(root, path), 'utf8')).toContain('a + b')
+  expect((await view({ kind: 'review' })).commands.map((c: any) => c.exitCode)).toEqual([0, 0])
+  expect(bodies.join('')).not.toContain(token)
+  expect(JSON.stringify(conn.taskProgress(session, 't'))).not.toContain(token)
+}, 60000)
+
+it.runIf(win)('rejects cancelled, forged, cross-window and revoked auto approvals before model use', async () => {
+  const confirm = vi.fn(async (_options: object) => false)
+  const { conn, session, job, frame, bodies } = await setup(models[0], confirm)
+  expect(conn.taskProgress(session, 't')).toBeNull()
+  const request = { policy: 'full', selection: job.code.selection, accountId: job.accountId, model: job.model }
+  expect(await conn.codePolicy(session, 't', request, frame)).toBeNull()
+  Object.assign(job.code, { token: crypto.randomUUID() })
+  await expect(conn.submitTask(job, undefined, undefined, frame)).rejects.toThrow('WORKBENCH_DENIED')
+  confirm.mockResolvedValue(true)
+  const token = await conn.codePolicy(session, 't', request, frame)
+  Object.assign(job.code, { token })
+  await expect(conn.submitTask(job, undefined, undefined, { ...frame, windowId: 9 })).rejects.toThrow('WORKBENCH_DENIED')
+  await conn.codePolicy(session, 't', { revoke: token }, frame)
+  await expect(conn.submitTask(job, undefined, undefined, frame)).rejects.toThrow('WORKBENCH_DENIED')
+  expect(bodies).toEqual([])
 })

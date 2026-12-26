@@ -8,7 +8,21 @@ const exact = (obj, ...keys) => obj && typeof obj === 'object' && !Array.isArray
   Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k))
 const offset = (value, limit) => Number.isSafeInteger(value) && value >= 0 && value <= limit
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
-const validGrant = grant => exact(grant, 'selection', 'access') && uuid(grant.selection) && ['read', 'edit'].includes(grant.access)
+const validGrant = grant => uuid(grant?.selection) && (
+  (exact(grant, 'selection', 'access') && ['read', 'edit'].includes(grant.access)) ||
+  (exact(grant, 'selection', 'access', 'token') && grant.access === 'edit' && uuid(grant.token)))
+const validPolicy = request => (exact(request, 'revoke') && uuid(request.revoke)) ||
+  (exact(request, 'selection', 'accountId', 'model', 'policy') && uuid(request.selection) && uuid(request.accountId) &&
+    typeof request.model === 'string' && request.model.length > 0 && request.model.length <= 256 &&
+    ['assist', 'full'].includes(request.policy))
+
+// Classify validated, concrete proposals only. Never rely on a model's risk label.
+function automatic(policy, tool, display) {
+  if (policy === 'full') return tool === 'patch' || tool === 'shell'
+  if (policy !== 'assist') return false
+  if (tool === 'shell') return display.program === 'node' && ['--check', '--test'].includes(display.args[0])
+  return tool === 'patch' && display.created && /\.(md|txt)$/i.test(display.path) && display.added <= 100
+}
 const validDecision = reply => exact(reply, 'runId', 'approvalId', 'decision') && uuid(reply.runId) &&
   uuid(reply.approvalId) && ['accept', 'decline'].includes(reply.decision)
 const validUndo = request => exact(request, 'selection', 'runId', 'ids') && uuid(request.selection) && uuid(request.runId) &&
@@ -156,7 +170,7 @@ function commandReport(result, range, testing) {
   return { ...result, ...range, ...(testing ? { tests } : {}), incomplete, summary: details.join(' · ') }
 }
 
-function createCodeSession({ context, access, accountId, runId, groupId, frame, check, authorize, budget, notify, local = false }) {
+function createCodeSession({ context, access, policy, accountId, runId, groupId, frame, check, authorize, budget, notify, local = false }) {
   const { project, files, journal, key } = context
   const queue = createApprovals()
   const rejected = new Set()
@@ -195,7 +209,9 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
     if (!approvalId) throw Error('WORKBENCH_DENIED')
     const expires = Date.now() + 60000
     const deadline = performance.now() + 60000
-    const reply = await new Promise((resolve, reject) => {
+    const auto = !local && automatic(policy?.mode, tool, display)
+    if (auto) policy.check()
+    const reply = auto ? null : await new Promise((resolve, reject) => {
       const finish = value => {
         pending = undefined
         clearTimeout(timer)
@@ -211,7 +227,9 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
     })
     current(signal)
     notify({})
-    if (!queue.resolve(reply ?? { approvalId }, action, gates(tool, signal))) {
+    const approved = auto ? queue.authorizePolicy(approvalId, action, gates(tool, signal))
+      : queue.resolve(reply ?? { approvalId }, action, gates(tool, signal))
+    if (!approved) {
       rejected.add(fingerprint)
       throw Error('CODE_REJECTED')
     }
@@ -219,6 +237,7 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
     if (!local) await authorize(signal)
     const recheck = () => {
       current(signal)
+      if (auto) policy.check()
       if (Date.now() >= expires || performance.now() >= deadline || !budget()) {
         rejected.add(fingerprint)
         throw Error('CODE_REJECTED')
@@ -332,4 +351,4 @@ function createCodeSession({ context, access, accountId, runId, groupId, frame, 
   } }
 }
 
-module.exports = { createCodeSession, describeProject, openProject, validView, validUndo, validGrant, validDecision }
+module.exports = { createCodeSession, describeProject, openProject, validView, validUndo, validGrant, validDecision, validPolicy }

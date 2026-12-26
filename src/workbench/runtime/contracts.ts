@@ -5,7 +5,8 @@ export type TextTurn = { prompt: string; answer: string; status: 'running' | 'do
 export type TaskMode = 'chat' | 'general' | 'codex'
 export type ProjectFolder = { id: string; label: string }
 export type SelectedProject = { label: string; selection: string; writable: boolean; terminal: boolean; paused?: boolean }
-export type CodeGrant = { selection: string; access: 'read' | 'edit' }
+export type CodePolicy = 'assist' | 'full'
+export type CodeGrant = { selection: string; access: 'read' | 'edit'; token?: string }
 export type CodeList = {
   entries: { path: string; kind: 'file' | 'folder' }[]
   next: number | null
@@ -91,6 +92,7 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   activity: { name: string; detail: string; failed?: boolean; file?: string }[]
   code?: CodeGrant['access']
   codeGroup?: string
+  approvalPolicy?: CodePolicy
   approval?: CodeApproval
   liveCommand?: CommandInfo & { stdout: string; stderr: string }
 }
@@ -235,6 +237,9 @@ export interface WorkbenchBridge {
   codeView<A extends CodeView>(session: string, task: string, action: A): Promise<
     A extends {kind:'list'} ? CodeList : A extends {kind:'search'} ? CodeSearch : A extends {kind:'read'} ? CodeFile :
       A extends {kind:'change'} ? CodeDiff : CodeReview>
+  codePolicy(session: string, task: string, request: { revoke: string } | {
+    selection: string; accountId: string; model: string; policy: CodePolicy
+  }): Promise<string | null>
   codeDecision(session: string, task: string, reply: Decision): Promise<boolean>
   runLocalCode(session: string, task: string, request: LocalOperation & LocalAction, onProgress: (progress: LocalProgress) => void):
     Promise<LocalResult>
