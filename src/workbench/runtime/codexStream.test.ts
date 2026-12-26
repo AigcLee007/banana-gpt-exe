@@ -117,3 +117,18 @@ it('bounds dynamic results and requires a matching dispatch before replying', as
   })
   expect(() => state.reply(call.call_id, { ok: true })).toThrow('BAD_TOOL_RESULT')
 })
+
+it('keeps a complete final GPT answer, withholds tools and blocks calls on the reserved request', async () => {
+  for (const valid of [true, false]) {
+    const state = session({ answerOnly: () => true })
+    const body = state.request(local)
+    expect(body).not.toHaveProperty('tools')
+    if (valid) {
+      await relay(state, [end([message], { usage: { input_tokens: 120, output_tokens: 20 } })])
+      expect(state.result()).toMatchObject({ text: '回复', inputTokens: 120, outputTokens: 20 })
+    } else {
+      await expect(relay(state, [end([call])])).rejects.toThrow('TOOL_BUDGET')
+      expect(() => state.take({ callId: call.call_id, tool: call.name, arguments: { i: 2 } })).toThrow()
+    }
+  }
+})

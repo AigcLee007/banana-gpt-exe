@@ -502,3 +502,46 @@ it.runIf(win).each(['scope', 'stop', 'task', 'account', 'model', 'window', 'file
     expect(bodies).toHaveLength(1)
   }
 }, 20000)
+
+it.each(models)('answers the progress question directly from current project evidence with %s', async model => {
+  const { root, conn, session, data, job, frame, bodies } = await setup(model)
+  mkdirSync(join(root, 'docs'))
+  writeFileSync(join(root, 'docs/workbench-progress.md'), 'P07 真机验证已完成')
+  writeFileSync(join(root, 'README.md'), 'irrelevant-readme')
+  data.tasks[0].turns[0].prompt = '帮我看看工作台开发进度'
+  conn.saveWorkspace(session, data)
+  const result = await conn.submitTask({ ...job, code: { ...job.code, access: 'read' } }, undefined, undefined, frame)
+  expect(result.text).toBe('完成')
+  expect(bodies).toHaveLength(1)
+  expect(bodies[0]).toContain('P07 真机验证已完成')
+  expect(bodies[0]).not.toContain('irrelevant-readme')
+  expect(JSON.parse(bodies[0])).not.toHaveProperty('tools')
+})
+
+it('reserves a text-only answer after a large first read and retains the billed final response', async () => {
+  const { conn, job, frame, steps, bodies, store } = await setup()
+  const large = async (response: Response) => new Response((await response.text()).replaceAll(
+    '"input_tokens":7', '"input_tokens":35000'), { headers: { 'content-type': 'text/event-stream' } })
+  const read = await large(reply(job.model, 'read_file', { path, offset: 0 }))
+  const answer = await large(reply(job.model))
+  steps.push(() => read, () => answer)
+  const result = await conn.submitTask({ ...job, code: { ...job.code, access: 'read' } }, undefined, undefined, frame)
+  expect(result.text).toBe('完成')
+  expect(bodies).toHaveLength(2)
+  expect(bodies[1]).toContain('user edit')
+  expect(JSON.parse(bodies[1])).not.toHaveProperty('tools')
+  expect(store().checkpoint('p', 't')).toMatchObject({ status: 'done', inputTokens: 70000 })
+})
+
+it('ends read-only exploration after three requests and never executes a rejected final batch', async () => {
+  const { conn, job, frame, steps, bodies, store } = await setup()
+  const chunks: string[] = []
+  for (let i = 0; i < 4; i++) steps.push(() => reply(job.model, 'read_file', { path, offset: 0 }))
+  await expect(conn.submitTask({ ...job, code: { ...job.code, access: 'read' } },
+    (text: string) => chunks.push(text), undefined, frame)).rejects.toThrow('TOOL_BUDGET')
+  expect(bodies).toHaveLength(4)
+  expect(JSON.parse(bodies[3])).not.toHaveProperty('tools')
+  expect(chunks.join('')).toContain('user edit')
+  expect(store().checkpoint('p', 't')).toMatchObject({ status: 'paused', requests: 4 })
+  expect(store().checkpoint('p', 't').activity).toHaveLength(3)
+})

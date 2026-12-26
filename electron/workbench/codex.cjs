@@ -81,7 +81,7 @@ async function readRequest(req) {
 }
 
 async function runCodex({ executable, model, input, instructions = '', tools = [], execute, forward,
-  signal, publish = () => {}, maxRounds = 4, maxCalls = 8, maxTokens = 32768, assertSafe, holdSuffix, onUsage }) {
+  signal, publish = () => {}, maxRounds = 4, maxCalls = 8, maxTokens = 32768, assertSafe, holdSuffix, onUsage, answerOnly }) {
   if (typeof executable !== 'string' || !isAbsolute(executable) || typeof model !== 'string' ||
       !/^[a-zA-Z0-9_.-]{1,256}$/.test(model) || typeof instructions !== 'string' ||
       !Array.isArray(input) || !input.length || input.length > 101 || input.length % 2 !== 1 ||
@@ -102,7 +102,7 @@ async function runCodex({ executable, model, input, instructions = '', tools = [
     assertSafe?.(JSON.stringify(tools))
   } catch { throw Error('BAD_REQUEST') }
   const session = createSession({ model, input, instructions, tools, maxRounds, maxCalls, maxTokens,
-    assertSafe, holdSuffix, onUsage })
+    assertSafe, holdSuffix, onUsage, answerOnly })
   const token = randomBytes(32).toString('hex')
   const controller = new AbortController()
   const lifetime = controller.signal

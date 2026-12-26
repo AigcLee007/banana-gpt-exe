@@ -8,7 +8,7 @@ module.exports = function gemini(model, input, session) {
     contents.push(...session.history)
     if (session.instructions) body.systemInstruction = { parts: [{ text: session.instructions }] }
     // The alternative parameters field only accepts the OpenAPI subset.
-    body.tools = [{ functionDeclarations: session.tools.map(({ parameters, ...tool }) =>
+    if (!session.answerOnly) body.tools = [{ functionDeclarations: session.tools.map(({ parameters, ...tool }) =>
       session.instructions ? { ...tool, parametersJsonSchema: parameters } : { ...tool, parameters }) }]
   }
   let text = '', finished = false

@@ -21,7 +21,7 @@ function responses(model, input, session) {
   if (session) {
     if (session.instructions) body.instructions = session.instructions
     body.input = [...input, ...session.history]
-    body.tools = session.tools.map(tool => ({ ...tool, type: 'function' }))
+    if (!session.answerOnly) body.tools = session.tools.map(tool => ({ ...tool, type: 'function' }))
   }
   return {
     path: '/v1/responses', body,
@@ -52,7 +52,7 @@ function responses(model, input, session) {
           }
           const { name, call_id: id } = item
           if (item.type !== 'function_call' || typeof id !== 'string' || !id.trim() ||
-              !body.tools.some(tool => tool.name === name) || typeof item.arguments !== 'string' ||
+              !session.tools.some(tool => tool.name === name) || typeof item.arguments !== 'string' ||
               (item.status !== undefined && item.status !== 'completed')) throw Error()
           const args = JSON.parse(item.arguments)
           if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error()

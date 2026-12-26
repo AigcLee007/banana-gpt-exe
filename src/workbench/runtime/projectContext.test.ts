@@ -69,3 +69,12 @@ it('reads only requested relative paths, supports continuation and checks cancel
   await expect(run('读一下 README.md', [], AbortSignal.abort())).rejects.toThrow()
   expect(files.read).toHaveBeenCalledTimes(1)
 })
+
+it('does not pre-read progress when denied, or skip verification on a compound request', async () => {
+  const { files, run } = fixture()
+  files.list.mockResolvedValue({ entries: [{ kind: 'file', path: 'progress.md' }] })
+  expect(await run('不要读取项目，只聊开发进度')).toBeUndefined()
+  expect(files.list).not.toHaveBeenCalled()
+  expect((await run('对照代码核对项目开发进度')).summary).toBe(false)
+  expect(files.read).toHaveBeenCalledWith('progress.md', 0)
+})

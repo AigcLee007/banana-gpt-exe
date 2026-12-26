@@ -1,5 +1,5 @@
 const { isDeepStrictEqual } = require('node:util')
-const { compileTools } = require('./general.cjs')
+const { compileTools, closing } = require('./general.cjs')
 
 const { readEvents, incomplete } = require('./agentStream.cjs')
 const mib = 1024 * 1024
@@ -7,10 +7,10 @@ const record = x => x && typeof x === 'object' && !Array.isArray(x)
 const invalid = () => { throw Error('BAD_AGENT_RESPONSE') }
 
 function createSession({ model, input, instructions, tools, maxTokens, maxCalls, maxRounds,
-  assertSafe, holdSuffix, onUsage }) {
+  assertSafe, holdSuffix, onUsage, answerOnly }) {
   const validators = compileTools(tools)
   const history = [], seen = new Set(), pending = new Map(), inflight = new Set(), outputs = new Map(), visible = []
-  let inputTokens = 0, outputTokens = 0, rounds = 0, complete = false, requested = false
+  let finalRequest = false, inputTokens = 0, outputTokens = 0, rounds = 0, complete = false, requested = false
 
   // Hold all calls until the complete batch, its bill and arguments are validated.
   // A partial, malformed or over-budget stream can never trigger item/tool/call.
@@ -59,8 +59,7 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
     if ((!batch.length && !text.trim()) || (preview && preview !== text)) invalid()
     assertSafe?.(text)
     const total = inputTokens + outputTokens
-    if (total > maxTokens || seen.size > maxCalls ||
-        (batch.length && (++rounds > maxRounds || total === maxTokens))) throw Error('TOOL_BUDGET')
+    if (batch.length && (finalRequest || total >= maxTokens || seen.size > maxCalls || ++rounds > maxRounds)) throw Error('TOOL_BUDGET')
     if (text) visible.push(text)
     complete = !batch.length
     for (const { id, name, args, raw } of batch) {
@@ -90,6 +89,9 @@ function createSession({ model, input, instructions, tools, maxTokens, maxCalls,
         outputs.clear()
       } else if (rounds) invalid()
       requested = true
+      finalRequest = answerOnly?.() === true
+      if (finalRequest) return structuredClone({ model, instructions: closing, stream: true, store: false,
+        input: [...input, ...history] })
       return structuredClone({ model, instructions, stream: true, store: false,
         input: [...input, ...history], tools: tools.map(({ name, description, parameters }) =>
           ({ type: 'function', name, description, parameters })) })

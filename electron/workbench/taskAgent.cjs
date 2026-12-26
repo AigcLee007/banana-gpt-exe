@@ -253,11 +253,17 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         catch { throw Error('CHECKPOINT_FAILED') }
         if (notify) emit()
       }
+      const readOnly = context && job.code.access === 'read'
+      let summary, lastRead
       const config = {
         ...allowed, mode, core, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
         instructions: `${instructions}\n${context ? coding(job.code.access) : skipProject ?
           '用户要求本次不查阅项目。仅依据对话回答，不要要求用户重新选择或上传文件夹。' :
           '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,
+        // Each provider re-sends tool history. Leave room for an answer inside
+        // the existing request cap instead of spending every turn on discovery.
+        answerOnly: () => !!readOnly && (!!summary || state.requests >= 3 ||
+          state.inputTokens + state.outputTokens >= 20000),
         onRequest() {
           if (state.requests >= allowed.maxRounds + 1) throw Error('TOOL_BUDGET')
           state.requests++
@@ -283,6 +289,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         check()
         if (!result) return input
         if (result.content.includes(key)) throw Error('BAD_TOOL_RESULT')
+        summary = result.summary
+        lastRead = result.excerpt
         state.activity = [...state.activity, ...result.activity].slice(-32)
         save()
         return [...input.slice(0, -1), { role: 'user', content: result.content }]
@@ -307,6 +315,14 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           save()
         },
       }))
+      if (readOnly && config.execute) {
+        const execute = config.execute
+        config.execute = async (call, signal) => {
+          const result = await execute(call, signal)
+          if (call.name === 'read_file' && result.path && result.text) lastRead = result
+          return result
+        }
+      }
       running.set(lifetime, runs)
       runs.set(task, state.id)
       if (execution.code) sessions.set(state.id, execution)
@@ -342,6 +358,19 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         if ((mode !== 'chat' || context) && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
           throw Error('AGENT_TASK_SWITCHED')
         if (!signal.aborted && state.status !== 'done') {
+          if (readOnly && error?.message === 'TOOL_BUDGET' && !partial.trim()) {
+            check()
+            const evidence = lastRead
+              ? [lastRead.path, lastRead.text.slice(0, 1200).toWellFormed()]
+              : state.activity.filter(row => !row.failed && row.name !== 'update_plan')
+                .slice(-6).map(row => [row.file, row.detail].filter(Boolean).join(' · '))
+            if (evidence.length) {
+              partial = '模型未完成总结。以下是本机已核实的摘录或操作结果，未追加请求。\n\n' +
+                evidence.join('\n').split(/\r?\n/).map(line => '    ' + line).join('\n')
+              if (partial.includes(key)) throw Error('BAD_AGENT_RESPONSE')
+              publish(partial)
+            }
+          }
           state.status = 'paused'
           state.partial = localReply(partial.trim() ? partial : priorText)
           save()

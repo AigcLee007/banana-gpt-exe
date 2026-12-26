@@ -23,7 +23,7 @@ module.exports = function messages(model, input, session) {
   if (session) {
     if (session.instructions) body.system = session.instructions
     body.messages = [...input, ...session.history]
-    body.tools = session.tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
+    if (!session.answerOnly) body.tools = session.tools.map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
   }
   return {
     path: '/v1/messages', headers: { 'anthropic-version': '2023-06-01' },
@@ -55,7 +55,7 @@ module.exports = function messages(model, input, session) {
             const { id, name, input } = frame.content_block
             if (phase !== 'between' || frame.index !== index || !input || typeof input !== 'object' ||
                 Array.isArray(input) || Object.keys(input).length || typeof id !== 'string' || !id.trim() ||
-                !body.tools.some(tool => tool.name === name) || calls.some(call => call.id === id)) throw Error()
+                !session.tools.some(tool => tool.name === name) || calls.some(call => call.id === id)) throw Error()
             blocks.push({ type: 'tool_use', id, name, input })
             phase = 'tool'
             partial = ''

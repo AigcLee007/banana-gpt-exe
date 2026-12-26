@@ -58,7 +58,7 @@ const taskErrors = new Map([
   ['CODE_WRITE_CONFLICT', '项目内容已变化，请先核对变更再继续。'],
   ['CODEX_UNAVAILABLE', 'Codex 核心未就绪。请检查桌面安装或重新选择可用模型。'],
   ['TOOL_USAGE_UNKNOWN', '无法确认模型用量，已暂停。请先核对本站扣费记录。'],
-  ['TOOL_BUDGET', '本次连续执行已达上限。请检查进度后决定是否继续。'],
+  ['TOOL_BUDGET', '本轮工具次数或累计用量已到上限，已停止调用。继续本轮会发起新请求，可能计费。'],
   ['BAD_TOOL_ARGUMENTS', '工具参数不符合要求，已停止执行。'],
   ['BAD_TOOL_RESULT', '工具结果未通过检查，未继续发送。'],
   ['TOOL_FAILED', '本地工具未能完成，已暂停。'],

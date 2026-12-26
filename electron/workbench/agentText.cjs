@@ -181,7 +181,7 @@ function createAgentText(request, selection) {
           const executable = await core.resolve()
           check()
           const result = await core.run({
-            executable, instructions, model, input, tools, signal, publish, maxCalls, maxRounds, maxTokens, onUsage, assertSafe,
+            executable, instructions, model, input, tools, signal, publish, maxCalls, maxRounds, maxTokens, onUsage, answerOnly: toolConfig.answerOnly, assertSafe,
             holdSuffix: text => holdSuffix(text, key),
             async execute(call, lifetime) {
               check()
