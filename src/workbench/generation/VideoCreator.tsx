@@ -1,3 +1,4 @@
+import { useApproval } from './approval'
 import { PromptAssistant } from './PromptAssistant'
 import { useStore } from '../../store'
 import { canPersistDraft } from '../workspaceStore'
@@ -190,6 +191,8 @@ function Editor(scope: VideoCreatorProps) {
   const images = multi ? refs.filter(item => item.type === 'image').length : Number(!!first) + Number(!!last)
   const duration = getVideoDurationSpec(model.model, seconds > 0, params.resolution)
   const credits = estimateVideoCredits(model.model, params.duration, params.resolution, images, seconds, params.n)
+  const risks=rows.filter(row=>row.model===model.model && row.prompt===prompt && (row.submissionUncertain || row.receiptUnsaved || ['queued','running'].includes(row.status)))
+  const approval=useApproval([model.model,prompt,params,credits,mode,first,last,refs,risks.map(r=>r.id).join(',')],credits)
   function selectModel(id: string) {
     const next = workbenchVideoModel(id)
     if (!next) return
@@ -256,6 +259,7 @@ function Editor(scope: VideoCreatorProps) {
     finally { setBusy(false) }
   }
   async function review() {
+    approval.review()
     setAllowPublicUpload(false)
     const version = reviewVersion.current
     if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
@@ -281,6 +285,9 @@ function Editor(scope: VideoCreatorProps) {
   }
   async function submit() {
     if (!account || busy || (publicUpload && !allowPublicUpload) || scope.activePage === false) return
+    if ((risks.length && !approval.ack) || !approval.take()) {
+      setAccount(undefined);setError('连接、任务或报价已变化，请重新核对。');return
+    }
     setBusy(true)
     setAccount(undefined)
     try {
@@ -348,7 +355,11 @@ function Editor(scope: VideoCreatorProps) {
         {multi && <p>{refs.length} 份参考素材 · 其中参考视频共 {seconds.toFixed(2)} 秒</p>}
         {publicUpload && <label><input type="checkbox" checked={allowPublicUpload} onChange={e => setAllowPublicUpload(e.target.checked)}/>同意将本次所选素材临时公开上传至 Uguu，持有链接的人可访问。请勿使用私密素材。</label>}
         <p>{publicUpload ? '将提示词和临时链接发送至本站。' : '将提示词和当前模式所选素材发送至本站。'}以实际扣费为准，成片自动加入项目素材。</p>
-        <div className="av-row"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="av-primary" disabled={publicUpload && !allowPublicUpload} onClick={() => withDesktopWork(submit)}>确认扣费并生成</button></div>
+        {!!risks.length && <label><input type="checkbox" checked={approval.ack} onChange={e=>approval.setAck(e.target.checked)}/>同一项目存在相同提示词的未完成视频。请先按原任务查询。已核对，仍要另付费生成。</label>}
+        <label>本次预估上限（积分）<input inputMode="decimal" placeholder="可选，最多三位小数" value={approval.limit} onChange={e=>approval.setLimit(e.target.value)}/></label>
+        {!approval.allowed && <p role="alert">预估超限、未知或上限格式不正确，已暂停提交。此限制仅校验本机预估。</p>}
+        {!approval.connected && <p>已离线，恢复连接后再确认。</p>}
+        <div className="av-row"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="av-primary" disabled={!approval.allowed || !approval.connected || (!!risks.length && !approval.ack) || (publicUpload && !allowPublicUpload)} onClick={() => withDesktopWork(submit)}>确认扣费并生成</button></div>
       </div> : <button className="av-primary" disabled={!ready || locked || missing || (multi && !refs.length) || (!prompt.trim() && !(model.allowsImageOnly && first)) || prompt.length > limit} onClick={review}>{busy || generating ? '处理中…' : `生成视频 · 预计 ${credits} 积分`}</button>}
       {error && <p role="alert">{error}</p>}
     </div>

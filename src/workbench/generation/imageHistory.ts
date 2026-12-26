@@ -17,6 +17,7 @@ export type ImagePlan = {
 }
 export type ImageRun = ImagePlan & {
   id: string, refs: string[], outputs: string[], completed: number, maskId?: string,
+  submitting?: boolean; estimatedCredits?: number
   archived?: boolean
   remote?: string, stepId?: string, createdAt?: number,
   status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted', unbound: string[]

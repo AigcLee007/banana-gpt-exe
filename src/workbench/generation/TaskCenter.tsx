@@ -1,3 +1,4 @@
+import { uncertainImage } from './approval'
 import { useEffect, useRef, useState } from 'react'
 import { belongsToProjectVideo, pauseProjectVideo, resumeProjectVideo, useVideoStore } from '../../videoStore'
 import type { WorkspaceData } from '../runtime/contracts'
@@ -75,7 +76,17 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
           }
       })
       .catch(() => warn('视频记录读取失败，可重新打开视频页。'))
+    const reconnect = () => {
+      for (const row of useVideoStore.getState().tasks) {
+        const target=row.workbench
+        if (target && !row.queryPaused && !row.processing && row.remoteTaskId &&
+            liveTasks.has(JSON.stringify([target.project,target.task])) &&
+            belongsToProjectVideo(row,owner,target.project)) resumeProjectVideo(row.id,owner,target.project,true)
+      }
+    }
+    window.addEventListener('online',reconnect)
     return () => {
+      window.removeEventListener('online',reconnect)
       live = false
     }
   }, [owner, project, activeProjects])
@@ -109,7 +120,7 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
             key: i.id,
             date: i.createdAt ?? 0,
             prompt: i.prompt,
-            label: `${i.model} · ${labels[i.status]} ${i.completed}/${i.count}`,
+            label: `${i.model} · ${i.remote?'可查原任务':uncertainImage(i)?'提交待核对':labels[i.status]} ${i.completed}/${i.count}`,
             action: (
               <button
                 onClick={() => {
@@ -126,7 +137,7 @@ export function TaskCenter({ identity, data, queue, navigate, stop, select }: Pr
           key: v.id,
           date: v.createdAt,
           prompt: v.prompt,
-          label: `${v.model} · ${v.queryPaused ? '暂停查询' : labels[v.status]} ${v.progress != null ? v.progress + '%' : ''}`,
+          label: `${v.model} · ${v.submissionUncertain?'提交待核对':v.receiptUnsaved?'回执待保存':v.queryPaused ? '暂停查询' : labels[v.status]} ${v.progress != null ? v.progress + '%' : ''}`,
           action: (
             <>
               {v.remoteTaskId && ['running', 'queued'].includes(v.status) && !v.processing && (

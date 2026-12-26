@@ -33,7 +33,14 @@ it('requires confirmation for each project, blocks sensitive prompts and never a
   expect(host.textContent).not.toContain('确认生成')
   await click('生成图片')
   expect(createImages).not.toHaveBeenCalled()
-  await click('确认生成')
+  await click('返回修改')
+  expect(createImages).not.toHaveBeenCalled()
+  await click('生成图片')
+  await act(async()=>{
+    const confirm=Array.from(host.querySelectorAll('button')).find(el=>el.textContent==='确认生成')!
+    confirm.click()
+    confirm.click()
+  })
   expect(createImages).toHaveBeenCalledOnce()
   expect(vi.mocked(createImages).mock.calls[0][0].project).toBe('two')
   await act(async () => root.unmount())

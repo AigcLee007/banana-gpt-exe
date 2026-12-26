@@ -142,7 +142,7 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
     complexity: clean.complexity ?? 'auto', moderation: clean.moderation ?? 'auto' }
   const prepared = pending ?? await prepareImage(scope, clean, refs, signal, maskDataUrl)
   if (lookupOnly && (!prepared.remote || !isMidjourneyModel(model))) throw Error('请核对原任务编号。')
-  let row: ImageRun = { ...prepared, status: 'running' }
+  let row: ImageRun = { ...prepared, submitting:false, status: 'running' }
   save(row)
   try {
     for (let index = row.completed; index < count; index++) {
@@ -150,9 +150,12 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
       const account = await (pending ? window.workbench!.imageAccount() : imageAccount(scope)).catch(() => null)
       if (!account || account.accountId !== accountId) throw Error('工作台账户已变更，请重新进入图片创作。')
       signal.throwIfAborted()
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw Error('本站连接已断开，剩余请求未提交。')
+      // Persist before crossing the network boundary, even for the first item of a batch.
+      if (!lookupOnly) { row={...row,submitting:true};save(row) }
       const result = await callImageApi({ settings, sourceMode: 'gallery', prompt, params, inputImageDataUrls: refs, maskDataUrl,
         resumeMidjourneyTaskId:lookupOnly?row.remote:undefined,
-        onMidjourneyTaskEnqueued:async ({taskId})=>{row={...row,remote:taskId};save(row)},
+        onMidjourneyTaskEnqueued:async ({taskId})=>{row={...row,remote:taskId,submitting:false};save(row)},
         nativeImage: { allowPublicUpload, localId: crypto.randomUUID(), accountId, signal, origin:pending ? {session:scope.session,task:scope.task,project:scope.project} : undefined }, onPartialImage: frame => preview(frame.image) })
       if (!result.images.length) throw Error('没有收到图片，请核对本站记录。')
       preview('')
@@ -165,7 +168,7 @@ export async function createImages(scope: Scope, plan: ImagePlan, refs: string[]
           row = { ...row, unbound: row.unbound.filter(item => item !== id) }
         } catch { /* Keep the original and allow local binding without rebilling. */ }
       }
-      row = { ...row, remote:undefined, completed: index + 1, status: index + 1 === count ? 'done' : lookupOnly?'pending':'running' }
+      row = { ...row, remote:undefined, submitting:false, completed: index + 1, status: index + 1 === count ? 'done' : lookupOnly?'pending':'running' }
       save(row)
       if(lookupOnly) break
     }

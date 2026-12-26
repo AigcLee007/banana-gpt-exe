@@ -1,3 +1,4 @@
+import {withinLimit} from './approval'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { storeImage } from '../../lib/db'
@@ -139,4 +140,31 @@ it('passes only supported quality values and rejects masks without a compatible 
       'data:image/png;base64,YQ==')).rejects.toThrow('请核对')
   }
   expect(bridge.submitImage).toHaveBeenCalledOnce()
+})
+
+it('records an unresolved attempt before transport and does not repeat after a dropped response', async()=>{
+  bridge.submitImage.mockImplementationOnce(async()=>{
+    expect(save.mock.calls.at(-1)?.[0].submitting).toBe(true)
+    throw Error('network')
+  })
+  await expect(submit({count:2})).rejects.toThrow()
+  expect(bridge.submitImage).toHaveBeenCalledTimes(1)
+  expect(save.mock.calls.at(-1)?.[0]).toMatchObject({submitting:true,status:'failed',completed:0})
+})
+it('keeps the completed part of a batch and blocks the next create when offline',async()=>{
+  vi.stubGlobal('navigator',{onLine:true})
+  bridge.submitImage.mockImplementationOnce(async()=>{
+    vi.stubGlobal('navigator',{onLine:false})
+    return {partial:false,b64:'YQ=='}
+  })
+  await expect(submit({count:2})).rejects.toThrow()
+  expect(bridge.submitImage).toHaveBeenCalledTimes(1)
+  expect(save.mock.calls.at(-1)?.[0]).toMatchObject({submitting:false,completed:1,outputs:['result']})
+})
+
+it('checks the entire estimate at millipoint precision and rejects unknown limited orders',()=>{
+  expect(withinLimit(0.1+0.2,'0.300')).toBe(true)
+  expect(withinLimit(2.001,'2')).toBe(false)
+  expect(withinLimit(undefined,'10')).toBe(false)
+  expect(withinLimit(1,'2e3')).toBe(false)
 })

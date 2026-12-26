@@ -1,3 +1,4 @@
+import { uncertainImage, useApproval } from './approval'
 import { isSeedream55Model, estimateSeedream55Credits } from '../../lib/seedream55'
 import { MIDJOURNEY_MODEL, isMidjourneyModel, getMidjourneyVersionOptions } from '../../lib/midjourneyVersions'
 import { PromptAssistant } from './PromptAssistant'
@@ -190,6 +191,9 @@ function ImageEditor(props: ImageProps) {
   const needsUpload=model===MIDJOURNEY_MODEL && refs.length>0
   const [allowUpload,setUpload]=useState(false)
   const credits = isSeedream55Model(model) ? estimateSeedream55Credits(refs.length, 1, tier) : mj?getBananaModelById(model)?.pricePerTaskCredits:getBananaModelCreditsPerImage(model, tier)
+  const risks=rows.filter(row=>row.prompt===prompt && row.model===model && (uncertainImage(row)||row.remote))
+  const duplicate=risks.length>0||localJobs.some(row=>row.prompt===prompt && row.model===model)
+  const approval=useApproval([plan,credits,refs,mask,risks.map(r=>r.id).join(','),duplicate],credits==null ? undefined : credits*count)
   const locked = loading || !!account || editing
   const filtered = rows.filter(row => !!row.archived === archived && (!starred || row.outputs.some(id => favorites.includes(id))) &&
     `${row.prompt} ${row.model} ${label(row.model)} ${states[row.status]}`.toLowerCase().includes(search.trim().toLowerCase()))
@@ -294,6 +298,7 @@ function ImageEditor(props: ImageProps) {
     },'无法查询，请核对账户或稍后再试。')
   }
   function confirm() {
+    approval.review()
     setUpload(false)
     if(mj && prompt.length>32768) return setError('请将提示词缩短至 32768 字以内。')
     if (!canPersistDraft(useStore.getState().settings, prompt)) return setError('提示词含疑似密钥，请移除后再生成。')
@@ -305,6 +310,9 @@ function ImageEditor(props: ImageProps) {
   }
   function start() {
     if (!account || (needsUpload && !allowUpload) || props.activePage === false || incomplete) return
+    if ((duplicate && !approval.ack) || !approval.take()) {
+      setAccount(undefined);setError('连接、任务或报价已变化，请重新核对。');return
+    }
     setAccount(undefined)
     setSearch('')
     setArchived(false)
@@ -314,6 +322,7 @@ function ImageEditor(props: ImageProps) {
     void action(async()=>{
     const pending=await prepareImage(props,safeImagePlan(plan),refs,alive.signal,mask||undefined)
     alive.signal.throwIfAborted()
+    pending.estimatedCredits = credits == null ? undefined : Number((credits * count).toFixed(3))
     save(pending)
     const discard=()=>{
       try {
@@ -444,7 +453,11 @@ function ImageEditor(props: ImageProps) {
         {needsUpload && <label><input type="checkbox" checked={allowUpload} onChange={e=>setUpload(e.target.checked)}/>同意将本次参考图临时公开上传至 Uguu。持有链接者可访问，请勿使用私密素材。</label>}
         {advancedSummary(plan) && <p>{advancedSummary(plan)}</p>}
         <small>{credits == null ? '价格待确认' : `本机估算 ${Number((credits * count).toFixed(3))} 积分`}，以本站实际扣费为准。确认后将上传提示词和参考图。</small>
-        <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" disabled={needsUpload && !allowUpload} onClick={start}>确认生成</button></div></div>
+        {duplicate && <label><input type="checkbox" checked={approval.ack} onChange={e=>approval.setAck(e.target.checked)}/>相同请求仍在执行或结果待核对。已核对本站记录，仍要另付费生成。</label>}
+        <label>本次预估上限（积分）<input inputMode="decimal" placeholder="可选，最多三位小数" value={approval.limit} onChange={e=>approval.setLimit(e.target.value)}/></label>
+        {!approval.allowed && <p role="alert">预估超限、未知或上限格式不正确，已暂停提交。此限制仅校验本机预估。</p>}
+        {!approval.connected && <p>已离线，恢复连接后再确认。</p>}
+        <div className="ic-bar"><button onClick={() => setAccount(undefined)}>返回修改</button><button className="ic-primary" disabled={!approval.allowed || !approval.connected || (duplicate && !approval.ack) || (needsUpload && !allowUpload)} onClick={start}>确认生成</button></div></div>
         : <button className="ic-primary" disabled={locked || !!incomplete || !prompt.trim() || refs.length > limit} onClick={confirm}>{busy?'加入图片队列':'生成图片'}</button>}
       {busy && <><progress aria-label="图片生成中" /><small>{jobs.paused?'队列已暂停，请到任务中心继续。':`队列中 ${jobs.rows.length} 项，可修改参数并确认下一项。`}切换项目后仍会执行，退出后待提交项需重新确认。已提交的请求可能计费。</small>
         <button onClick={() => queue.cancel(localJobs[0].id)}>取消生成</button></>}
@@ -476,6 +489,8 @@ function ImageEditor(props: ImageProps) {
           {row.status === 'done' && <button disabled={locked} onClick={() => archive(row)}>{row.archived ? '恢复记录' : '归档记录'}</button>}
           {row.remote && <button disabled={locked || busy} onClick={()=>lookup(row)}>继续查询原任务</button>}
           <button disabled={locked || row.status === 'running' || !!row.remote} onClick={() => reuse(row)}>{row.status === 'done' ? '复用参数' : row.status==='pending'?'恢复参数':'重试'}</button></div>
+        {row.estimatedCredits!=null && <small>整批预估 {row.estimatedCredits} 积分 · 实扣以本站账单为准</small>}
+        {uncertainImage(row) && row.status!=='running' && <p role="alert">提交结果待核对，可能已经计费。不会自动重发，请先核对本站记录。</p>}
         <p>{row.prompt}</p><small>{label(row.model)} · {row.ratio} · {isMidjourneyModel(row.model)?'按组':row.tier} · {row.refs.length} 张参考图</small>
         {gptImage(row.model) && <small> · 画质{qualities[row.quality ?? 'auto']}{row.maskId && ' · 局部编辑'}</small>}
         {advancedSummary(row) && <small> · {advancedSummary(row)}</small>}
