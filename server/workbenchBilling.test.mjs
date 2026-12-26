@@ -1,3 +1,4 @@
+import { settleReceipt } from './settleWorkbench.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
@@ -81,5 +82,39 @@ test('a unique trusted receipt releases only the unused hold once', () => {
     assert.equal(db.reserve('p', '3', 'c', 1, 10).state, 'limit')
   } finally {
     db.close()
+  }
+})
+
+test('local settlement survives restart and cannot release another request or reuse a receipt', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'receipts-'))
+  const filename = join(dir, 'holds.sqlite')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const principal = 'a'.repeat(64)
+  const request = 'b'.repeat(64)
+  const db = ledger(filename)
+  db.reserve(principal, request, 'x', 10, 10)
+  db.close()
+  const run = (patch = {}) =>
+    settleReceipt(filename, [
+      JSON.stringify({
+        principal,
+        request,
+        receipt: 'verified-1',
+        actual: 0,
+        ...patch,
+      }),
+    ])
+  await assert.rejects(run({ request: 'c'.repeat(64) }))
+  await assert.rejects(run({ actual: -1 }))
+  await assert.rejects(run({ receipt: 'x'.repeat(5000) }))
+  assert.equal(await run(), true)
+  assert.equal(await run(), false)
+  await assert.rejects(run({ actual: 1 }))
+  const fresh = ledger(filename)
+  try {
+    assert.equal(fresh.reserve(principal, request, 'x', 10, 10).state, 'duplicate')
+    assert.equal(fresh.reserve(principal, 'new', 'y', 10, 10).state, 'new')
+  } finally {
+    fresh.close()
   }
 })
