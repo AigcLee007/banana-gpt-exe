@@ -13,6 +13,13 @@ type Props = {
 const textExtensions = '.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.js,.jsx,.ts,.tsx,.css,.html,.py,.sql,.xml'
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp']
 
+export function DraftActions({ draft, create }: Pick<Props, 'draft' | 'create'>) {
+  return draft.trim() ? <>
+    <button onClick={() => create('image', draft)}>草稿转图片</button>
+    <button onClick={() => create('video', draft)}>草稿转视频</button>
+  </> : null
+}
+
 export function DialogueActions({ draft, append, create }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [file, choose] = useState<File>()
@@ -22,11 +29,7 @@ export function DialogueActions({ draft, append, create }: Props) {
         choose(event.target.files?.[0])
         event.target.value = ''
       }} />
-    <button type="button" title="预览文本选段或将图片用于创作" onClick={() => input.current?.click()}><Icon name="plus" />添加附件</button>
-    {draft.trim() && <>
-      <button type="button" onClick={() => create('image', draft)}>草稿转图片</button>
-      <button type="button" onClick={() => create('video', draft)}>草稿转视频</button>
-    </>}
+    <button type="button" aria-label="添加附件" title="预览文本选段或将图片用于创作" onClick={() => input.current?.click()}><Icon name="plus" /></button>
     {file && <Attachment file={file} close={() => choose(undefined)} draft={draft} append={append} create={create} />}
   </div>
 }

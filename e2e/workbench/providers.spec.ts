@@ -65,7 +65,7 @@ test('one site login switches between three native text protocols with history',
     await prompt.press('Enter')
     await expect(page.getByText(/当前账户未授权此文本模型/)).toBeVisible()
     await picker.click()
-    await expect(picker).toHaveText('选择模型')
+    await expect(picker).toContainText('GPT-6 Astra')
     await expect(menu).not.toContainText('Gemini Pro')
     expect(await calls()).toHaveLength(3)
   } finally { await app.close() }

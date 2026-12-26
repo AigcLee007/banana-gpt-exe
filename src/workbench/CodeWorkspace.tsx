@@ -236,7 +236,7 @@ export function CodeTerminal({ scope, review, progress, running, stop, draft, ma
     {manual && scope.terminal && <LocalTerminal manual={manual} disabled={running} />}
     {draft && !running && !manual?.busy && scope.writable && scope.terminal && <>
       <button className="ats-code-template" onClick={draft}><Icon name="plus" />填入测试修复任务</button>
-      <p>仅填入草稿。发送前请选择支持工具的模型，并为本轮开启「编程执行 · 逐次确认」。</p>
+      <p>仅填入草稿。发送前请选择支持工具的模型，并在输入框左下角选「请求批准」。</p>
     </>}
     {review.error && <p role="alert">{review.error}</p>}
     {live && <Command key={live.id} item={live} first stop={live.local && manual ? manual.stop : stop} />}

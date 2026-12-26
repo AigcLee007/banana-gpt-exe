@@ -5,7 +5,7 @@ import { TaskCenter } from './generation/TaskCenter'
 import { ImageQueue } from './generation/queue'
 import { ProjectLibrary } from './ProjectLibrary'
 import { ProjectDocuments } from './ProjectDocuments'
-import { DialogueActions } from './DialogueActions'
+import { DraftActions, DialogueActions } from './DialogueActions'
 import { decodePhoto } from './creation/photo'
 import { ImageCreator } from './generation/ImageCreator'
 import { VideoCreator } from './generation/VideoCreator'
@@ -87,6 +87,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const theme = useStore((s) => s.settings.theme)
   const [connecting, setConnecting] = useState(false)
   const [generation, setGeneration] = useState(0)
+  const defaultModel = useStore(s => s.settings.agentTextModel)
   const profileId = useStore((s) => s.settings.activeProfileId)
   const loaded = useStore((s) => s.agentConversationsLoaded)
   const [choice, setChoice] = useState<TextChoice>()
@@ -149,7 +150,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   useEffect(() => { setChoice(undefined) }, [session, profileId])
   useEffect(() => { setAgentScope(undefined) }, [scope])
   useEffect(() => { setConsent(undefined) }, [grant, mode])
-  useEffect(() => { setPermission(undefined) }, [grant, mode, folder.selection])
+  useEffect(() => { setPermission(undefined) }, [scope, choice?.accountId, choice?.model, mode, folder.selection, folder.paused])
+  function access(level: 'chat' | 'read' | 'edit') {
+    setAgentScope(level === 'chat' ? undefined : scope)
+    setPermission(level === 'edit' && codeScope && !folder.paused && choice?.engine ? {
+      grant: JSON.stringify([scope, choice.accountId, choice.model, true]),
+      code: { selection: codeScope.selection, access: 'edit' },
+    } : undefined)
+  }
   function submit(resume?: string) {
     if (!(resume ? canResume : canSend) || !choice || running) return
     setConsent(undefined)
@@ -217,14 +225,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
     document.querySelector<HTMLTextAreaElement>('#atstudio [data-wb="compose"] textarea')?.focus()
   }
   function create(project: string, name?: string) {
-    if (project !== active?.project || !folders.has(project)) setChoice(undefined)
     navigate(undefined)
     workspace.create(project, name)
   }
   function selectTask(id: string) {
     if (active?.id === id) return
-    if (!active || !folders.has(active.project) || snapshot?.tasks.find(t => t.id === id)?.project !== active.project)
-      setChoice(undefined)
     workspace.select(id)
   }
 
@@ -266,6 +271,7 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           key={pending.approvalId} session={session} task={active.id}
           step={pending.local ? undefined : workspace.progress?.plan.find(item => item.status === 'in_progress')?.step}
           action={pending} stop={pending.local ? manual.stop : workspace.stop} />}
+        chatFirst={!!identity && preview}
         layoutKey={identity && 'atstudio.layout.v1:' + JSON.stringify([identity.owner, identity.project])}
         resumeKey={identity && 'atstudio.recent.v1:' + JSON.stringify([identity.owner, identity.project, identity.task])}
         mode={mode}
@@ -314,11 +320,42 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           label: choice?.label,
           running,
           agent, ready: canSend,
-          onMode: enabled => setAgentScope(enabled ? scope : undefined),
-          consent: (useTools || (choice?.agentOnly && !ready) || repairBlocked) && !running && <div className="ats-tool-consent">
-            {!agent && repairBlocked ? null : !ready ? <strong role="status">{choice?.agentOnly ? '该模型仅支持智能体，请切换模式。'
-              : choice?.coreUnavailable ? 'Codex 核心未就绪，请检查安装或选择其他模型。'
-              : choice ? '该模型仅支持对话，请切换模型或改用对话。' : '请选择支持工具的模型。'}</strong> : <>
+          accessLabel: code?.access === 'edit' ? '请求批准' : agent ? '智能体' : code ? '只读分析' : '对话',
+          notice: repairBlocked ? '修复需要在权限菜单选择「请求批准」。'
+            : choice && !ready ? choice.agentOnly ? '请切换到智能体。' : '当前模型无法调用工具，请切换模型或对话模式。' : undefined,
+          permissions: <>
+            <p>操作权限</p>
+            <button aria-pressed={!agent} onClick={() => access('chat')}>
+              <span>{code ? '只读分析' : '对话'}<small>{code ? '按需读取项目文件，发送给模型分析' : '根据对话和附件回答'}</small></span>
+            </button>
+            <button aria-pressed={agent && code?.access !== 'edit'} disabled={!choice?.engine} onClick={() => access('read')}>
+              <span>智能体<small>{choice?.engine ? '可持续调用工具，项目文件只读' : '请选择支持工具的模型'}</small></span>
+            </button>
+            <button aria-pressed={code?.access === 'edit'} onClick={() => access('edit')}
+              disabled={!choice?.engine || !code || folder.busy || !(codeScope?.writable || codeScope?.terminal)}>
+              <span>请求批准<small>{!code ? '请先选择项目并启用读取' : !choice?.engine ? '请选择支持工具的模型'
+                : !(codeScope?.writable || codeScope?.terminal) ? '当前项目仅支持读取'
+                : '本轮写入和命令逐次确认，输出可发给模型'}</small></span>
+            </button>
+          </>,
+          projects: <>
+            <p>切换项目</p>
+            {projectList?.projects.filter(p => !p.archived).map(p =>
+              <button key={p.id} aria-pressed={active?.project === p.id} disabled={running || manual.busy || folder.busy}
+                onClick={() => {
+                  if (active?.project === p.id) return
+                  const recent = projectList.tasks.filter(t => !t.archived && t.project === p.id)
+                    .sort((a,b) => (b.opened ?? 0) - (a.opened ?? 0))[0]
+                  if (recent) selectTask(recent.id)
+                  else create(p.id)
+                }}><Icon name="folder" /><span className="truncate">{p.name}</span></button>)}
+            <button disabled={folder.busy || manual.busy || running || !!warning} onClick={() => void workspace.openFolderProject()}>
+              <Icon name="plus" />打开项目文件夹</button>
+          </>,
+          consent: <div className="ats-tool-consent">
+            <DraftActions draft={active?.draft ?? ''} create={transfer} />
+            {folder.paused && <button disabled={folder.busy || manual.busy} onClick={() => void workspace.setProjectReading(true)}>恢复读取</button>}
+            {useTools && ready && !running && <>
               <strong>{toolLabel(choice!.protocol, choice!.engine)}{choice!.preview ? ' · 预览' : ''}</strong>
               <AgentBudgetControl key={pricingScope} model={choice!.label} active={budget} prior={prior}
                 apply={value => setPricing({ scope: pricingScope, value })} />
@@ -326,29 +363,6 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
               {agent && <label><input type="checkbox" checked={documents}
                 onChange={e => setConsent(e.target.checked ? grant : undefined)} />仅本轮允许查阅素材库中的文字资料</label>}
             </>}
-            {repairBlocked && <strong role="status">测试修复草稿尚未授权。请在智能体中选择目录和「编程执行 · 逐次确认」，或改写草稿。</strong>}
-            {agent && <div className="ats-code-access">
-              <Icon name="code" />
-              {codeScope ? <>
-                <bdi className="truncate" title={folder.label}>{folder.label}</bdi>
-                {folder.paused ? <button disabled={folder.busy || manual.busy} onClick={() => void workspace.setProjectReading(true)}>
-                  恢复读取
-                </button> : <select aria-label="项目操作方式" value={code?.access ?? 'read'} disabled={!ready || folder.busy}
-                  onChange={event => {
-                    const access = event.target.value
-                    setPermission(access === 'edit' ?
-                      { grant, code: { selection: codeScope.selection, access } } : undefined)
-                  }}>
-                  <option value="read">只读分析</option>
-                  {(codeScope.writable || codeScope.terminal) && <option value="edit">编程执行 · 逐次确认</option>}
-                </select>}
-                {code?.access === 'edit' && <p>本轮可向模型发送命令输出。写入文件和运行命令前逐次确认。</p>}
-              </> : <>
-                <button disabled={folder.busy || !!warning} onClick={() => void workspace.changeFolder()}>
-                  <Icon name="folder" />{folder.busy ? '选择中…' : '选择编程目录'}
-                </button><span>选择后即可提问</span>
-              </>}
-            </div>}
           </div>,
           status: manual.busy ? '正在处理本机操作' : folder.busy ? '正在打开目录…' : !choice ? '请选择账户和模型'
             : code ? `${choice.mask} · ${useTools ? '工具按次计费' : '按次计费'}` : `${choice.mask} 扣费 · 发送本任务文字历史`,
@@ -357,7 +371,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           folderHint: folder.paused ? '暂停读取新文件，仍会发送本任务的文字历史。点击管理目录。' : codeScope
             ? `按需发送项目内容和本任务文字历史。${useTools ? '可持续调用工具，按次计费。' : ''}点击管理目录。` : undefined,
           picker: session
-            ? <TextPicker running={running} key={active?.id} session={session} choice={choice} select={setChoice} connect={connect} />
+            ? <TextPicker running={running} key={session} session={session} defaults={workspace.mediaPartition
+              ? { key: 'atstudio.model.v1.' + workspace.mediaPartition, model: defaultModel } : undefined} choice={choice} select={setChoice} connect={connect} />
             : <button className="ats-model" onClick={connect}>检查连接</button>,
           onStop: workspace.stop,
         } : undefined}
@@ -415,10 +430,14 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             }}
             resumeLabel={canResume ? `${choice!.label} · ${agent ? '智能体' : '对话'}${documents ? ' · 允许查阅资料' : ''}${
               code ? ` · ${folder.label} ${code.access === 'read' ? '只读分析' : '编程执行'}` : ''}` : undefined}
-          /> : <div className="ats-empty">
+          /> : identity && preview ? <div className="ats-empty ats-welcome">
+            <Icon name="agent" />
+            <h2>{codeScope ? <>你想在 <button onClick={() => open('changes')}>{folder.label}</button> 中构建什么？</> : '今天想做什么？'}</h2>
+            {folder.paused && <p>项目读取已暂停，点击项目名称可恢复。</p>}
+          </div> : <div className="ats-empty">
             <h2>{connectFirst ? '开始使用工作台智能体' : codeScope ? `在 ${folder.label} 中对话` : '今天想做什么？'}</h2>
             <p>{codeScope ? folder.paused ? '项目读取已暂停。可在项目设置中恢复。' : '直接提问，工作台会按需读取文件发给模型。本机操作无需选择模型。'
-              : session && active ? '选一个模型开始对话。打开项目文件夹后，可直接询问代码和文件。'
+              : session && active ? '直接提问，或打开项目文件夹开始工作。'
               : login?.persistent ? '选择模型开始对话，或切换到智能体分步完成任务。'
               : connectFirst ? '用一个本站 API Key 连接已授权的模型。'
               : '连接本站账户后可直接对话，或将草稿转到经典 Agent。'}</p>

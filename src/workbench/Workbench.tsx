@@ -37,7 +37,10 @@ type Props = {
     running: boolean
     agent?: boolean
     ready?: boolean
-    onMode?: (agent: boolean) => void
+    permissions?: ReactNode
+    projects?: ReactNode
+    accessLabel?: string
+    notice?: string
     consent?: ReactNode
     actions?: ReactNode
     picker: ReactNode
@@ -49,6 +52,7 @@ type Props = {
   onNew?: () => void
   decorations?: ReactNode
   modal?: ReactNode
+  chatFirst?: boolean
   layoutKey?: string
   resumeKey?: string
   ready?: boolean
@@ -73,11 +77,12 @@ export function Workbench(props: Props) {
     try { if (props.layoutKey) saved = JSON.parse(localStorage.getItem(props.layoutKey) || 'null') }
     catch { /* Invalid preferences are reset. */ }
     setPanel(tabs.find(([id]) => id === saved?.panel)?.[0] ?? 'browser')
-    setView(saved?.view === 'chat' || saved?.view === 'focus' ? saved.view : 'both')
+    setView(saved?.view === 'chat' || saved?.view === 'focus' ? saved.view
+      : !saved && props.chatFirst ? 'chat' : 'both')
     setCollapsed(saved?.collapsed === true)
     setSplit(saved && Number.isFinite(saved.split) ? clamp(saved.split) : 49.2)
     setLoadedKey(props.layoutKey)
-  }, [props.layoutKey])
+  }, [props.layoutKey, props.chatFirst])
   useEffect(() => {
     if (props.folder) setView(current => current === 'focus' ? 'both' : current)
   }, [props.folder, props.resumeKey])
@@ -94,7 +99,7 @@ export function Workbench(props: Props) {
       setRecent(value === 'image' || value === 'video' ? value : undefined)
     } catch { setRecent(undefined) }
   }, [props.resumeKey, props.mode])
-  const [menu, setMenu] = useState<'models' | 'modes' | null>(null)
+  const [menu, setMenu] = useState<'models' | 'modes' | 'projects' | 'more' | null>(null)
   const [model, setModel] = useState(props.models?.[0])
   const { prompt, setPrompt } = props
   const input = useRef<HTMLTextAreaElement>(null)
@@ -119,7 +124,7 @@ export function Workbench(props: Props) {
   function start() {
     props.navigate?.()
     setMenu(null)
-    setView('both')
+    setView(view => view === 'chat' ? view : 'both')
     if (props.onNew) props.onNew()
     else setPrompt('')
     input.current?.focus()
@@ -271,12 +276,27 @@ export function Workbench(props: Props) {
               <div className="ats-timeline" data-wb="timeline" ref={timeline}>
                 {typeof props.timeline === 'function' ? props.timeline(open) : props.timeline}
               </div>
-              {props.text?.actions}
-              {props.text?.consent}
-              <div className="ats-compose" data-wb="compose" ref={compose}>
+              <div className="ats-compose" data-wb="compose" data-compact={!!props.text} ref={compose}>
+                {props.text?.notice && <small role="status">{props.text.notice}</small>}
+                {props.text && <div className="ats-project-strip" data-wb="context">
+                  <button title="切换项目" aria-expanded={menu === 'projects'}
+                    onClick={() => setMenu(menu === 'projects' ? null : 'projects')}>
+                    <Icon name="laptop" /><span>此计算机</span>
+                  </button>
+                  <button className="ats-folder-link" title={props.text.folderHint ?? '选择项目文件夹'}
+                    aria-label={props.folder ? [props.folder, props.text.folderStatus].join(' ').trim() : '选择项目文件夹'}
+                    disabled={!props.folder && !props.text.chooseFolder}
+                    onClick={() => { setMenu(null); if (props.folder) open('changes'); else props.text?.chooseFolder?.() }}>
+                    <Icon name="folder" /><span className="truncate">{props.folder || '选择项目文件夹'}</span>
+                  </button>
+                  <button aria-label="更多选项" title={'本轮预算与工具 · ' + props.text.status} aria-expanded={menu === 'more'}
+                    onClick={() => setMenu(menu === 'more' ? null : 'more')}><Icon name="more" /></button>
+                </div>}
+                <div className="ats-message-card">
                 <textarea
                   ref={input}
-                  rows={2}
+                  rows={props.text ? 1 : 2}
+                  onFocus={() => setMenu(null)}
                   aria-label="任务输入"
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -287,26 +307,27 @@ export function Workbench(props: Props) {
                     }
                   }}
                   placeholder={
-                    props.text ? '输入需求，按 Enter 发送，Shift + Enter 换行…' :
+                    props.text ? '随心输入' :
                     props.connectFirst ? '先写下任务，连接本站账户后再发送…' :
                     props.models ? '继续输入需求，或用 @ 引用文件…' : '输入需求，在经典 Agent 中确认发送…'
                   }
                 />
                 <div className="ats-options">
+                  {props.text?.actions}
                   {!props.text?.actions && !props.connectFirst && <button className="ats-icon" disabled aria-label="添加内容" title="请在经典 Agent 中添加附件">
                     <Icon name="plus" />
                   </button>}
                   <button
                     className="ats-mode"
-                    data-wb="mode"
+                    data-wb="mode" title="操作权限"
                     aria-pressed={props.text?.agent}
                     disabled={props.text?.running}
                     aria-expanded={menu === 'modes'}
                     onClick={() => props.connectFirst ? props.onConnection?.() : setMenu(menu === 'modes' ? null : 'modes')}
                   >
-                    <Icon name="agent" />
-                    <span>{props.text ? props.text.agent ? '智能体' : '对话' : props.connectFirst ? '智能体' : 'Agent'}</span>
-                    <Icon name="down" />
+                    {props.text ? props.text.accessLabel ?? '对话' : <>
+                      <Icon name="agent" />{props.connectFirst ? '智能体' : 'Agent'}<Icon name="down" />
+                    </>}
                   </button>
                   <span className="ats-gap" />
                   {props.text ? <div style={{ display: 'contents' }} onClickCapture={() => setMenu(null)}>{props.text.picker}</div> : <button
@@ -332,7 +353,13 @@ export function Workbench(props: Props) {
                     {props.text?.running ? <span className="ats-stop" /> : <Icon name="send" />}
                   </button>
                 </div>
-                {menu && (
+                </div>
+                {menu === 'more' && <div className="ats-compose-more">
+                  <p>{props.text?.status}</p>
+                  {props.text?.consent}
+                  <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>
+                </div>}
+                {menu && menu !== 'more' && (
                   <div className={menu === 'models' ? 'ats-menu' : 'ats-menu left'} data-wb="menu">
                     {menu === 'models' ? (
                       props.models?.map((m) => (
@@ -349,43 +376,19 @@ export function Workbench(props: Props) {
                       ))
                     ) : (
                       <>
-                        {props.text?.onMode && <>
-                          <button aria-label="对话" aria-pressed={!props.text.agent} onClick={() => {
-                            props.text?.onMode?.(false)
-                            setMenu(null)
-                          }}>对话</button>
-                          <button aria-label="智能体" aria-pressed={props.text.agent} onClick={() => {
-                            props.text?.onMode?.(true)
-                            setMenu(null)
-                          }}>智能体</button>
-                          {props.folder !== undefined && <button onClick={() => {
-                            open('changes')
-                            setMenu(null)
-                          }}><Icon name="code" />管理项目文件夹</button>}
-                          <p>对话可直接读项目。需要修改文件或运行命令时，切换到智能体并选择编程执行。</p>
-                        </>}
-                        <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>
+                        {props.text ? <div className="ats-choices" onClick={e => {
+                          if ((e.target as Element).closest('button')) setMenu(null)
+                        }}>{menu === 'projects' ? props.text.projects : props.text.permissions}</div>
+                          : <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>}
                       </>
                     )}
                   </div>
                 )}
               </div>
-              <div className="ats-context" data-wb="context">
-                <button disabled title={props.text?.status}>
-                  <Icon name="shield" />
-                  <span className="truncate">{props.text?.status ?? (props.connectFirst ? '草稿保留在本机' : props.branch ? '默认权限' : '仅转交草稿')}</span>
-                </button>
-                <span className="ats-gap" />
-                {props.folder !== undefined ? (
-                  <button className="ats-folder-link" disabled={!props.folder && !props.text?.chooseFolder}
-                    title={props.text?.folderHint ? `${props.folder} · ${props.text.folderHint}` : '为当前项目选择本机文件夹，保留已有对话和草稿'}
-                    onClick={() => props.folder ? open('changes') : props.text?.chooseFolder?.()}>
-                    <Icon name={props.folder ? 'fopen' : 'folder'} />
-                    <span className="truncate">{props.folder || '选择项目文件夹'}</span>
-                    {props.text?.folderStatus && <small>{props.text.folderStatus}</small>}
-                  </button>
-                ) : <><Icon name="laptop" />本地工作区</>}
-              </div>
+              {!props.text && <div className="ats-context" data-wb="context">
+                <button disabled><Icon name="shield" />{props.connectFirst ? '草稿保留在本机' : props.branch ? '默认权限' : '仅转交草稿'}</button>
+                <span className="ats-gap" /><Icon name="laptop" />本地工作区
+              </div>}
             </main>
             <section className="ats-right" data-wb="right" aria-label="工作区">
               <div className="ats-tabs" data-wb="tabs" role="tablist">

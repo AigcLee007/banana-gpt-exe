@@ -148,6 +148,7 @@ test('Gemini and Banana keep successes, require retry confirmation, allow cancel
     await expect.poll(count).toBe(4)
     await button('← 返回工作台').click()
     await page.getByLabel('任务输入').fill('不要替换生成中任务')
+    await button('更多选项').click()
     await button('草稿转图片').click()
     await expect(editor.getByLabel('图片提示词')).toHaveValue('灯塔')
     await button('取消生成').click()

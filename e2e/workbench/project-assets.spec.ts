@@ -38,7 +38,7 @@ test('project panel restores only bound local previews and clears them on projec
     await expect(page.locator('[data-wb="frame"]')).toBeVisible()
     await page.evaluate(() => window.workbench!.connect('offline-workbench-1234'))
     await page.reload()
-    await expect(page.locator('[data-wb="model"]')).toHaveText('选择模型')
+    await expect(page.locator('[data-wb="model"]')).toContainText('GPT-6 Astra')
     await page.evaluate(() => window.workbench!.startExample(crypto.randomUUID(), 'completed'))
     const { DatabaseSync } = createRequire(join(process.cwd(), 'package.json'))('node:sqlite')
     function openIndex(readOnly = false) {

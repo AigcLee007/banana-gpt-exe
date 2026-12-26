@@ -1563,3 +1563,99 @@ html:has(#root > #atstudio) {
 @container studio (max-width: 925px) {
   #atstudio .ats-scrim { display:block; position:absolute; inset:0; z-index:5; background:#15162544 }
 }
+
+/* Signed-in composer. Keep the popovers out of the timeline's flex height. */
+#atstudio .ats-message-card { display: contents; }
+#atstudio .ats-compose[data-compact=true] {
+  width: min(100%, 748px);
+  margin: 6px auto 0;
+  border: none;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#atstudio .ats-project-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 13px -14px;
+  padding: 5px 10px 19px;
+  border-radius: 17px 17px 0 0;
+  background: light-dark(#f5f5f5, #2a2b31);
+}
+#atstudio .ats-project-strip button {
+  padding: 4px 6px;
+  font-size: var(--sm);
+  min-width: 0;
+  height: 28px;
+}
+#atstudio .ats-project-strip button:not(.ats-folder-link) { flex: none; }
+#atstudio .ats-project-strip button:last-child, #atstudio .ats-strength { color: var(--sub); }
+#atstudio [data-compact=true] .ats-message-card {
+  position: relative;
+  display: block;
+  border: 1px solid light-dark(#e5e5e7, #44454d);
+  border-radius: 22px;
+  background: var(--bg);
+  box-shadow: 0 3px 22px #1316220a, 0 1px 4px #13162207;
+  padding: 13px 10px 8px;
+}
+#atstudio .ats-message-card:focus-within { border-color: var(--mute); }
+#atstudio [data-compact=true] .ats-message-card > textarea {
+  field-sizing: content;
+  padding: 0 3px;
+  margin: 0 0 4px;
+  min-height: 35px;
+  max-height: min(145px, 23dvh);
+  line-height: 1.55;
+}
+#atstudio [data-compact=true] .ats-options { gap: 4px; }
+#atstudio .ats-options .ats-dialogue-actions { margin: 0; }
+#atstudio .ats-options .ats-dialogue-actions > button,
+#atstudio [data-compact=true] .ats-mode { background: none; padding: 5px; border-radius: 12px; }
+#atstudio .ats-options .ats-dialogue-actions > button { color: var(--text); }
+#atstudio [data-compact=true] .ats-mode:hover,
+#atstudio .ats-options .ats-dialogue-actions > button:hover { background: var(--soft); }
+#atstudio [data-compact=true] .ats-send { background: light-dark(#2964c9, #4574cc); width: 30px; }
+#atstudio .ats-strength { flex: none; }
+#atstudio .ats-efforts { display: flex; align-items: center; padding: 6px 12px; gap: 4px; font-size: var(--sm); }
+#atstudio .ats-menu .ats-efforts button { width: auto; padding: 4px 10px; }
+#atstudio .ats-efforts button:first-child { margin-left: auto; }
+#atstudio .ats-efforts button[aria-checked=true] { background: var(--lav); color: var(--ac); }
+#atstudio .ats-choices { width: min(290px, 65vw); }
+#atstudio .ats-choices button { text-align: left; white-space: normal; line-height: 1.5; }
+#atstudio .ats-choices small { display: block; font-size: var(--xs); color: var(--sub); }
+#atstudio .ats-compose[data-compact=true] > .ats-menu.left { left: 24px; }
+#atstudio .ats-project-strip:has([aria-expanded=true]) ~ .ats-menu.left { bottom: calc(100% + 4px); }
+#atstudio .ats-compose-more {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 14px;
+  z-index: 4;
+  width: min(325px, 90%);
+  max-height: 55dvh;
+  overflow: auto;
+  padding: 12px 14px;
+  font-size: var(--sm);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: 0 6px 26px #1316221c;
+}
+#atstudio .ats-compose-more .ats-tool-consent { flex-direction: column; align-items: flex-start; padding: 6px 0; }
+#atstudio .ats-compose-more p { color: var(--sub); font-size: var(--xs); }
+#atstudio .ats-compose-more button { padding: 5px 8px; }
+#atstudio .ats-timeline:has(.ats-empty) { display: grid; align-items: center; }
+#atstudio .ats-welcome > i { width: 44px; height: 44px; color: var(--mute); margin: 0 auto 18px; }
+#atstudio .ats-welcome h2 { font-weight: 500; font-size: clamp(20px, 2cqw, 28px); }
+#atstudio .ats-welcome h2 button {
+  font: inherit;
+  background: none;
+  color: inherit;
+  white-space: normal;
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border-bottom: 1px dotted;
+  border-radius: 0;
+}

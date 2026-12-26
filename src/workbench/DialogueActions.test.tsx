@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { DialogueActions } from './DialogueActions'
+import { DraftActions, DialogueActions } from './DialogueActions'
 import { TextTimeline } from './TextChat'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -13,7 +13,7 @@ let root: ReturnType<typeof createRoot>
 beforeEach(() => {
   document.body.append(host)
   root = createRoot(host)
-  act(() => root.render(<DialogueActions draft="一片海" append={append} create={create} />))
+  act(() => root.render(<><DraftActions draft="一片海" create={create} /><DialogueActions draft="一片海" append={append} create={create} /></>))
 })
 afterEach(() => {
   act(() => root.unmount())

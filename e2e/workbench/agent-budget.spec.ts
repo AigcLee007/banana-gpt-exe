@@ -42,14 +42,16 @@ test('agent holds a budget across cold restart, refreshes evidence and continues
       const button = (name: string) => page.getByRole('button', { name, exact: true }).first()
       const posts = () => app.evaluate(() => Reflect.get(globalThis, 'budgetPosts'))
       await expect(page.locator('[data-wb="frame"]')).toBeVisible()
-      if (!restart) {
+      // The restored workspace now queries /models before the offline dispatcher is installed.
+      if (restart) await page.reload()
+      else {
         await page.evaluate(() => window.workbench!.connect('offline-test-1234'))
         await page.reload()
         await button('选择项目文件夹').click()
       }
       await expect(button('预算工程 项目只读')).toBeVisible({ timeout: 20000 })
-      await page.locator('[data-wb="model"]').click()
-      await button('GPT-6.3 Astra').click()
+      await expect(page.locator('[data-wb="model"]')).toContainText('GPT-6.3 Astra', { timeout: 30000 })
+      await button('更多选项').click()
       await button(restart ? '本轮预算 ¥0.1' : '设置本轮预算').click()
       const sheet = page.getByRole('dialog', { name: '智能体费用预算' })
       await sheet.getByLabel(/本轮总预算/).fill(restart ? '1' : '0.1')

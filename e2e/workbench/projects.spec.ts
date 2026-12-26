@@ -45,7 +45,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await button('验证并保存').click()
         await expect(page.getByText('网关返回 1 个模型')).toBeVisible({ timeout: 15000 })
         await button('关闭').click()
-        await expect(picker).toHaveText('选择模型')
+        await expect(picker).toContainText('GPT-6 Astra')
       }
       const project = async (name: string) => {
         await button('新建项目').click()
@@ -137,7 +137,7 @@ test('project tasks, drafts and interrupted replies stay with the original login
         await expect(composition).toHaveJSProperty('naturalWidth', 480)
         await expect(composition).toBeVisible()
         await page.screenshot({ path: info.outputPath('composition.png') })
-        await expect(picker).toHaveText('选择模型')
+        await expect(picker).toContainText('GPT-6 Astra')
         await login('offline-second-1234')
         await expect(activity).toHaveCount(0)
         await expect(composition).toHaveCount(0)
