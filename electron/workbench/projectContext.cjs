@@ -3,18 +3,27 @@ const { safePath } = require('./tools/files.cjs')
 // Native tool models can always ask for more files. A text-only model gets
 // a bounded excerpt in its single request, without inventing a tool protocol.
 const overview = /项目(?!管理|风险|计划|资料|预算|排期)|仓库|代码库|源码|目录结构|文件夹|入口文件|技术栈|启动方式|怎么(?:运行|启动)|看看代码|代码结构|\b(?:project|repo(?:sitory)?|codebase|source code|directory structure)\b/i
-const optOut = /(?:不要|不用|无需|禁止|别|不允许|不需要).{0,10}(?:读|看|查|访问|扫描)|\b(?:do not|don't|never)\s+(?:read|access|inspect)\b/i
+// Match an explicit instruction about reading, including one at the end of
+// a long request. “不要修改，只读取” asks for read access.
+const skipRead = /(?:不要|不用|无需|禁止|(?<![分特识辨区差类个])别|不允许|不需要|不)(?:再|去|先|自动|直接|继续|主动|尝试|帮我|\s){0,6}(?:读|看|查看|查阅|查询|搜索|检索|访问|扫描|打开)/
+const skipSend = /(?:不要|不用|无需|禁止|别|不允许|不需要|不)(?:(?:把|将)[^，。！？,\n]{1,18}|向模型|给模型)?(?:发给|发送|上传|外发)/
+const skipEnglish = /\b(?:do not|don['’]t|never|without)\s+(?:read(?:ing)?|access(?:ing)?|inspect(?:ing)?|open(?:ing)?|scan(?:ning)?|search(?:ing)?)\b/i
+const skipsProject = prompt => skipRead.test(prompt) || skipSend.test(prompt) || skipEnglish.test(prompt)
 const continuation = /^(?:请)?(?:接着|继续|接上|然后呢|再深入|go on|continue)/i
 const manifest = /^(?:readme(?:\.[\w-]+)?|package\.json|pyproject\.toml|cargo\.toml|go\.mod|pom\.xml|composer\.json|pubspec\.yaml)$/i
 const entry = /^(?:(?:src|app|electron|server)\/)?(?:main|index|app|server|lib|program)\.(?:[cm]?[jt]sx?|vue|py|go|rs|java|cs|dart|rb|php)$/i
+const source = /\.(?:[cm]?[jt]sx?|vue|py|go|rs|java|cs|dart|rb|php|html?|svelte|c|cpp|kt|swift)$/i
 const bytes = value => Buffer.byteLength(JSON.stringify(value))
 
 function mentionedFiles(text) {
   const result = new Set()
   // Accept quoted relative paths including spaces, and ordinary code paths.
   // Do not turn a rejected absolute path or ../ reference into a basename.
-  for (const match of text.matchAll(/[`"“]([^`"”\r\n]{1,240})[`"”]|[a-zA-Z0-9_.:/\\@-]+/g)) {
-    const candidate = (match[1] || match[0]).replaceAll('\\', '/').replace(/^\.\//, '').replace(/[.:]$/, '')
+  for (const match of text.matchAll(/[`"“]([^`"”\r\n]{1,240})[`"”]|[\p{L}\p{N}\p{M}_.:/\\@-]+/gu)) {
+    const token = match[1] || match[0]
+      .replace(/^(?:请你?|帮我|麻烦|先|再|继续)*(?:读取|读|查看|看看|看|分析|解释|总结|介绍|打开|检查)(?:一下)?/, '')
+      .replace(/(\.[a-z][\w-]{0,11})\p{Script=Han}[^/\\:.]*$/iu, '$1')
+    const candidate = token.replaceAll('\\', '/').replace(/^\.\//, '').replace(/[.:]$/, '')
     if (/\.[a-z][\w-]{0,11}$/i.test(candidate) && safePath(candidate)) result.add(candidate)
     if (result.size === 3) break
   }
@@ -22,17 +31,19 @@ function mentionedFiles(text) {
 }
 
 async function projectContext(files, turns, input, signal) {
+  if (skipsProject(turns.at(-1).prompt)) return
   let text = turns.at(-1).prompt.trim().slice(0, 1200)
   if (continuation.test(text) && !overview.test(text) && !mentionedFiles(text).length) {
     for (const turn of turns.slice(-5, -1).reverse()) {
       if (turn.status !== 'done' || continuation.test(turn.prompt.trim())) continue
+      if (skipsProject(turn.prompt)) return
       text += '\n' + turn.prompt.slice(0, 1200)
       break
     }
   }
-  if (optOut.test(text)) return
-  const requested = mentionedFiles(text)
-  if (!requested.length && !overview.test(text) && !/readme/i.test(text)) return
+  const local = text.replace(/https?:\/\/[^\s，。！？]+/gi, ' ')
+  const requested = mentionedFiles(local)
+  if (!requested.length && !overview.test(local) && !/(?:^|[^\w./\\:-])readme(?![\w./\\:-])/i.test(local)) return
   const available = 512 * 1024 - input.reduce((n, item) => n + Buffer.byteLength(item.content), 0)
   const budget = Math.min(24000, available - 768)
   if (budget < 1024) throw Error('CONTEXT_LIMIT')
@@ -46,6 +57,7 @@ async function projectContext(files, turns, input, signal) {
       ...paths.filter(path => manifest.test(path)).slice(0, 2),
       ...paths.filter(path => entry.test(path)),
     ]
+    if (!targets.length) targets = paths.filter(path => source.test(path) && !/\.min\./i.test(path))
     const directory = []
     for (const row of page.entries) {
       const name = row.path + (row.kind === 'folder' ? '/' : '')
@@ -75,4 +87,4 @@ async function projectContext(files, turns, input, signal) {
   return { activity, content: note + JSON.stringify(data) + '\n\n用户本次提问\n' + input.at(-1).content }
 }
 
-module.exports = { projectContext }
+module.exports = { projectContext, skipsProject }

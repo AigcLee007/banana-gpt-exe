@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto')
 const { canUseTools } = require('./general.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const { taskContext, excerpt } = require('./taskContext.cjs')
-const { projectContext } = require('./projectContext.cjs')
+const { projectContext, skipsProject } = require('./projectContext.cjs')
 const { instructions, coding, createTaskTools } = require('./taskTools.cjs')
 const { createCodeSession, openProject, validGrant, validView, validUndo } = require('./codeSession.cjs')
 const { localCall, validLocalCode, validStop } = require('./localCode.cjs')
@@ -171,7 +171,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const { session, accountId, localId, task, project, model, mode, turn } = job
       const owner = scope(session, task)
       const { storage, signal: toolScope, lifetime, project: activeProject } = owner
-      const context = job.code && openProject(owner, task, job.code.selection, { model: true })
+      const turns = storage.taskHistory(task)
+      const last = turns.at(-1)
+      const skipProject = job.code && skipsProject(last?.prompt ?? '')
+      const context = job.code && !skipProject && openProject(owner, task, job.code.selection, { model: true })
       if (context && (!Number.isSafeInteger(frame?.windowId) || frame.windowId <= 0 ||
           !frame.current() || restoring.has(context.files.rootId))) throw Error('BAD_REQUEST')
       const signal = context ? AbortSignal.any([toolScope, context.projectSignal]) : mode === 'chat' ? lifetime : toolScope
@@ -183,8 +186,6 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       if (mode === 'codex' && !core) throw Error('CODEX_UNAVAILABLE')
       const key = selected(accountId)
       if (context && context.key !== key) throw Error('STALE_PROFILE')
-      const turns = storage.taskHistory(task)
-      const last = turns.at(-1)
       const previous = storage.checkpoint(project, task)
       if (turns.length !== turn || (job.resume ? !previous || previous.id !== job.resume ||
           previous.status === 'done' || !['error', 'running'].includes(last.status) :
@@ -219,7 +220,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       }
       const config = {
         ...allowed, mode, core, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
-        instructions: `${instructions}\n${context ? coding(job.code.access) :
+        instructions: `${instructions}\n${context ? coding(job.code.access) : skipProject ?
+          '用户要求本次不查阅项目。仅依据对话回答，不要要求用户重新选择或上传文件夹。' :
           '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,
         onRequest() {
           if (state.requests >= allowed.maxRounds + 1) throw Error('TOOL_BUDGET')

@@ -212,6 +212,20 @@ it.each(['读一下 sum.js', '你好', '不要读取项目文件，直接回答'
   else expect(body.input).toEqual([{ role: 'user', content: prompt }])
 })
 
+it.each(['不要读取本地项目，先聊聊需求', '这轮不用看文件夹', 'Do not inspect the repo'])(
+  'withholds project tools and excerpts for this request only when the user asks %s', async prompt => {
+    const { conn, session, data, job, frame, bodies, root, store, view } = await setup()
+    writeFileSync(join(root, 'README.md'), 'not-for-this-request')
+    data.tasks[0].turns[0].prompt = prompt
+    conn.saveWorkspace(session, data)
+    await conn.submitTask({ ...job, code: { ...job.code, access: 'read' } }, undefined, undefined, frame)
+    const body = JSON.parse(bodies[0])
+    expect(body.tools.map((item: { name: string }) => item.name)).toContain('calculate')
+    expect(bodies[0]).not.toMatch(/not-for-this-request|list_project|search_project|read_file|git_diff|run_command|edit_file/)
+    expect(store().checkpoint('p', 't').code).toBeUndefined()
+    expect((await view({ kind: 'read', path, offset: 0 })).text).toBe(before)
+  })
+
 it('blocks model access when project reading is paused while keeping local browsing available', async () => {
   const { conn, session, selected, frame, job, bodies } = await setup()
   const paused = await conn.setProjectReading(session, 't', { selection: selected.selection, enabled: false })
@@ -243,6 +257,7 @@ it('keeps browsing local, requires exact per-turn scope and excludes writes from
   expect(bodies[1]).toContain('user edit')
   expect(bodies.join('')).not.toMatch(/edit_file|run_command|fixture-local-site-key|\.env/)
   expect(bodies[0]).toContain('仅限读取')
+  expect(bodies[0]).toContain('避免重复读取')
   expect(bodies[0]).toContain('先用 list_project')
   expect(bodies[0]).toContain('用 read_file')
   expect(bodies[0]).toContain('实际读过的相对路径')
