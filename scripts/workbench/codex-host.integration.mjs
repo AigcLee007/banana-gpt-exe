@@ -607,3 +607,30 @@ test('mixed reads and plan revisions retain a usable search target through compa
     assert.doesNotMatch(JSON.stringify(fixture.posts.at(-1).input[0]), /editContext/)
   } finally { await fixture.revoke() }
 })
+
+test('plan rollback after actual npm checks reports pending work without auto-completing it', windowsHost, async t => {
+  const run = args => ['project_command', { action: 'run', program: 'npm', args, port: 0 }]
+  const todo = { step: '补充说明', status: 'in_progress' }
+  const steps = [
+    ['edit_file', { path: 'sum.test.cjs', version: 'new', find: '', replace: "require('node:test')('addition', () => require('node:assert').equal(1 + 1, 2))" }],
+    run(['test']), run(['run', 'build']),
+    ['update_plan', { steps: [{ step: '测试', status: 'completed' }, todo] }],
+    ['update_plan', { steps: [{ step: '检查项目', status: 'in_progress' }] }],
+  ]
+  const fixture = await hostFixture(t, '编写测试并构建，补充说明', (_, n) => {
+    if (n > steps.length) return completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'review_' + n, arguments: JSON.stringify(args) })
+  })
+  require('node:fs').writeFileSync(require('node:path').join(fixture.root, 'package.json'), JSON.stringify({
+    scripts: { test: 'node --test sum.test.cjs', build: 'node --check sum.test.cjs' },
+  }))
+  try {
+    await fixture.submit()
+    const post = fixture.posts.at(-1)
+    const result = JSON.parse(post.input.find(item => item.type === 'function_call_output' && item.call_id === 'review_5').output)
+    assert.deepEqual(result.delivery, { exitZero: ['test', 'build'], files: ['sum.test.cjs'], previousPending: [todo.step] })
+    assert.ok(post.tools.some(t => t.name === 'edit_file'))
+    assert.match(post.instructions, /测试和构建/)
+  } finally { await fixture.revoke() }
+})

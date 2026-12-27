@@ -33,6 +33,7 @@ function continuity(state, restored) {
   return {
     stalled: () => stalled,
     ready: () => !!work?.ready(),
+    deliveryReceipt: () => work?.deliveryReceipt(),
     // Put the status alongside the last write, where it survives loss of older tool pairs.
     documentReceipt() {
       const evidence = work?.documentEvidence()
@@ -147,9 +148,10 @@ function continuity(state, restored) {
         program, cwd, argv: excerpt(JSON.stringify(args), 180),
       }))
       while (successfulRuns.length && bytes(successfulRuns) > 2048) successfulRuns.shift()
+      const delivery = work?.deliveryReceipt()
       const snapshot = { ...handoff, plan: state.plan, ...(progress ? { progress: work.brief() }
         : written.size ? { previouslyWritten: [...written] } : {}),
-        ...(work?.exploring() && targets.size && { editContext: [...targets.values()] }),
+        ...(delivery ? { delivery } : work?.exploring() && targets.size && { editContext: [...targets.values()] }),
         ...(successfulRuns.length && { successfulRuns }) }
       const hint = repeatedRun
         ? '\n\n相同命令已成功且返回内容未变。除非用户要求重复验证或有新改动，请完成剩余交付并总结，避免循环执行。历史退出码不代表当前产物已验证。\n'

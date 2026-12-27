@@ -443,6 +443,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         config.execute = async (call, signal) => {
           const result = await execute(call, signal)
           flow.record(call, result)
+          if (call.name === 'update_plan' && result.saved) {
+            const delivery = flow.deliveryReceipt()
+            if (delivery) result.delivery = delivery
+          }
           if (call.name === 'edit_file' && result.applied) {
             const evidence = flow.documentReceipt()
             if (evidence) result.documentReview = evidence

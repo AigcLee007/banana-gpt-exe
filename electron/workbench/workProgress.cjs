@@ -37,6 +37,20 @@ function workProgress(state, restored) {
   const exploring = () => (replanned && revisited >= 2) || repeatedPages >= 2
   const current = c => !c.historical && c.revision === facts.revision
   const next = () => state.plan.find(p => p.status === 'in_progress') || state.plan.find(p => p.status === 'pending')
+  // Plan labels and counts can change without changing the code. Keep the
+  // outstanding items from the most advanced plan for this checked revision.
+  let checkpoint
+  function deliveryReceipt() {
+    if (!facts.revision || blocked || editFailed) return
+    const live = facts.checks.filter(current)
+    if (live.some(c => c.status !== 'exit0')) return
+    const checks = live.filter(c => !c.isolated).map(c => c.kind)
+    // An opaque shell command may have invalidated previous checks.
+    const recent = checks.slice(checks.lastIndexOf('other') + 1)
+    if (!recent.includes('test') || !recent.includes('build')) return
+    return { files: [...facts.files], exitZero: ['test', 'build'],
+      ...(checkpoint && completedSteps < checkpoint.completed && { previousPending: checkpoint.pending }) }
+  }
   function refresh() {
     const live = facts.checks.filter(current)
     const phase = redirect ? 'redirect' : blocked || editFailed ? 'repair'
@@ -54,6 +68,9 @@ function workProgress(state, restored) {
       const completed = state.plan.filter(p => p.status === 'completed').length
       replanned = completed <= completedSteps
       if (!replanned) revisited = repeatedPages = 0
+      if (deliveryReceipt() && (!checkpoint || completed >= checkpoint.completed)) {
+        checkpoint = { completed, pending: state.plan.filter(p => p.status !== 'completed').slice(0, 4).map(p => p.step) }
+      }
       completedSteps = completed
     }
     if (probes.has(name)) {
@@ -84,6 +101,7 @@ function workProgress(state, restored) {
         replanned = false
         revisited = repeatedPages = 0
         observed.clear()
+        checkpoint = undefined
         facts.revision++
         blocked = false
         facts.files = [...facts.files.filter(path => path !== result.path), result.path].slice(-24)
@@ -126,8 +144,10 @@ function workProgress(state, restored) {
   function guidance() {
     const phase = state.work.phase
     if (phase === 'redirect') return '检测到相同操作循环，仍有计划未完成。停止重复当前操作，直接切换到下一项交付，或根据具体失败改换方案。确实阻塞时说明原因，不虚报完成。'
+    if (phase === 'repair' && exploring()) return '检查失败或结果不完整，重复查阅未解决问题。先核实失败原因，定位后针对性修改。拒绝或副作用不明时不得重放。'
     if (phase === 'repair') return '最近操作未通过或结果不完整。先核查具体原因；拒绝或副作用不明时不得重放。'
     if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
+    if (deliveryReceipt()) return '本机测试和构建命令均已返回 0，核对实际检查范围。对照原始要求、已写文件及 previousPending 只补遗漏交付物。若用户要求的说明文档尚缺，直接写入；无遗漏则完成计划并汇报。没有新证据不要重做已验证的步骤，用户要求复验时照常执行。'
     if (exploring()) return '计划进度未变且多次重复查阅。不要重建计划、盘点目录或重新通读。优先检查 editContext 的版本和原文。按用户要求对一个已定位文件用 edit_file 做最小修改，或先添加复现测试。若仍缺少具体信息，按位置读取需要的片段。'
     if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'
     if (documentEvidence())
@@ -136,7 +156,7 @@ function workProgress(state, restored) {
     return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
   }
   return {
-    record, documentEvidence, exploring,
+    record, documentEvidence, exploring, deliveryReceipt,
     epoch: () => facts.revision,
     redirect() { redirect = true; refresh() },
     ready: () => state.work.phase === 'finish',

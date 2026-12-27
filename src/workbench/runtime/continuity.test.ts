@@ -286,3 +286,28 @@ it('recovers an actionable match after mixed reads even without repeated plannin
   record('edit_file', {}, { applied: true, path })
   expect(flow.instructions('')).not.toContain('edit_file')
 })
+
+it('keeps the pending delivery visible when replanning after test and build, without forcing completion', () => {
+  const state = { code: 'edit', plan: [{ step: '修改代码', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const plan = () => flow.record({ name: 'update_plan', args: {} }, { saved: true })
+  const run = (script: string, exitCode = 0) => flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode })
+  plan()
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'core.js' })
+  run('test'); run('build')
+  state.plan = [{ step: '修改代码', status: 'completed' }, { step: '交付 README 用户数据', status: 'in_progress' }]
+  plan()
+  state.plan = [{ step: '重新探索', status: 'in_progress' }]
+  plan(); plan()
+  expect(flow.deliveryReceipt()).toMatchObject({ previousPending: ['交付 README 用户数据'], files: ['core.js'] })
+  expect(flow.instructions('')).toContain('测试和构建')
+  expect(flow.instructions('')).not.toContain('用户数据')
+  expect(flow.ready()).toBe(false)
+  run('test', 1)
+  expect(flow.deliveryReceipt()).toBeUndefined()
+  run('test')
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'more.js' })
+  expect(flow.deliveryReceipt()).toBeUndefined()
+  expect(flow.instructions('')).not.toContain('测试和构建')
+})
