@@ -1,5 +1,9 @@
 # 艾特智绘工作台单 Key 与原生模型接入 Implementation Plan
 
+### 2026-12-27 · P07.5 模型与编程权限
+
+- [x] 真实网关验证 GPT-6 Astra 和 GPT-6.1 Sol 读取、编辑、运行测试及答复。仅体验版开放工具，保留账户与本机核心校验。见[模型与权限验收](../../workbench-p075.md)。P08 暂停。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 用户只保存一次本站 Key，模型菜单按当前配置的实际权限展示可用项，调用走已核验的原生线路，费用可追溯。

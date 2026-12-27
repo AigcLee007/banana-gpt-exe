@@ -7,10 +7,13 @@
 | 项目 | 最近一次核对结果 |
 | --- | --- |
 | 核对日期 | 2026-12-27，本地时间 |
-| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-verified\启动工作台.cmd`。已从中间版 p075-lean 正常切换到 `e990f28`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
-| 最新回归 | `workProgress.cjs`、`continuity.cjs` 和 `taskAgent.cjs` 处理重读、计划回退和文档阶段。最终 197 文件 2828 通过、3 跳过，连续性 27 项、原生核心 30 项、打包版 5 项通过。文档阶段追加修复仅离线验证。 |
-| 最新真实验收 | 第十二次，开发分支 `codex/workbench-v1` 上 `245d5db`。GPT-6.3 Astra 搜索、订单、库存各一次指令，独立功能及包含 README 和最终答复的完整交付均 3/3。见[第十二次验收](workbench-p075.md)。P08 继续暂停。 |
-| 本轮消耗 | 90/180 次，均 HTTP 200。输入 499305、输出 12280。收尾 31 次 115442 Token，比第十次下降 28.0%，平均 10.3 次仍超目标。密钥补充后预扣恢复，网关单位差额不能直接视为财务账单。入口已关闭。 |
+| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-permission\启动工作台.cmd`。从 p075-verified 正常切换到 `774dcf2`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
+| 最新真实验收 | `1c96040` 在体验版开放 GPT-6 Astra、GPT-6.1 Sol 的工具能力。独立小工程读、改、跑测试、答复和独立复验均通过。18/18 请求成功，输入 58216、输出 2050 Token。见[模型与权限验收](workbench-p075.md)。 |
+| 最新回归 | `774dcf2` 完成模型偏好、权限提示、切换撤权和小窗口菜单。构建通过，197 文件 2830 通过、3 跳过。Windows 包内 164 文件、核心和桌面 6 项通过。P08 继续暂停。 |
+| 前次体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-verified\启动工作台.cmd`。已从中间版 p075-lean 正常切换到 `e990f28`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
+| 前次回归 | `workProgress.cjs`、`continuity.cjs` 和 `taskAgent.cjs` 处理重读、计划回退和文档阶段。最终 197 文件 2828 通过、3 跳过，连续性 27 项、原生核心 30 项、打包版 5 项通过。文档阶段追加修复仅离线验证。 |
+| 三类工程验收 | 第十二次，开发分支 `codex/workbench-v1` 上 `245d5db`。GPT-6.3 Astra 搜索、订单、库存各一次指令，独立功能及包含 README 和最终答复的完整交付均 3/3。见[第十二次验收](workbench-p075.md)。P08 继续暂停。 |
+| 三类工程消耗 | 90/180 次，均 HTTP 200。输入 499305、输出 12280。收尾 31 次 115442 Token，比第十次下降 28.0%，平均 10.3 次仍超目标。密钥补充后预扣恢复，网关单位差额不能直接视为财务账单。入口已关闭。 |
 | 上轮体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-finish\启动工作台.cmd`。已关闭中间版并切换到 `3b6eadb`，沿用 PhaseTwo 资料，确认窗口响应。164 个文件、核心和打包版 5 项通过。未部署或正式发布。 |
 | 第十一次真实验收 | 第十一次，开发分支 `codex/workbench-v1` 上 `bbe3a2d`。GPT-6.3 Astra 各一次指令，独立功能 2/3，完整交付仅订单 1/3。搜索在界面修改前网关预扣失败，库存功能和文档完成但未收到最终答复。见[验收与回归](workbench-p075.md)。P08 继续暂停。 |
 | 第十一次消耗 | 79/180 次，78 次 HTTP 200、1 次 403，已报告输入 492916、输出 10847。订单收尾 4 次 22576 Token，库存收尾 11 次 68974 Token 未结束。已关闭入口，未重发，实扣未核实。 |
@@ -242,7 +245,7 @@
 
 ## 下一次开始
 
-继续 P07.5，暂停 P08。复核[第十二次验收](workbench-p075.md)后先跑 `npx vitest run src/workbench/runtime/continuity.test.ts` 和 `node --test scripts/workbench/codex-host.integration.mjs`。离线重放订单第 14–22 次及搜索第 36–49 次请求，验证已有测试结果和写入时序能否避免再次索要全文、查差异及退回计划。先保证 3/3 完整交付，再比较收尾 Token 与请求数。需新授权才能重开真实联测，剩余次数不沿用。
+继续 P07.5，暂停 P08。权限与模型回归可运行 `npx playwright test --config e2e/workbench/playwright.config.ts permission-models.spec.ts`。下一步仍需降低验证后重读与收尾消耗。复核[第十二次验收](workbench-p075.md)后先跑 `npx vitest run src/workbench/runtime/continuity.test.ts` 和 `node --test scripts/workbench/codex-host.integration.mjs`。离线重放订单第 14–22 次及搜索第 36–49 次请求，验证已有测试结果和写入时序能否避免再次索要全文、查差异及退回计划。先保证 3/3 完整交付，再比较收尾 Token 与请求数。需新授权才能重开真实联测，剩余次数不沿用。
 
 ### 更早的阶段记录
 
