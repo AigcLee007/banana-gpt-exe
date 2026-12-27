@@ -76,12 +76,16 @@ export function ApprovalDialog({ session, task, action, stop, step }: {
         <DiffLines change={action} />
         <p>允许后会写入所选项目。如果文件已变化，工作台会停止这次写入。可在「变更」中审阅和撤销。</p>
       </> : <>
-        <pre className="ats-command-line" dir="ltr">{commandText(action)}</pre>
+        <pre className="ats-command-line" dir="ltr">{displayedText(commandText(action))}</pre>
+        {action.hostAction ? <p className="ats-code-warn">本机真实项目中曾执行相同命令
+          {action.prior && '（' + new Date(action.prior.at).toLocaleString() + '）'}
+          {action.prior?.status === 'failed' ? '，退出码 ' + action.prior.exitCode : '，结果尚未确认'}。
+          上次可能已写入文件或产生费用。请先核实，再决定是否重新执行。</p> : <>
         <p>将在 Windows 隔离环境的项目副本里执行代码。复制 {action.files} 个文件
           {action.skipped ? `，另跳过 ${action.skipped} 个不可读文件` : ''}，限时 {action.timeoutMs / 1000} 秒。</p>
         <p>副本排除隐藏文件、链接、node_modules 和部分敏感文件。无网络授权，不写回原目录。
           {action.args[0] === '--test' && '测试文件在同一个进程内运行。'}仅运行你信任的项目。</p>
-        <small>固定 Node 参数 <code dir="ltr">--preserve-symlinks --preserve-symlinks-main</code>，输出上限 64 KiB。</small>
+        <small>固定 Node 参数 <code dir="ltr">--preserve-symlinks --preserve-symlinks-main</code>，输出上限 64 KiB。</small></>}
       </>}
       {action.local ? <p>本机手动操作，不向模型发送文件或输出，不产生模型费用。</p>
         : <p>模型将收到操作结果{action.kind === 'command' ? '和命令输出' : ''}。拒绝后模型可继续分析。

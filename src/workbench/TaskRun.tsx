@@ -53,6 +53,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       {state.recovery && <span>续接核对写入 {state.recovery.verified} 个文件
         {!!state.recovery.review && ` · ${state.recovery.review} 个需复核`}
         {!!state.recovery.more && ` · 另 ${state.recovery.more} 个写入前核对`}</span>}
+      {!!state.skippedCommands && <span>已跳过 {state.skippedCommands} 次重复命令</span>}
       {!!state.duplicates && <span>已跳过 {state.duplicates} 次重复修改</span>}
       {!!state.restored && <span>续接已核对 {state.restored} 处文件内容</span>}
       {state.budget && <>
@@ -85,6 +86,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
           <div>
             <div>{model} · {new Date(at).toLocaleString('zh-CN', { hour12: false })}</div>
             <div>{http ? `HTTP ${http}` : '未收到响应头'}{digest && <> · 编号摘要 <code>{digest}</code></>}</div>
+            {input === undefined && (paused || historical) && <div>用量未确认，可能已计费</div>}
             {input !== undefined && output !== undefined && <div>输入 {input} · 输出 {output} token</div>}
           </div>
         </li>)}

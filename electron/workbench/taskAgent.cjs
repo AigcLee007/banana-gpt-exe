@@ -31,7 +31,7 @@ function engine(route) {
   if (canUseTools(route)) return 'general'
 }
 
-function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo, confirmPolicy, projectAssets, confirmSite }) {
+function createTaskAgent({ scope, routes, selected, core, previewIds, authorize, confirmUndo, confirmPolicy, confirmCharge, projectAssets, confirmSite }) {
   const running = new WeakMap()
   // Workspace tool scopes end on task/account changes, even after switching back.
   const policies = new WeakMap()
@@ -327,7 +327,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       const budget = startBudget(job.budget, previous?.budget, model)
       if (budget) state.budget = budget
       if (previous?.readRefs && previous.readRefs.root === context?.files.rootId) state.readRefs = previous.readRefs
-      for (const field of ['compactions', 'contextSavedBytes', 'duplicates']) {
+      for (const field of ['compactions', 'contextSavedBytes', 'duplicates', 'skippedCommands']) {
         if (previous?.[field]) state[field] = previous[field]
       }
       const flow = continuity(state)
@@ -359,6 +359,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         },
         onUsage({ inputTokens, outputTokens }) {
           const entry = state.receipts.at(-1)
+          if (!entry || entry.input !== undefined) throw Error('TOOL_USAGE_UNKNOWN')
           entry.input = inputTokens - state.inputTokens
           entry.output = outputTokens - state.outputTokens
           settle(budget, entry.input, entry.output)
@@ -441,6 +442,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         config.execute = async (call, signal) => {
           const result = await execute(call, signal)
           flow.record(call, result)
+          if (['project_command', 'workspace_command'].includes(call.name) && result.skipped === true) {
+            state.skippedCommands = (state.skippedCommands ?? 0) + 1
+            save()
+          }
           if (call.name === 'edit_file' && result.skipped) {
             state.duplicates = (state.duplicates ?? 0) + 1
             save()
@@ -459,8 +464,17 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       runs.set(task, state.id)
       if (execution.code) sessions.set(state.id, execution)
       activeTasks++
-      let partial = '', savedAt = 0
+      let partial = '', savedAt = 0, started = false
       try {
+        const pending = previous?.receipts?.at(-1)
+        if (pending && pending.input === undefined) {
+          // Hold the task lock while asking. Declining must not replace the old checkpoint.
+          if (await confirmCharge?.({ index: pending.index, model, http: pending.http, digest: pending.digest }) !== true)
+            throw Error('CHARGE_NOT_CONFIRMED')
+          check()
+          if (storage.checkpoint(project, task)?.id !== previous.id) throw Error('TASK_CHANGED')
+        }
+        started = true
         save()
         const result = await this.submitAgentText({ localId, accountId, model, input }, text => {
           check()
@@ -489,7 +503,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         execution.transient = {}
         if ((mode !== 'chat' || context) && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
           throw Error('AGENT_TASK_SWITCHED')
-        if (!signal.aborted && state.status !== 'done') {
+        if (started && !signal.aborted && state.status !== 'done') {
           if (['TOOL_BUDGET', 'AGENT_BUDGET'].includes(error?.message) && !partial.trim() && !priorText.trim()) {
             check()
             const evidence = readOnly && lastRead

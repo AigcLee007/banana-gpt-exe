@@ -19,7 +19,14 @@ test('an interrupted edit survives a cold restart without writing the file twice
     try {
       await app.evaluate(({ dialog }, { root, restart }) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
-        Reflect.set(dialog, 'showMessageBox', async () => ({ response: 1, checkboxChecked: false }))
+        let warned = false
+        Reflect.set(dialog, 'showMessageBox', async (...params: { title?: string }[]) => {
+          if (params.at(-1)?.title === '核对上次请求费用' && !warned) {
+            warned = true
+            return { response: 0, checkboxChecked: false }
+          }
+          return { response: 1, checkboxChecked: false }
+        })
         const posts: boolean[] = []
         Reflect.set(globalThis, 'budgetPosts', posts)
         globalThis.fetch = async (url, init) => {
@@ -62,6 +69,9 @@ test('an interrupted edit survives a cold restart without writing the file twice
       await expect(access).toHaveText('完全访问')
       expect(await posts()).toEqual([])
       if (restart) {
+        await button('继续本轮').click()
+        await expect(page.getByText(/已保留进度，未发起新请求/).first()).toBeVisible()
+        expect(await posts()).toEqual([])
         await button('继续本轮').click()
         await expect(page.getByText('已核对写入记录。', { exact: true }).first()).toBeVisible({ timeout: 35000 })
         await expect(page.getByText(/已跳过 1 次重复修改/)).toBeVisible()

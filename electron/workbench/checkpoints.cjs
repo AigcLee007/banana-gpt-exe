@@ -66,17 +66,31 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     const normalize = s => s.replace(/\r\n?/g, '\n')
     return createHmac('sha256', ref).update(JSON.stringify([pathKey(path), normalize(find), normalize(replace)])).digest('hex')
   }
+  function commandKey({ hostAction, cwd, port, program, args }) {
+    return JSON.stringify([hostAction, pathKey(cwd === '.' ? '' : cwd || ''), port ?? 0, program, args])
+  }
+  function outcome(item) {
+    if (item.status !== 'done' || item.cancelled || item.timedOut || !Number.isInteger(item.exitCode)) return 'unknown'
+    return item.exitCode === 0 ? 'succeeded' : 'failed'
+  }
   function recovery(groupId, fresh = false) {
     const latest = new Map(), intents = new Set(), commands = []
+    const priorCommands = new Map()
+    let laterEdit = false
     // The review page is capped. Recovery must include edits older than that page.
     const rows = fresh ? [] : db.prepare('SELECT * FROM workspace_code WHERE ref=? ORDER BY rowid DESC').iterate(ref)
     for (const row of rows) {
       const item = unpack(row)
       if ((item.groupId ?? item.runId) !== groupId || item.local || item.status === 'skipped') continue
       if (item.kind === 'command') {
-        if (commands.length < 6) commands.push({ program: item.program, exitCode: item.exitCode, status: item.status })
+        const status = outcome(item)
+        if (commands.length < 6) commands.push({ program: item.program, action: item.hostAction, exitCode: item.exitCode, status })
+        if (['run', 'input'].includes(item.hostAction) && !priorCommands.has(commandKey(item))) {
+          priorCommands.set(commandKey(item), { status, laterEdit, exitCode: item.exitCode, at: item.at })
+        }
         continue
       }
+      laterEdit = true
       if (item.intent) intents.add(item.intent)
       if (item.kind !== 'edit' || latest.has(pathKey(item.path))) continue
       latest.set(pathKey(item.path), { path: item.path, status: item.status, version: item.afterVersion,
@@ -99,6 +113,30 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
       } catch { files.verify(); return 'unavailable' }
     }
     return {
+      recorded(command, result) {
+        if (!['run', 'input'].includes(command.hostAction)) return
+        const key = commandKey(command)
+        const status = outcome({ ...result, status: 'done' })
+        // Keep normal interactive commands and deliberate test loops usable.
+        if (command.hostAction === 'input' && !priorCommands.has(key)) return
+        if (status !== 'unknown' && !priorCommands.has(key) &&
+            !(command.program === 'git' && command.args[0] === 'commit')) return
+        priorCommands.set(key, { status, at: Date.now(), exitCode: result.exitCode, laterEdit: false })
+      },
+      command(command) {
+        const prior = priorCommands.get(commandKey(command))
+        if (!prior) return
+        // A historical exit code never establishes the current state of the checkout.
+        // Allow a fresh build/test after an edit, but never silently retry an uncertain write.
+        const { program, args } = command
+        const check = (program === 'git' && ['status', 'diff', 'log', 'show'].includes(args[0])) ||
+          (program === 'node' && ['--version', '--check'].includes(args[0]))
+        if (check) return
+        const rebuild = (program === 'node' && args[0] === '--test') ||
+          (['npm', 'pnpm', 'yarn'].includes(program) && ['build', 'test', 'lint', 'typecheck'].includes(args[args[0] === 'run' ? 1 : 0]))
+        if (rebuild && prior.status !== 'unknown' && (laterEdit || prior.laterEdit)) return
+        return { ...prior, skip: prior.status === 'succeeded' && command.hostAction === 'run' }
+      },
       async summary(signal) {
         const edits = []
         for (const file of latest.values()) {
@@ -117,6 +155,7 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
         return { skip: true, status }
       },
       updated(args, version) {
+        laterEdit = true
         intents.add(intent(args))
         latest.set(pathKey(args.path), { path: args.path, version, status: 'ready' })
       },

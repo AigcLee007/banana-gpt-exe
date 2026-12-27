@@ -208,3 +208,23 @@ it('reconciles an unacknowledged replacement from disk without granting undo or 
   await expect(guard.guard({ ...args, replace: 'different' })).resolves.toMatchObject({ confirm: true })
   await expect(reopened.recovery('next').guard(args)).resolves.toEqual({})
 })
+
+it.runIf(win)('matches prior host actions across call IDs, respecting cwd, uncertainty and subsequent edits', async () => {
+  const { open, edit } = await fixture()
+  const journal = open()
+  const cmd = { program: 'npm', args: ['run', 'build'], hostAction: 'run', cwd: '.', port: 0 }
+  const id = journal.beginCommand('one', 'first', cmd, 'group')
+  expect(open().recovery('group').command(cmd)).toMatchObject({ status: 'unknown', skip: false })
+  journal.finishCommand(id, { exitCode: 0 })
+  const prior = open().recovery('group')
+  expect(prior.command({ ...cmd, cwd: '' })).toMatchObject({ status: 'succeeded', skip: true })
+  expect(prior.command({ ...cmd, cwd: 'pkg' })).toBeUndefined()
+  expect(open().recovery('other').command(cmd)).toBeUndefined()
+  await journal.apply('one', 'edit', await edit('= 1', '= 2'), 'group')
+  expect(open().recovery('group').command(cmd)).toBeUndefined()
+  const git = { ...cmd, program: 'git', args: ['commit', '-m', 'once'] }
+  journal.finishCommand(journal.beginCommand('two', 'a', git, 'group'), { exitCode: 0, timedOut: true })
+  expect(open().recovery('group').command(git)).toMatchObject({ status: 'unknown', skip: false })
+  journal.finishCommand(journal.beginCommand('two', 'b', git, 'group'), { exitCode: 1 })
+  expect(open().recovery('group').command(git)).toMatchObject({ status: 'failed', skip: false })
+})

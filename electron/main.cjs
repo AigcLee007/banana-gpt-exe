@@ -74,6 +74,16 @@ function getConnection() {
     stopLocalCheck()
   }, folder: {
     userData: app.getPath('userData'),
+    async confirmCharge({ index, model, http, digest }) {
+      if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '核对上次请求费用', buttons: ['暂不继续', '已核对，发起新请求'], defaultId: 0, cancelId: 0,
+        message: '第 ' + index + ' 次请求没有完整用量回执，可能已经扣费。',
+        detail: (http ? 'HTTP ' + http : '未收到响应头') + (digest ? ' · 编号摘要 ' + digest : '') +
+          '\n请先核对本站账单。继续将使用 ' + model + ' 发起新的计费请求，无法撤销上次扣款。'
+      })
+      return response === 1
+    },
     async confirmSite({label,files}) {
       if (!mainWindow || mainWindow.isDestroyed()) throw Error('STALE_PROFILE')
       const {response}=await dialog.showMessageBox(mainWindow,{

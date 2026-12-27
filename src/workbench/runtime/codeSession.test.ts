@@ -61,7 +61,7 @@ async function setup(model = models[0], confirmPolicy = vi.fn(async (_options: o
       body.contents?.at(-1).parts[0]?.functionResponse?.response) ?? reply(model)
   }
   const confirmUndo = vi.fn(async (_options: object) => true)
-  const folder = { dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) },
+  const folder = { confirmCharge: async () => true, dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) },
     userData: join(base, 'state'), confirmUndo, confirmPolicy }
   const conn = createConnection({ vault, request, preview: true, folder })
   const { session } = conn.openWorkspace()

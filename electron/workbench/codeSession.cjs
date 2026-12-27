@@ -322,8 +322,12 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         if (JSON.stringify(args).includes(context.key)) throw Error('INVALID_PROJECT_COMMAND')
         policy.check()
         const { program, args: argv, action, port } = args
-        const recheck = await ask(id, 'shell', args, files.rootId, { kind: 'command', program, args: argv }, signal)
         const command = { program, args: argv, hostAction: action, port, cwd: args.cwd || '' }
+        const prior = recovery?.command(command)
+        if (prior?.skip) return [{ skipped: true, previousExitCode: prior.exitCode, previousAt: prior.at,
+          detail: '续接前相同命令已成功，本次未执行。历史退出码不代表当前状态，请读取产物或 Git 状态核实。' },
+          program + ' · 已跳过续接前成功的命令']
+        const recheck = await ask(id, 'shell', args, files.rootId, { kind: 'command', ...command, prior }, signal, !!prior)
         const commandId = journal.beginCommand(runId, id, command, groupId)
         const state = { ...command, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: state })
@@ -338,6 +342,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
               catch { closing.abort() }
             }, recheck, runId)
         } catch (error) {
+          recovery?.recorded(command, { exitCode: null })
           journal.finishCommand(commandId, { exitCode: null, stdout: '', stderr: errors[error.message] || '命令未完成',
             incomplete: true, summary: '本机命令未完成' })
           throw error
@@ -349,6 +354,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
           failed ? '启动失败，服务未就绪' : '本机服务已停止'
         const report = { ...result, summary, incomplete: failed || !!result.truncated }
         journal.finishCommand(commandId, report)
+        recovery?.recorded(command, report)
         current(signal)
         notify({})
         return [forModel(report), program + ' · ' + summary, failed]

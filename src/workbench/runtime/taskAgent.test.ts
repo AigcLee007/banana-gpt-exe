@@ -48,13 +48,14 @@ async function setup(preview = true, core?: object, verified?: object[]) {
     if (url.endsWith('/models')) return Response.json({ data: allowed.map(id => ({ id, protocol: 'untrusted' })) })
     return replies.shift() ?? new Response('', { status: 503 })
   })
-  const conn = createConnection({ vault, request, preview, core, verified })
+  const confirmCharge = vi.fn(async () => true)
+  const conn = createConnection({ vault, request, preview, core, verified, folder: { confirmCharge } })
   const { session } = conn.openWorkspace()
   const options = await conn.textOptions(session)
   const job = { accountId: options.accountId, localId: 'run', session, project: 'p', task: 't', model: models[1],
     mode: 'general', documents: false, resume: null, turn: 1 }
   const posts = () => request.mock.calls.filter(([, init]) => init.method === 'POST')
-  return { conn, job, options, data, replies, request, posts, allowed, store }
+  return { conn, confirmCharge, job, options, data, replies, request, posts, allowed, store }
 }
 it('keeps preview routes out of release, requires a trusted protocol and isolates the Codex engine', async () => {
   const release = await setup(false)
@@ -369,4 +370,23 @@ it('accepts only explicit supported GPT effort on task submissions', async () =>
   replies.push(Response.json({ output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '已完成' }] }] }))
   await conn.submitTask({ ...chat, effort: 'high' })
   expect(JSON.parse(String(posts()[0][1].body)).reasoning).toEqual({ effort: 'high' })
+})
+
+it('locks an unresolved bill across double clicks and preserves the checkpoint on cancellation', async () => {
+  const { conn, job, posts, confirmCharge, replies, store } = await setup()
+  await expect(conn.submitTask(job)).rejects.toThrow('AGENT_SERVICE_UNAVAILABLE')
+  const before = store().checkpoint('p', 't')
+  const next = { ...job, resume: before.id }
+  let finish!: (ok: boolean) => void
+  confirmCharge.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve }))
+  const pending = conn.submitTask(next)
+  await expect(conn.submitTask(next)).rejects.toThrow('STALE_PROFILE')
+  finish(false)
+  await expect(pending).rejects.toThrow('CHARGE_NOT_CONFIRMED')
+  expect(store().checkpoint('p', 't')).toEqual(before)
+  expect(posts()).toHaveLength(1)
+  replies.push(messages())
+  await conn.submitTask(next)
+  expect(posts()).toHaveLength(2)
+  expect(confirmCharge).toHaveBeenCalledTimes(2)
 })

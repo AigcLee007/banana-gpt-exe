@@ -45,7 +45,7 @@ export type CodeView = { selection: string } & (
 )
 export type CodeApproval = { runId: string; approvalId: string; expires: number; label: string; local?: boolean } & (
   ({ kind: 'edit'; path: string; created: boolean } & CodeDiff)
-  | { kind: 'command'; program: string; args: string[]; files: number; skipped: number; timeoutMs: number }
+  | { kind: 'command'; program: string; args: string[]; hostAction?: string; cwd?: string; prior?: { status: string; at: number; exitCode?: number | null }; files: number; skipped: number; timeoutMs: number }
 )
 export type LocalAction = { kind: 'test' | 'check' | 'script'; path: string }
   | { kind: 'edit'; path: string; version: string; text: string }
@@ -83,6 +83,7 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   contextSavedBytes?: number
   recovery?: { verified: number; review: number; more: number }
   duplicates?: number
+  skippedCommands?: number
   interrupted?: boolean
   disconnected?: boolean
   restored?: number
