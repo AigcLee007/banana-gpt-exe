@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto')
 const { isDeepStrictEqual } = require('node:util')
 const { compileTools, closing } = require('./general.cjs')
 
@@ -79,11 +80,11 @@ function createSession({ model, input, instructions, tools,
           raw.stream !== true || raw.store !== false ||
           !Array.isArray(raw.input)) invalid()
       if (outputs.size) {
-        for (const [id, output] of outputs) {
+        for (const [id, { echo }] of outputs) {
           const replies = raw.input.filter(x => x?.type === 'function_call_output' && x.call_id === id)
-          if (replies.length !== 1 || replies[0].output !== output) invalid()
+          if (replies.length !== 1 || replies[0].output !== echo) invalid()
         }
-        for (const [id, output] of outputs) {
+        for (const [id, { output }] of outputs) {
           history.push({ type: 'function_call_output', call_id: id, output })
         }
         outputs.clear()
@@ -158,9 +159,14 @@ function createSession({ model, input, instructions, tools,
       } catch { throw Error('BAD_TOOL_RESULT') }
       assertSafe?.(text)
       inflight.delete(id)
-      outputs.set(id, text)
+      // The native bridge echoes all prior results even after provider compaction.
+      // Validate a short receipt on that local hop. Only the host supplies model content.
+      const echo = Buffer.byteLength(text) > 128
+        ? 'workbench:' + createHash('sha256').update(id).update('\0').update(text).digest('hex')
+        : text
+      outputs.set(id, { output: text, echo })
       if (!pending.size && !inflight.size) requested = false
-      return { contentItems: [{ type: 'inputText', text }], success: true }
+      return { contentItems: [{ type: 'inputText', text: echo }], success: true }
     },
     result() {
       if (!complete || pending.size || inflight.size || outputs.size) invalid()

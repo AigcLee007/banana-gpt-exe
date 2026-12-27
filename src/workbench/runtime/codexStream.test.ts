@@ -130,3 +130,17 @@ it('keeps a complete final GPT answer, withholds tools and blocks calls on the r
     }
   }
 })
+
+it('verifies the native receipt without forwarding the digest in place of a large tool result', async () => {
+  const state = session()
+  state.request(local)
+  await relay(state, [end([call])])
+  state.take({ callId: call.call_id, tool: call.name, arguments: { i: 2 } })
+  const value = { text: '订单'.repeat(4000) }
+  const echo = state.reply(call.call_id, value).contentItems[0].text
+  expect(echo).toMatch(/^workbench:[a-f0-9]{64}$/)
+  const item = { type: 'function_call_output', call_id: call.call_id, output: echo }
+  expect(() => state.request({ ...local, input: [{ ...item, output: echo + '0' }] })).toThrow('BAD_AGENT_RESPONSE')
+  const next = state.request({ ...local, input: [item] })
+  expect(next.input.at(-1).output).toEqual(JSON.stringify(value))
+})

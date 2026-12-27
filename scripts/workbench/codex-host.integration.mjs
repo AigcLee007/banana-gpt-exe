@@ -358,7 +358,7 @@ async function hostFixture(t, prompt, respond) {
   fs.mkdirSync(root)
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 }))
   fs.mkdirSync(path.join(base, 'profile'))
-  const folder = { userData: path.join(base, 'profile'), confirmPolicy: async () => true,
+  const folder = { userData: path.join(base, 'profile'), confirmPolicy: async () => true, confirmCharge: async () => true,
     dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [root] }) } }
   const posts = []
   const request = async (_, init) => {
@@ -374,10 +374,16 @@ async function hostFixture(t, prompt, respond) {
   const frame = { windowId: 1, current: () => true }
   const token = await conn.codePolicy(session, 't', { policy: 'host', selection, accountId, model: job.model }, frame)
   const revoke = () => conn.codePolicy(session, 't', { revoke: token }, frame)
-  const submit = () => conn.submitTask({ session, accountId, localId: 'first', task: 't', project: 'p', turn: 1,
-    model: job.model, mode: 'codex', documents: false, resume: null, code: { selection, access: 'edit', token } },
-    undefined, undefined, frame)
-  return { root, submit, posts, token, revoke, review: () => conn.codeView(session, 't', { kind: 'review', selection }) }
+  const approvals = []
+  const submit = (resume = null) => conn.submitTask({ session, accountId, localId: resume ? 'next' : 'first', task: 't', project: 'p', turn: 1,
+    model: job.model, mode: 'codex', documents: false, resume, code: { selection, access: 'edit', token } },
+    undefined, ({ approval }) => {
+      if (!approval) return
+      approvals.push(approval)
+      const { runId, approvalId } = approval
+      conn.codeDecision(session, 't', { runId, approvalId, decision: 'decline' }, frame)
+    }, frame)
+  return { root, submit, approvals, posts, token, revoke, progress: () => conn.taskProgress(session, 't'), review: () => conn.codeView(session, 't', { kind: 'review', selection }) }
 }
 
 test('native Codex returns a real project command result only under host consent', windowsHost, async t => {
@@ -445,5 +451,69 @@ test('a failed build check can drive two versioned edits and a clean recheck', w
     assert.deepEqual(review.commands.map(c => c.exitCode).sort(), [0, 0, 0, 1])
     for (const name of ['core.js', 'cli.js'])
       assert.deepEqual(fs.readFileSync(file('dist/' + name)), fs.readFileSync(file(name)))
+  } finally { await fixture.revoke() }
+})
+
+for (const code of [0, 1]) test('native host prevents a repeated append after losing the next response, exit ' + code, windowsHost, async t => {
+  const fs = require('node:fs')
+  const { join } = require('node:path')
+  const fixture = await hostFixture(t, '写入一次记录', (_, n) => {
+    if (n === 2) throw new TypeError('offline')
+    if (n === 4) return completed(answer)
+    return completed({ ...call, id: 'fc_' + n, call_id: 'call_' + n, name: 'project_command',
+      arguments: JSON.stringify({ action: 'run', program: 'node', args: ['append.cjs'], port: 0 }) })
+  })
+  fs.writeFileSync(join(fixture.root, 'append.cjs'), "require('node:fs').appendFileSync('counter.txt', 'x'); process.exitCode = " + code)
+  try {
+    await assert.rejects(fixture.submit(), /AGENT_RESULT_UNKNOWN/)
+    const paused = fixture.progress()
+    assert.equal(paused.status, 'paused')
+    assert.equal((await fixture.review()).commands[0].exitCode, code)
+    await fixture.submit(paused.id)
+    assert.equal(fixture.approvals.length, code)
+    if (code) assert.equal(fixture.approvals[0].prior.status, 'failed')
+    else assert.equal(fixture.progress().skippedCommands, 1)
+    assert.equal(fs.readFileSync(join(fixture.root, 'counter.txt'), 'utf8'), 'x')
+    assert.equal((await fixture.review()).commands.length, 1)
+  } finally { await fixture.revoke() }
+})
+
+if (process.env.WORKBENCH_LARGE_FIXTURE === '1') test('offline large workspace: recover across 1024 reads and a repeated append', windowsHost, async t => {
+  const fs = require('node:fs')
+  const { join } = require('node:path')
+  const fixture = await hostFixture(t, '核对每批订单并仅记录一次基线', (_, n) => {
+    if (n === 514) throw new TypeError('lost response')
+    if (n === 1028) return completed(answer)
+    const baseline = n === 513 || n === 515
+    const page = n <= 512 ? n - 1 : n - 4
+    return completed({ ...call, id: 'fc_' + n, call_id: 'step_' + n,
+      name: baseline ? 'project_command' : 'read_file',
+      arguments: JSON.stringify(baseline ? { action: 'run', program: 'node', args: ['baseline.js'], port: 0 }
+        : { path: 'orders/' + page + '.json', offset: 0 }) })
+  })
+  try {
+    const generated = join(fixture.root, 'fixture')
+    require('node:child_process').execFileSync(process.execPath,
+      ['scripts/workbench/large-project-fixture.mjs', 'create', generated], { windowsHide: true })
+    for (const name of fs.readdirSync(generated)) fs.renameSync(join(generated, name), join(fixture.root, name))
+    await assert.rejects(fixture.submit(), /AGENT_RESULT_UNKNOWN/)
+    const paused = fixture.progress()
+    assert.equal(paused.status, 'paused')
+    assert.equal((await fixture.review()).commands[0].exitCode, 0)
+    await fixture.submit(paused.id)
+    assert.equal(fixture.progress().status, 'done')
+    assert.equal(fixture.progress().skippedCommands, 1)
+    assert.equal(fixture.posts.length, 1028)
+    const maxBytes = Math.max(...fixture.posts.map(post => Buffer.byteLength(JSON.stringify(post))))
+    const pages = new Set()
+    for (const post of fixture.posts) for (const row of post.input) {
+      if (row.type !== 'function_call_output') continue
+      const item = JSON.parse(row.output)
+      if (item.path && item.text) pages.add(item.path)
+    }
+    assert.equal(pages.size, 1024)
+    assert.ok(maxBytes < 128 * 1024)
+    assert.equal(fs.readFileSync(join(fixture.root, 'runs.txt'), 'utf8'), 'baseline\n')
+    t.diagnostic(JSON.stringify({ pages: pages.size, maxBytes, compactions: fixture.progress().compactions }))
   } finally { await fixture.revoke() }
 })
