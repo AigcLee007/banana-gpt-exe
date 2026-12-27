@@ -350,3 +350,27 @@ it('requires explicit documentation review and both prior checks, never reviving
   edit('src/code.js')
   expect(finish()).toBe(false)
 })
+
+it('reviews cross-file collection projections without persisting source or forwarding private fields', () => {
+  const state = { code: 'edit', plan: [], activity: [] }
+  const flow = continuity(state)
+  flow.observeWrite('adapter.ts', 'rows.map(({id, name, rates}) => ({ id, name, rate: rates.at(-1) }))', 'a')
+  flow.observeWrite('domain.js', `rows.push({ id, name, rates, currency, privateKey: 'sensitive' })`, 'b')
+  expect(flow.fieldCandidates()).toEqual([{ from: 'domain.js', to: 'adapter.ts', collection: 'rows', line: 1, missing: ['currency'] }])
+  expect(JSON.stringify(state)).not.toContain('sensitive')
+  flow.observeWrite('adapter.ts', 'rows.map(x => ({ id: x.id, name: x.name, currency: x.currency, rates: x.rates }))', 'c')
+  expect(flow.fieldCandidates()).toEqual([])
+  flow.observeWrite('adapter.ts', 'rows.map(x => ({ id: x.id, name: x.name }))', 'd')
+  flow.record({ name: 'read_file', args: { path: 'adapter.ts' } }, { version: 'changed', text: 'updated' })
+  expect(flow.fieldCandidates()).toEqual([])
+})
+
+it('skips dynamic projections, fixtures and invalid syntax and forgets superseded shapes', () => {
+  const review = load('../../../electron/workbench/fieldReview.cjs').fieldReview()
+  review.observe('a.cjs', 'rows.push({ id, name, count })', '1')
+  for (const [path, text] of [['tests/fixture.js', 'rows.map(r => ({ id, name }))'], ['b.ts', 'rows.map(r => ({ id, name, ...r }))'],
+    ['c.tsx', 'items.map(r => ({ id, name }))'], ['d.js', 'rows.map(r => ({ id, name }))']]) review.observe(path, text, '2')
+  expect(review.candidates()).toHaveLength(1)
+  review.observe('d.js', 'rows.map(', '3')
+  expect(review.candidates()).toEqual([])
+})

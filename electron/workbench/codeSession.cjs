@@ -196,7 +196,7 @@ function commandReport(result, range, testing) {
   return { ...result, ...range, ...(testing ? { tests } : {}), incomplete, summary: details.join(' · ') }
 }
 
-function createCodeSession({ context, access, policy, accountId, runId, groupId, recovery, frame, check, authorize, budget, notify, local = false }) {
+function createCodeSession({ observeWrite, context, access, policy, accountId, runId, groupId, recovery, frame, check, authorize, budget, notify, local = false }) {
   const { project, files, journal, key } = context
   const queue = createApprovals()
   const rejected = new Set()
@@ -315,6 +315,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         current(signal)
         const version = await journal.apply(runId, id, proposal, groupId, recheck, local, args)
         recovery?.updated(args, version)
+        observeWrite?.(args.path, proposal.after, version)
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
       }

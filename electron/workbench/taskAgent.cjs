@@ -420,7 +420,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         return [...input.slice(0, -1), { role: 'user', content: result.content }]
       }
       if (context && mode !== 'chat') execution.code = createCodeSession({
-        context, policy, recovery, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
+        observeWrite: flow.observeWrite, context, policy, recovery, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
         budget: () => !signal.aborted && (!budget || budget.spent + budget.uncertain <= budget.limit),
         authorize: signal => authorize(accountId, model, signal),
         notify(data) { check(); execution.transient = data; emit() },
@@ -443,11 +443,13 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         config.execute = async (call, signal) => {
           const result = await execute(call, signal)
           flow.record(call, result)
-          if (call.name === 'update_plan' && result.saved) {
+          if ((call.name === 'update_plan' && result.saved) || ['project_command', 'workspace_command'].includes(call.name)) {
             const delivery = flow.deliveryReceipt()
             if (delivery) result.delivery = delivery
           }
           if (call.name === 'edit_file' && result.applied) {
+            const review = flow.fieldCandidates()
+            if (review?.length) result.fieldReview = review
             const evidence = flow.documentReceipt()
             if (evidence) result.documentReview = evidence
           }

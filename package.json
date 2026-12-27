@@ -26,6 +26,7 @@
     "desktop:dist:mac:x64": "npm run build && npm run workbench:prepare -- darwin-x64 && cross-env AITTCO_CORE_TARGET=darwin-x64 electron-builder --config build/desktop-updates.cjs --mac dmg --x64 --publish never"
   },
   "dependencies": {
+    "@babel/parser": "7.29.2",
     "@fal-ai/client": "^1.10.0",
     "@streamdown/math": "^1.0.2",
     "ajv": "6.15.0",
