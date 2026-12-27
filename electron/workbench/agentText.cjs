@@ -129,7 +129,7 @@ function createAgentText(request, selection) {
         const models = await fetchModels(key, request, requestSignal)
         check()
         if (!models.some(item => item.id === model)) throw Error('MODEL_UNAVAILABLE')
-        toolConfig?.onRequest?.(provider.body)
+        const requestId = toolConfig?.onRequest?.(provider.body)
         body = JSON.stringify(provider.body)
         if (toolConfig && (Buffer.byteLength(body) > 1024 * 1024 || body.includes(key))) throw Error('CONTEXT_LIMIT')
         check()
@@ -138,7 +138,8 @@ function createAgentText(request, selection) {
         try {
           response = await request(origin + provider.path, {
             method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: requestSignal,
-            headers: { ...provider.headers, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+            headers: { ...provider.headers, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json',
+              ...(typeof requestId === 'string' && { 'X-Workbench-Request-Id': requestId }) },
             body,
           })
         } catch { throw Error('AGENT_RESULT_UNKNOWN') }

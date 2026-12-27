@@ -118,3 +118,67 @@ test('local settlement survives restart and cannot release another request or re
     fresh.close()
   }
 })
+
+test('Responses streams reserve once, survive restart and require a matching upstream billing reference', async t => {
+  const { createHash } = await import('node:crypto')
+  const hash = s => createHash('sha256').update(s).digest('hex')
+  const dir = mkdtempSync(join(tmpdir(), 'response-billing-'))
+  const filename = join(dir, 'holds.sqlite')
+  const auth = 'Bearer test-payment-only'
+  const servers = []
+  let calls = 0
+  async function start(textHold) {
+    const service = billingService({ filename, upstream: 'https://example.invalid', limit: 24,
+      imageHold: 3, videoHold: 6, textHold, transport: async (url, { headers }) => {
+        assert.equal(url.pathname, '/v1/responses')
+        calls++
+        if (headers['x-workbench-request-id'] === 'lost') throw Error('lost')
+        return new Response('data: hello\n\n', { headers: { 'content-type': 'text/event-stream',
+          'x-request-id': 'verified-upstream-001', 'set-cookie': 'private' } })
+      } })
+    servers.push(service)
+    service.listen(0, '127.0.0.1')
+    await once(service, 'listening')
+    return 'http://127.0.0.1:' + service.address().port + '/v1/responses'
+  }
+  async function stop() {
+    for (const service of servers.splice(0)) await new Promise(resolve => service.close(resolve))
+  }
+  t.after(async () => { await stop(); rmSync(dir, { recursive: true, force: true }) })
+  const post = (url, id, body = '{"input":"private-text"}') => fetch(url, { method: 'POST', body,
+    headers: { authorization: auth, 'content-type': 'application/json', 'x-workbench-request-id': id } })
+  assert.equal((await post(await start(), 'same')).status, 404)
+  const a = await start(12), b = await start(12)
+  const pair = await Promise.all([post(a, 'same'), post(b, 'same')])
+  assert.deepEqual(pair.map(r => r.status).sort(), [200, 409])
+  const ok = pair.find(r => r.ok)
+  assert.equal(ok.headers.get('x-request-id'), 'verified-upstream-001')
+  assert.equal(ok.headers.get('set-cookie'), null)
+  assert.equal(await ok.text(), 'data: hello\n\n')
+  assert.equal((await post(a, 'same', '{}')).status, 409)
+  assert.equal((await post(a, 'lost')).status, 503)
+  await stop()
+  for (const value of ['private-text', auth, 'verified-upstream-001']) assert.ok(!readFileSync(filename).includes(value))
+  const c = await start(12)
+  assert.equal((await post(c, 'lost')).status, 409)
+  assert.equal((await post(c, 'same')).status, 409)
+  assert.equal((await post(c, 'over')).status, 402)
+  assert.equal(calls, 2)
+  const principal = hash(auth), request = hash('same'), upstream = hash('verified-upstream-001')
+  const settle = patch => settleReceipt(filename, [JSON.stringify({ principal, request, receipt: 'receipt-ok', actual: 4, ...patch })])
+  await assert.rejects(settle({}))
+  await assert.rejects(settle({ upstream: hash('other') }))
+  await assert.rejects(settle({ request: hash('lost'), upstream }))
+  assert.equal(await settle({ upstream }), true)
+  assert.equal(await settle({ upstream }), false)
+  await assert.rejects(settle({ upstream, actual: 0 }))
+  const db = ledger(filename)
+  try {
+    const row = db.audit(principal, request)
+    assert.equal(row.actual, 4)
+    assert.equal(row.held, 12)
+    assert.equal(row.upstream, upstream)
+    assert.equal(db.audit(principal, hash('lost')).actual, null)
+    assert.equal(db.audit(hash('other'), request), null)
+  } finally { db.close() }
+})

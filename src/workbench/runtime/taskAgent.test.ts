@@ -214,6 +214,9 @@ it('uses the dedicated Codex host only with a verified resource and forwards onl
   expect(run).toHaveBeenCalledOnce()
   expect(JSON.stringify(run.mock.calls)).not.toContain(key)
   expect(posts()[0][0]).toBe('https://vip.aittco.com/v1/responses')
+  const ref = new Headers(posts()[0][1].headers).get('x-workbench-request-id')
+  expect(ref).toBe(conn.taskProgress(job.session, job.task).id + '_1')
+  expect(String(posts()[0][1].body)).not.toContain(ref)
   expect(conn.taskProgress(job.session, job.task).receipts[0]).toMatchObject({ digest: receiptDigest, http: 200 })
 })
 

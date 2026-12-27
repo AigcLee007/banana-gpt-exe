@@ -21,12 +21,13 @@ export async function settleReceipt(filename, stream) {
     !digest(record.request) ||
     typeof record.receipt !== 'string' ||
     !/^[!-~]{1,256}$/.test(record.receipt) ||
-    Object.keys(record).length !== 4
+    (record.upstream !== undefined && !digest(record.upstream)) ||
+    Object.keys(record).length !== (record.upstream === undefined ? 4 : 5)
   )
     throw Error('invalid record')
   const db = ledger(filename)
   try {
-    return db.settle(record.principal, record.request, record.receipt, record.actual)
+    return db.settle(record.principal, record.request, record.receipt, record.actual, record.upstream)
   } finally {
     db.close()
   }

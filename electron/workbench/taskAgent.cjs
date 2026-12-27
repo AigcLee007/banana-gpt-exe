@@ -352,6 +352,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           const index = (state.priorRequests ?? 0) + state.requests
           state.receipts = [...state.receipts.slice(-31), { index, at: Date.now(), model }]
           save()
+          // Stable for this physical POST; a new model turn has its own index.
+          if (route.protocol === 'responses') return state.id + '_' + index
         },
         onResponse(receipt) {
           Object.assign(state.receipts.at(-1), receipt)
