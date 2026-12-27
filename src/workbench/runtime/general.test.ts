@@ -334,18 +334,20 @@ it.each([['TIMEOUT', '超时'], ['AGENT_SERVICE_UNAVAILABLE', '503'], ['AGENT_GA
   } finally { vi.unstubAllGlobals() }
 })
 
-it('flushes a short visible partial response even when the agent disconnects within one render frame', async () => {
+it.each([['AGENT_INCOMPLETE', '未完整返回'], ['AGENT_RESULT_UNKNOWN', '未能确认'], ['NETWORK_ERROR', '未能确认'],
+  ['AGENT_SERVICE_UNAVAILABLE', '503'], ['QUOTA_HOLD_FAILED', '预扣额度']])(
+  'flushes a short visible response when %s arrives within one render frame', async (code, hint) => {
   const { sendTask } = await import('../../lib/nativeAgent')
   const submitTask = vi.fn(async (_job, publish) => {
     publish('此处已核对')
-    throw Error('AGENT_INCOMPLETE')
+    throw Error(`IPC: ${code}`)
   })
   const delta = vi.fn()
   vi.stubGlobal('window', { workbench: { submitTask } })
   try {
     await expect(sendTask({ accountId: 'a', model: 'route', mode: 'general', turn: 1, documents: false,
       project: 'p', task: 't', session: 's', resume: null }, new AbortController().signal, delta, vi.fn()))
-      .rejects.toThrow('未完整返回')
+      .rejects.toThrow(hint)
     expect(delta.mock.calls).toEqual([['此处已核对']])
   } finally { vi.unstubAllGlobals() }
 })

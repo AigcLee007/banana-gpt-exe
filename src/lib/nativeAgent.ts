@@ -100,7 +100,10 @@ async function streamText(signal: AbortSignal, onDelta: (text: string) => void,
     return { text, images: [], outputItems: [] }
   } catch (error) {
     const code = String(error).split(': ').pop()
-    if (['AGENT_INCOMPLETE', 'TOOL_BUDGET', 'AGENT_BUDGET', 'TIMEOUT'].includes(code ?? '') && buffer) flush()
+    // A local progress report can arrive immediately before the rejected IPC
+    // response. Deliver the buffered text before finally clears the frame timer.
+    if (buffer && ['AGENT_INCOMPLETE', 'TOOL_BUDGET', 'AGENT_BUDGET', 'TIMEOUT', 'AGENT_RESULT_UNKNOWN',
+      'NETWORK_ERROR', 'AGENT_SERVICE_UNAVAILABLE', 'QUOTA_HOLD_FAILED'].includes(code ?? '')) flush()
     if (code === 'CODEX_UNAVAILABLE') throw new ModelSelectionError(taskErrors.get(code))
     if (code && taskErrors.has(code)) throw Error(taskErrors.get(code))
     if (code === 'AGENT_INTERRUPTED') throw Error(AGENT_INTERRUPTED_MESSAGE)

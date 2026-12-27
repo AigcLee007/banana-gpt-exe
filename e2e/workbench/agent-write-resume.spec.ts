@@ -69,6 +69,7 @@ test('an interrupted edit survives a cold restart without writing the file twice
       await expect(access).toHaveText('完全访问')
       expect(await posts()).toEqual([])
       if (restart) {
+        await expect(page.getByText(/本地阶段记录/).first()).toBeVisible()
         await button('继续本轮').click()
         await expect(page.getByText(/已保留进度，未发起新请求/).first()).toBeVisible()
         expect(await posts()).toEqual([])
@@ -83,6 +84,8 @@ test('an interrupted edit survives a cold restart without writing the file twice
         await editor.press('Enter')
         await expect(button('继续本轮')).toBeVisible({ timeout: 35000 })
         await expect(page.getByText(/已保存进度，未自动重发/)).toBeVisible()
+        await expect(page.getByText(/本地阶段记录/).first()).toBeVisible()
+        await expect(page.getByText(/写入记录 · created\.js/).first()).toBeVisible()
         modified = statSync(file, { bigint: true }).mtimeNs
       }
       await expect(page.getByText(/写入 1 次 · 命令正常退出 0 项/).first()).toBeVisible()
