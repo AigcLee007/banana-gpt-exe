@@ -212,6 +212,15 @@ it.each(['读一下 sum.js', '你好', '不要读取项目文件，直接回答'
   else expect(body.input).toEqual([{ role: 'user', content: prompt }])
 })
 
+it('keeps authorized editing tools when only external network access is excluded', async () => {
+  const { conn, session, data, job, frame, bodies } = await setup()
+  data.tasks[0].turns[0].prompt = '修复项目，只能在当前项目工作，不访问外网或上级目录，不安装任何依赖。'
+  conn.saveWorkspace(session, data)
+  await conn.submitTask(job, undefined, undefined, frame)
+  expect(bodies[0]).toContain('edit_file')
+  expect(bodies[0]).toContain('read_file')
+})
+
 it.each(['不要读取本地项目，先聊聊需求', '这轮不用看文件夹', 'Do not inspect the repo'])(
   'withholds project tools and excerpts for this request only when the user asks %s', async prompt => {
     const { conn, session, data, job, frame, bodies, root, store, view } = await setup()

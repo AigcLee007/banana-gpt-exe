@@ -5,7 +5,9 @@ const { safePath } = require('./tools/files.cjs')
 const overview = /项目(?!管理|风险|计划|资料|预算|排期)|仓库|代码库|源码|目录结构|文件夹|入口文件|技术栈|启动方式|怎么(?:运行|启动)|看看代码|代码结构|\b(?:project|repo(?:sitory)?|codebase|source code|directory structure)\b/i
 // Match an explicit instruction about reading, including one at the end of
 // a long request. “不要修改，只读取” asks for read access.
-const skipRead = /(?:不要|不用|无需|禁止|(?<![分特识辨区差类个])别|不允许|不需要|不)(?:再|去|先|自动|直接|继续|主动|尝试|帮我|\s){0,6}(?:读|看|查看|查阅|查询|搜索|检索|访问|扫描|打开)/
+// An explicit external-network restriction can coexist with permission to use
+// the selected project. Keep compound or ambiguous file restrictions closed.
+const skipRead = /(?:不要|不用|无需|禁止|(?<![分特识辨区差类个])别|不允许|不需要|不)(?:再|去|先|自动|直接|继续|主动|尝试|帮我|\s){0,6}(?:读|看|查看|查阅|查询|搜索|检索|访问(?![ \t]*(?:外网|互联网|公网)(?:(?:或|和)上级目录)?(?=[，。；！？,;!?\n]|$))|扫描|打开)/
 const skipSend = /(?:不要|不用|无需|禁止|别|不允许|不需要|不)(?:(?:把|将)[^，。！？,\n]{1,18}|向模型|给模型)?(?:发给|发送|上传|外发)/
 const skipEnglish = /\b(?:do not|don['’]t|never|without)\s+(?:read(?:ing)?|access(?:ing)?|inspect(?:ing)?|open(?:ing)?|scan(?:ning)?|search(?:ing)?)\b/i
 const skipsProject = prompt => skipRead.test(prompt) || skipSend.test(prompt) || skipEnglish.test(prompt)
