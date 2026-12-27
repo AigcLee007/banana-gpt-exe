@@ -375,16 +375,16 @@ async function hostFixture(t, prompt, respond) {
   const frame = { windowId: 1, current: () => true }
   const token = await conn.codePolicy(session, 't', { policy: 'host', selection, accountId, model: job.model }, frame)
   const revoke = () => conn.codePolicy(session, 't', { revoke: token }, frame)
-  const approvals = []
+  const approvals = [], published = []
   const submit = (resume = null) => conn.submitTask({ session, accountId, localId: resume ? 'next' : 'first', task: 't', project: 'p', turn: 1,
     model: job.model, mode: 'codex', documents: false, resume, code: { selection, access: 'edit', token } },
-    undefined, ({ approval }) => {
+    text => published.push(text), ({ approval }) => {
       if (!approval) return
       approvals.push(approval)
       const { runId, approvalId } = approval
       conn.codeDecision(session, 't', { runId, approvalId, decision: 'decline' }, frame)
     }, frame)
-  return { root, submit, approvals, posts, token, revoke, progress: () => conn.taskProgress(session, 't'), review: () => conn.codeView(session, 't', { kind: 'review', selection }) }
+  return { root, submit, approvals, posts, published, token, revoke, progress: () => conn.taskProgress(session, 't'), review: () => conn.codeView(session, 't', { kind: 'review', selection }) }
 }
 
 test('native Codex returns a real project command result only under host consent', windowsHost, async t => {
@@ -629,8 +629,50 @@ test('plan rollback after actual npm checks reports pending work without auto-co
     await fixture.submit()
     const post = fixture.posts.at(-1)
     const result = JSON.parse(post.input.find(item => item.type === 'function_call_output' && item.call_id === 'review_5').output)
+    assert.equal(result.saved, false)
+    assert.deepEqual(fixture.progress().plan.at(-1), todo)
     assert.deepEqual(result.delivery, { exitZero: ['test', 'build'], files: ['sum.test.cjs'], previousPending: [todo.step] })
     assert.ok(post.tools.some(t => t.name === 'edit_file'))
     assert.match(post.instructions, /测试和构建/)
+  } finally { await fixture.revoke() }
+})
+
+for (const interrupted of [false, true]) test(`verified edits survive replanning and documentation before ${interrupted ? 'quota pause' : 'delivery'}`, windowsHost, async t => {
+  const fs = require('node:fs'), { join } = require('node:path')
+  const plan = (status, review = 'normal') => ['update_plan', { review, steps: [
+    { step: '编写测试并构建', status: 'completed' }, { step: '说明验证范围', status },
+  ] }]
+  const edit = (path, replace) => ['edit_file', { path, version: 'new', find: '', replace }]
+  const run = args => ['project_command', { action: 'run', program: 'npm', args, port: 0 }]
+  const steps = [edit('sum.test.cjs', "require('node:test')('sum', () => require('node:assert').equal(1 + 1, 2))"),
+    run(['test']), run(['run', 'build']), plan('in_progress'),
+    ['update_plan', { steps: [{ step: '重新读源码', status: 'in_progress' }] }],
+    plan('completed'), edit('README.md', 'npm test and npm run build ran before this document.'), plan('completed', 'docs_only')]
+  const fixture = await hostFixture(t, '编写测试，运行测试和构建，写 README.md 并汇报', (_, n) => {
+    if (n > steps.length) return interrupted ? Response.json({ error: { code: 'pre_consume_token_quota_failed' } }, { status: 403 }) : completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'delivery_' + n, arguments: JSON.stringify(args) })
+  })
+  fs.writeFileSync(join(fixture.root, 'package.json'), JSON.stringify({
+    scripts: { test: 'node --test sum.test.cjs', build: 'node --check sum.test.cjs' },
+  }))
+  try {
+    if (interrupted) await assert.rejects(fixture.submit(), /QUOTA_HOLD_FAILED/)
+    else await fixture.submit()
+    assert.equal(fixture.posts.length, 9)
+    assert.match(fixture.posts[5].input[0].content, /说明验证范围/)
+    assert.ok(fixture.posts[6].tools.some(t => t.name === 'edit_file'))
+    assert.match(fixture.posts[6].instructions, /README/)
+    assert.equal(fixture.posts[8].tools, undefined)
+    assert.match(fixture.posts[8].input[0].content, /beforeDocs/)
+    assert.match(fs.readFileSync(join(fixture.root, 'README.md'), 'utf8'), /npm test/)
+    assert.equal((await fixture.review()).commands.length, 2)
+    assert.equal(fixture.progress().work.exits, 0)
+    assert.equal(fixture.progress().status, interrupted ? 'paused' : 'done')
+    if (interrupted) {
+      assert.match(fixture.published.join(''), /sum.test.cjs.*README.md/s)
+      assert.match(fixture.published.join(''), /文档修改前/)
+      assert.equal(fixture.progress().receipts.at(-1).http, 403)
+    }
   } finally { await fixture.revoke() }
 })

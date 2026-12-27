@@ -330,7 +330,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       for (const field of ['compactions', 'contextSavedBytes', 'duplicates', 'skippedCommands']) {
         if (previous?.[field]) state[field] = previous[field]
       }
-      const flow = continuity(state, recovery && previous?.codeRoot === context.files.rootId ? previous.workMemory : undefined)
+      const flow = continuity(state, recovery && previous?.codeRoot === context.files.rootId ? previous.workMemory : undefined, last.prompt)
       function emit() { progress({ ...view(state, true), ...(policy && { approvalPolicy: policy.mode }), ...execution.transient }) }
       function save(notify = true) {
         check()
@@ -426,7 +426,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         notify(data) { check(); execution.transient = data; emit() },
       })
       if (mode !== 'chat') Object.assign(config, createTaskTools({
-        turns, code: execution.code,
+        turns, code: execution.code, reviewPlan: state.code === 'edit' ? flow.reviewPlan : undefined,
         documents: job.documents ? action => {
           check()
           return storage.documents(project, task, action)
@@ -512,21 +512,25 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         if ((mode !== 'chat' || context) && signal.aborted && !lifetime.aborted && signal.reason === 'task-change')
           throw Error('AGENT_TASK_SWITCHED')
         if (started && !signal.aborted && state.status !== 'done') {
-          if (['TOOL_BUDGET', 'AGENT_BUDGET'].includes(error?.message) && !partial.trim() && !priorText.trim()) {
+          const disconnected = ['AGENT_RESULT_UNKNOWN', 'TIMEOUT', 'AGENT_INCOMPLETE', 'NETWORK_ERROR', 'AGENT_SERVICE_UNAVAILABLE'].includes(error?.message)
+          const budgetStop = ['TOOL_BUDGET', 'AGENT_BUDGET'].includes(error?.message)
+          const report = flow.pauseReport()
+          if ((budgetStop || (report.length && (disconnected || error?.message === 'QUOTA_HOLD_FAILED'))) &&
+              !partial.trim() && !priorText.trim()) {
             check()
-            const evidence = readOnly && lastRead
+            const evidence = report.length ? report : readOnly && lastRead
               ? [lastRead.path, lastRead.text.slice(0, 1200).toWellFormed()]
               : state.activity.filter(row => !row.failed && row.name !== 'update_plan')
                 .slice(-6).map(row => [row.file, row.detail].filter(Boolean).join(' · '))
             if (evidence.length) {
-              partial = '模型未完成总结。以下是本机已核实的摘录或操作结果，未追加请求。\n\n' +
+              partial = (report.length ? '任务已暂停，模型未完成总结。以下为本地阶段记录，未确认全部交付，未追加请求。\n\n' :
+                '模型未完成总结。以下是本机已核实的摘录或操作结果，未追加请求。\n\n') +
                 evidence.join('\n').split(/\r?\n/).map(line => '    ' + line).join('\n')
               if (partial.includes(key)) throw Error('BAD_AGENT_RESPONSE')
               publish(partial)
             }
           }
-          if (['AGENT_RESULT_UNKNOWN', 'TIMEOUT', 'AGENT_INCOMPLETE', 'NETWORK_ERROR', 'AGENT_SERVICE_UNAVAILABLE'].includes(error?.message))
-            state.disconnected = true
+          if (disconnected) state.disconnected = true
           state.status = 'paused'
           state.partial = localReply(partial.trim() ? partial : priorText)
           save()

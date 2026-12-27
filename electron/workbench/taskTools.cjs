@@ -58,8 +58,14 @@ function match(matches, source, text, query) {
 }
 
 // Only the main process can supply a code session for a specific directory.
-function createTaskTools({ turns, documents, code, record }) {
+function createTaskTools({ turns, documents, code, record, reviewPlan }) {
   const tools = [...standard, ...(documents ? library : []), ...(code?.tools ?? [])]
+  if (reviewPlan) {
+    const index = tools.findIndex(t => t.name === 'update_plan')
+    const plan = tools[index] = structuredClone(tools[index])
+    plan.parameters.properties.review = { type: 'string', enum: ['normal', 'reopen', 'verified', 'docs_only'],
+      description: '通常用 normal。确认需重新规划用 reopen。已核对 README 无需补写用 verified。仅当测试和构建后只改说明文档、文档不影响验证且用户未要求复验时，用 docs_only 完成计划。' }
+  }
   const validators = compileTools(tools)
   const list = () => documents({ kind: 'list' }).map(({ ref, name, length }) => ({ ref, name, length }))
   const read = ref => documents({ kind: 'read', ref })
@@ -84,6 +90,8 @@ function createTaskTools({ turns, documents, code, record }) {
       case 'update_plan': {
         if (args.steps.filter(s => s.status === 'in_progress').length > 1)
           return respond({ error: '同时最多进行一步，请修正计划。' }, '计划待修正')
+        const retained = reviewPlan?.(args)
+        if (retained) return respond(retained, '保留已验证计划，待核对交付项')
         const count = args.steps.filter(s => s.status === 'completed').length
         return respond({ saved: true, completed: count }, `已完成 ${count}/${args.steps.length} 步`, args.steps)
       }

@@ -657,6 +657,10 @@ it.runIf(win).each([false, true])('does not reapply an insertion after network l
   await expect(submit(p => { decide(p) })).rejects.toThrow('AGENT_RESULT_UNKNOWN')
   const paused = conn.taskProgress(session, 't')
   expect(paused).toMatchObject({ status: 'paused', disconnected: true })
+  const report = store().checkpoint('p', 't').partial
+  expect(report).toContain('本地阶段记录')
+  expect(report).toContain(path)
+  expect(report).not.toContain('// user edit')
   expect(paused).not.toHaveProperty('codeRoot')
   const written = readFileSync(join(root, path), 'utf8')
   expect(written.match(/once/g)).toHaveLength(1)

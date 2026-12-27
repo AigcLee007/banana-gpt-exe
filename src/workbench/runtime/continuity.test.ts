@@ -311,3 +311,42 @@ it('keeps the pending delivery visible when replanning after test and build, wit
   expect(flow.deliveryReceipt()).toBeUndefined()
   expect(flow.instructions('')).not.toContain('测试和构建')
 })
+
+it('keeps checked work on equal-count plan replacement and allows an explicit reopening', () => {
+  const state = { code: 'edit', plan: [{ step: '实现', status: 'completed' }, { step: '说明', status: 'pending' }] }
+  const flow = continuity(state)
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'a.js' })
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  const steps = [state.plan[0], { step: '重新盘点', status: 'pending' }]
+  expect(flow.reviewPlan({ steps })).toMatchObject({ saved: false, delivery: { previousPending: ['说明'] } })
+  expect(flow.reviewPlan({ steps, review: 'reopen' })).toBeUndefined()
+  expect(flow.reviewPlan({ steps: state.plan.map(p => ({ ...p, status: 'completed' })) })).toBeUndefined()
+  flow.record({ name: 'project_command', args: { action: 'run', program: 'npm', args: ['test'] } }, { exitCode: 1 })
+  expect(flow.reviewPlan({ steps })).toBeUndefined()
+})
+
+it('requires explicit documentation review and both prior checks, never reviving historical checks', () => {
+  const state = { code: 'edit', plan: [{ step: '交付', status: 'completed' }] }
+  const flow = continuity(state, undefined, '写 README.md 并汇报')
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: {} }, { applied: true, path })
+  const finish = (review = 'docs_only') => {
+    flow.record({ name: 'update_plan', args: { review } }, { saved: true })
+    return flow.ready()
+  }
+  edit('core.js')
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  expect(flow.reviewPlan({ steps: state.plan })).toMatchObject({ saved: false })
+  expect(flow.reviewPlan({ steps: state.plan, review: 'verified' })).toBeUndefined()
+  expect(finish('normal')).toBe(false)
+  edit('README.md')
+  expect(finish('normal')).toBe(false)
+  expect(finish()).toBe(true)
+  expect(state).toMatchObject({ work: { exits: 0, stale: 2 } })
+  const resumed = continuity(state, Reflect.get(state, 'workMemory'))
+  resumed.record({ name: 'update_plan', args: { review: 'docs_only' } }, { saved: true })
+  expect(resumed.ready()).toBe(false)
+  edit('src/code.js')
+  expect(finish()).toBe(false)
+})
