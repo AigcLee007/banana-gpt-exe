@@ -349,3 +349,15 @@ it('flushes a short visible partial response even when the agent disconnects wit
     expect(delta.mock.calls).toEqual([['此处已核对']])
   } finally { vi.unstubAllGlobals() }
 })
+
+it.each([
+  ['pre_consume_token_quota_failed', 'QUOTA_HOLD_FAILED'],
+  ['other', 'FORBIDDEN'],
+])('classifies a 403 by exact quota code without leaking the message or retrying (%s)', async (code, expected) => {
+  const { conn, job, request, scope } = await setup('responses', true)
+  const options = config(scope)
+  authorize(request, Response.json({ error: { code, message: 'private pre_consume_token_quota_failed' } }, { status: 403 }))
+  await expect(conn.submitAgentText(job, undefined, options)).rejects.toThrow(new RegExp(`^${expected}$`))
+  expect(request.mock.calls.filter(([, init]) => init.method === 'POST')).toHaveLength(1)
+  expect(options.execute).not.toHaveBeenCalled()
+})

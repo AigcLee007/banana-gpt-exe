@@ -150,7 +150,11 @@ function createAgentText(request, selection) {
           throw error
         }
         if (!response.ok || response.redirected) {
-          await response.body?.cancel().catch(() => {})
+          if (response.status === 403 && !response.redirected && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json') {
+            // Only recognize an exact machine code. Never forward the gateway's message or retry.
+            const data = await readJson(response, requestSignal, 'FORBIDDEN')
+            if (data?.error?.code === 'pre_consume_token_quota_failed') throw Error('QUOTA_HOLD_FAILED')
+          } else await response.body?.cancel().catch(() => {})
           throw Error(httpError(response.status))
         }
         return response

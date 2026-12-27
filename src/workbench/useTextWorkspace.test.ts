@@ -439,3 +439,14 @@ it('pins and archives a whole project without changing individual archive flags 
   expect(submitAgentText).not.toHaveBeenCalled()
   act(() => root.unmount())
 })
+
+it('keeps the model selected after a failed gateway quota hold', async () => {
+  const { root, submitAgentText } = await mount()
+  const onUnavailable = vi.fn()
+  await act(async () => state.draft('请核对'))
+  submitAgentText.mockRejectedValueOnce(Error('QUOTA_HOLD_FAILED'))
+  await act(async () => state.send(choice, { onUnavailable }))
+  expect(onUnavailable).not.toHaveBeenCalled()
+  expect(state.active!.turns[0].error).toContain('网关未能预扣额度')
+  act(() => root.unmount())
+})

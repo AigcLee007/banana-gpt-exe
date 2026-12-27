@@ -59,6 +59,7 @@ const taskErrors = new Map([
   ['CODEX_UNAVAILABLE', 'Codex 核心未就绪。请检查桌面安装或重新选择可用模型。'],
   ['TOOL_USAGE_UNKNOWN', '无法确认模型用量，已暂停。请先核对本站扣费记录。'],
   ['TOOL_BUDGET', '当前需要总结，模型仍在请求工具。已暂停，未执行额外操作。'],
+  ['QUOTA_HOLD_FAILED', '网关未能预扣额度，未自动重发。请核对账户余额、密钥额度和扣费记录后再继续。'],
   ['CHARGE_NOT_CONFIRMED', '已保留进度，未发起新请求。请核对上次费用后再继续。'],
   ['RESUME_PROJECT_CHANGED', '项目目录已变化。请重新打开原项目后继续，或新建任务。'],
   ['AGENT_PRICE', '请为当前模型重新设置本轮预算和单价，再继续。'],

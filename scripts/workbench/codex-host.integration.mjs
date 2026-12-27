@@ -364,7 +364,8 @@ async function hostFixture(t, prompt, respond) {
   const request = async (_, init) => {
     if (init.method === 'GET') return Response.json({ data: [{ id: job.model }] })
     posts.push(JSON.parse(init.body))
-    return events(respond(posts.at(-1), posts.length))
+    const reply = respond(posts.at(-1), posts.length)
+    return reply instanceof Response ? reply : events(reply)
   }
   const conn = createConnection({ vault, request, folder, preview: true,
     core: { resolve: async () => executable, run: runCodex } })
@@ -538,5 +539,19 @@ test('one host submission carries the plan through a real edit and test into a t
     assert.equal(fixture.progress().work.phase, 'finish')
     assert.equal(fixture.progress().workMemory, undefined)
     assert.equal(fixture.approvals.length, 0)
+  } finally { await fixture.revoke() }
+})
+
+test('gateway quota rejection pauses the native task with the original receipt and no retry', windowsHost, async t => {
+  const fixture = await hostFixture(t, '检查本地项目', () => Response.json({
+    error: { code: 'pre_consume_token_quota_failed', message: 'private gateway details' },
+  }, { status: 403 }))
+  try {
+    await assert.rejects(fixture.submit(), /^Error: QUOTA_HOLD_FAILED$/)
+    assert.equal(fixture.posts.length, 1)
+    const state = fixture.progress()
+    assert.equal(state.status, 'paused')
+    assert.equal(state.receipts.at(-1).http, 403)
+    assert.doesNotMatch(JSON.stringify(state), /private gateway details/)
   } finally { await fixture.revoke() }
 })
