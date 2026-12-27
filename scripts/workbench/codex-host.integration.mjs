@@ -781,8 +781,8 @@ for (const search of [true, false]) test(`native handoff retains one plan throug
   const steps = [
     edit('check.cjs', "require('node:test')('addition', () => require('node:assert').equal(2 + 3, 5))"),
     run(['test']), run(['run', 'build']), plan('in_progress'),
-    ...(search ? [read('README.md'), diff, read('check.cjs'), probe, rollback, diff, probe, rollback, diff, rollback]
-      : [read('check.cjs'), read('check.cjs')]),
+    ...(search ? [read('README.md'), diff, read('check.cjs'), plan('in_progress'), rollback, diff, probe, rollback, diff, rollback]
+      : [read('check.cjs'), read('check.cjs'), diff]),
     edit('README.md', 'Run npm test and npm run build.'),
     diff, read('README.md'), rollback, read('README.md'), plan('completed', 'docs_only'),
   ]
@@ -797,11 +797,18 @@ for (const search of [true, false]) test(`native handoff retains one plan throug
   }))
   try {
     await fixture.submit()
+    assert.match(fixture.posts[3].input[0].content, /"path":"README.md","missing":true/)
+    assert.match(fixture.posts[3].instructions, /version=new/)
     const saved = fixture.posts[4]
     assert.equal(fixture.posts.length, steps.length + 1)
     assert.equal(saved.tools.some(tool => tool.name.endsWith('_history')), false)
     assert.equal(JSON.stringify(saved.input).split('补齐使用说明').length, 2)
     assert.doesNotMatch(saved.input[0].content, /"delivery":/)
+    // Either record the missing prerequisite and reopen inspection, or
+    // deliver the requested file directly. Both paths keep the normal ACL.
+    assert.deepEqual(fixture.posts[7].tools.map(t => t.name).sort(), ['edit_file', 'update_plan'])
+    assert.match(fixture.posts[7].instructions, /下一步恢复/)
+    assert.ok(fixture.posts[8].tools.some(t => t.name === 'git_diff'))
     if (search) {
       assert.match(fixture.posts[12].instructions, /停止重新规划/)
       assert.match(fixture.posts[13].instructions, /停止重新规划/)

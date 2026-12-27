@@ -163,3 +163,24 @@ it('keeps one exact read per page on the native edit wire without altering local
     { path: 'test.js', text, version: 'new' }, { path: 'test.js', text, version: 'old' },
   ])
 })
+
+it('references search context only inside a retained page with the same path and version', async () => {
+  const names = ['read_file', 'search_project']
+  const state = session({ tools: names.map(name => ({ ...tools[0], name })),
+    flow: { nativeEdit: true, prepare: (input: unknown) => input } })
+  state.request(local)
+  await relay(state, [end(names.map(name => ({ ...call, name, call_id: name })))])
+  const context = 'target'.repeat(140)
+  const hit = { path: 'a.js', line: 1, version: 'v', offset: 0, context, excerpt: 'target' }
+  const matches = [hit, { ...hit, version: 'old' }, { ...hit, path: 'b.js' }, { ...hit, context: context + 'other' }]
+  const input = names.map(name => {
+    state.take({ callId: name, tool: name, arguments: { i: 2 } })
+    const echo = state.reply(name, name === 'read_file' ? { path: hit.path, version: hit.version, text: context } : { matches, truncated: true })
+    return { type: 'function_call_output', call_id: name, output: echo.contentItems[0].text }
+  })
+  const next = state.request({ ...local, input })
+  expect(JSON.parse(next.input.at(-1).output)).toEqual({ truncated: true, matches: [
+    { path: hit.path, line: 1, offset: 0, version: 'v', excerpt: 'target', contextInRead: 'read_file' }, ...matches.slice(1),
+  ] })
+  expect(JSON.parse(next.input.at(-2).output).text).toBe(context)
+})

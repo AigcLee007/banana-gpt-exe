@@ -609,3 +609,67 @@ it('restores the plan after compaction and rejects a proposal as evidence even i
   expect(flow.prepare(input, pair(false))[0].content).toContain('deliver report')
   expect(flow.prepare(input, [])[0].content).toContain('deliver report')
 })
+
+it('shows a large native search batch once and retains a usable target while exploring', () => {
+  const state = { mode: 'codex', code: 'edit', plan: [{ step: 'fix', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const input = [{ content: 'fix' }]
+  const history: string[] = []
+  for (let i = 0; i < 3; i++)
+    flow.record({ name: 'read_file', args: { path: 'a.js', offset: 0 } }, { text: 'a', version: 'v' })
+  flow.record({ name: 'search_project', args: { query: 'value' } },
+    { matches: [{ path: 'a.js', version: 'v', line: 1, context: 'return value' }] })
+  history.push('search', 'x'.repeat(40000))
+  flow.prepare(input, history)
+  expect(history).toHaveLength(2)
+  history.push('read', 'next')
+  const next = flow.prepare(input, history)
+  expect(history).toEqual(['read', 'next'])
+  expect(next[0].content).toContain('return value')
+})
+
+it('counts post-check batches, preserves pending items and never infers a missing README from an error', () => {
+  for (const missing of [true, false]) {
+    const state = { mode: 'codex', code: 'edit', plan: [{ step: '说明', status: 'pending' }], activity: [] }
+    const flow = continuity(state, undefined, '写 README.md')
+    const next = () => flow.prepare([{ content: '写 README.md' }], [])
+    flow.record({ name: 'edit_file', args: { path: 'a.js' } }, { path: 'a.js', applied: true })
+    for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+      args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+    flow.checkReadme(() => missing)
+    next()
+    for (let i = 0; i < 3; i++) {
+      for (const path of ['a', 'b', 'c']) flow.record({ name: 'git_diff', args: { path } }, { status: 'none', i })
+      next()
+      expect(flow.deliveryFocus()).toBe(missing && i === 2)
+    }
+    expect(flow.ready()).toBe(false)
+    expect(state.plan[0].status).toBe('pending')
+    flow.record({ name: 'update_plan', args: { steps: state.plan } }, { saved: true })
+    next()
+    expect(flow.deliveryFocus()).toBe(false)
+  }
+})
+
+it('restores verification tools after a documentation handoff without claiming a recheck', () => {
+  const state = { mode: 'codex', code: 'edit', plan: [{ step: '报告', status: 'pending' }], activity: [] }
+  const flow = continuity(state, undefined, '写 README.md')
+  const next = () => flow.prepare([{ content: '交付' }], [])
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, applied: true })
+  edit('a.js')
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  edit('README.md')
+  next()
+  for (let i = 0; i < 3; i++) {
+    flow.record({ name: 'git_diff', args: { path: String(i) } }, { status: 'none' })
+    next()
+  }
+  expect(flow.deliveryFocus()).toBe(true)
+  expect(flow.instructions('')).toContain('review=docs_only')
+  expect(flow.ready()).toBe(false)
+  edit('a.js')
+  next()
+  expect(flow.deliveryFocus()).toBe(false)
+  expect(flow.documentReceipt()).toBeUndefined()
+})

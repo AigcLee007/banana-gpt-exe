@@ -446,7 +446,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           flow.record(call, result)
           if ((call.name === 'update_plan' && result.saved) || ['project_command', 'workspace_command'].includes(call.name)) {
             const delivery = flow.deliveryReceipt()
-            if (delivery) result.delivery = delivery
+            if (delivery) {
+              result.delivery = delivery
+              if (nativeEdit && call.name !== 'update_plan') flow.checkReadme(context.files.missingReadme)
+            }
           }
           if (call.name === 'edit_file' && result.applied) {
             const review = flow.fieldCandidates()

@@ -12,7 +12,10 @@ const invalid = () => { throw Error('BAD_AGENT_RESPONSE') }
 function wireHistory(history) {
   const reads = new Map(history.filter(x => x.type === 'function_call' && x.name === 'read_file')
     .map(x => [x.call_id, x.arguments]))
+  const searches = new Set(history.filter(x => x.type === 'function_call' && x.name === 'search_project')
+    .map(x => x.call_id))
   const pages = new Map()
+  const visible = []
   const wire = history.slice()
   for (let i = wire.length - 1; i >= 0; i--) {
     const item = wire[i]
@@ -22,7 +25,28 @@ function wireHistory(history) {
     const key = reads.get(item.call_id) + '\0' + item.output
     const latest = pages.get(key)
     if (latest) wire[i] = { ...item, output: JSON.stringify({ identicalRead: latest }) }
-    else pages.set(key, item.call_id)
+    else {
+      pages.set(key, item.call_id)
+      if (typeof page.text === 'string') visible.push({ ...page, id: item.call_id })
+    }
+  }
+  // A parallel search and read often contain the very same source. Keep
+  // every hit, offset, version and excerpt. Only reference text still present
+  // in this request, never a discarded page or a previous file revision.
+  if (visible.length && searches.size) for (const [index, item] of wire.entries()) {
+    if (item.type !== 'function_call_output' || !searches.has(item.call_id)) continue
+    const result = JSON.parse(item.output)
+    if (result.error || !Array.isArray(result.matches)) continue
+    let changed = false
+    for (const hit of result.matches) {
+      if (typeof hit.context !== 'string' || hit.context.length < 320) continue
+      const page = visible.find(p => p.path === hit.path && p.version === hit.version && p.text.includes(hit.context))
+      if (!page) continue
+      delete hit.context
+      hit.contextInRead = page.id
+      changed = true
+    }
+    if (changed) wire[index] = { ...item, output: JSON.stringify(result) }
   }
   return wire
 }
@@ -30,6 +54,7 @@ function wireHistory(history) {
 function createSession({ model, input, instructions, tools,
   assertSafe, holdSuffix, onUsage, answerOnly, flow, pulse }) {
   const validators = compileTools(tools)
+  let offered = validators
   const history = [], seen = new Set(), pending = new Map(), inflight = new Set(), outputs = new Map(), visible = []
   let finalRequest = false, inputTokens = 0, outputTokens = 0, rounds = 0, complete = false, requested = false
 
@@ -69,7 +94,7 @@ function createSession({ model, input, instructions, tools,
             item.namespace != null || typeof raw !== 'string' || Buffer.byteLength(raw) > 65536) invalid()
         let args
         try { args = JSON.parse(raw) } catch { throw Error('BAD_TOOL_ARGUMENTS') }
-        if (!record(args) || validators.get(name)?.(args) !== true) throw Error('BAD_TOOL_ARGUMENTS')
+        if (!record(args) || offered.get(name)?.(args) !== true) throw Error('BAD_TOOL_ARGUMENTS')
         assertSafe?.(JSON.stringify({ id, name, args }))
         seen.add(id)
         batch.push({ id, name, args, raw })
@@ -115,8 +140,11 @@ function createSession({ model, input, instructions, tools,
       finalRequest = answerOnly?.() === true
       if (finalRequest) return structuredClone({ model, instructions: closing, stream: true, store: false,
         input: [...prepared, ...transcript] })
+      const focus = flow?.deliveryFocus?.() && validators.has('edit_file') && validators.has('update_plan')
+      const available = focus ? tools.filter(t => t.name === 'edit_file' || t.name === 'update_plan') : tools
+      offered = focus ? new Map(available.map(t => [t.name, validators.get(t.name)])) : validators
       return structuredClone({ model, instructions: flow?.instructions?.(instructions) ?? instructions, stream: true, store: false,
-        input: [...prepared, ...transcript], tools: tools.map(({ name, description, parameters }) =>
+        input: [...prepared, ...transcript], tools: available.map(({ name, description, parameters }) =>
           ({ type: 'function', name, description, parameters })) })
     },
     async relay(response, signal, emit) {

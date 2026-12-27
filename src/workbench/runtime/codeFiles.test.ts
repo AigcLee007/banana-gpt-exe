@@ -229,3 +229,16 @@ it('offers bounded exact search context for edits only and still rejects a stale
   writeFileSync(join(root, path), text + 'changed')
   await expect(files.propose(change)).rejects.toThrow('CODE_WRITE_CONFLICT')
 })
+
+it('only reports an absent project README after guarded metadata checks', async () => {
+  const { root, files, project, outside } = await fixture()
+  expect(files.missingReadme()).toBe(true)
+  writeFileSync(join(root, '.gitignore'), 'README.md\n')
+  expect(projectFiles(project).missingReadme()).toBe(false)
+  const path = join(root, 'README.md')
+  writeFileSync(path, 'existing')
+  expect(files.missingReadme()).toBe(false)
+  renameSync(path, join(root, 'original.md'))
+  linkSync(join(outside, 'sibling.txt'), path)
+  expect(files.missingReadme()).toBe(false)
+})

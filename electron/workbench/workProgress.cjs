@@ -257,8 +257,12 @@ function workProgress(state, restored, prompt = '') {
     const pending = pendingDocs()
     if (pending.length && (deliveryReceipt() || documentEvidence() || (lastPlan && !next())))
       return (state.mode === 'codex' && planRejected ? '重排未保存。原样保留步骤，先处理待核对文档。' : '') +
-        '逐项核对 pendingDocs（含 README 等引用）。仅补用户明确要求的内容。无需补写用 review=verified。不要重排计划或盘点源码。' +
+        (state.mode === 'codex' && (deliveryReceipt() || verifiedBeforeDocs())
+          ? '测试和构建退出码为 0，先处理 pendingDocs（含 README 引用）。只补用户明确要求的交付物，不再盘点源码、查 Git 或重排计划。无需补写用 review=verified。'
+          : '逐项核对 pendingDocs（含 README 等引用）。仅补用户明确要求的内容。无需补写用 review=verified。不要重排计划或盘点源码。') +
         (pending.some(p => p.missing) ? '仅 missing 可用 version=new、find 为空安全新建。' : '') +
+        (state.mode === 'codex' && pending.some(p => !p.version && !p.missing && !p.unavailable)
+          ? '状态未知且需要编辑时只读对应文档。' : '') +
         (pending.some(p => p.unavailable) ? 'unavailable 不代表缺失，不重试、不覆盖，说明阻碍。' : '') +
         (pending.some(p => p.version) ? '已有版本用唯一原文局部编辑，仅按需补读。' : '')
     if (verifiedBeforeDocs())
@@ -280,7 +284,12 @@ function workProgress(state, restored, prompt = '') {
     return '多次回退未保存。停止重新规划。若仍缺交付物，直接补齐；确有阻碍则说明具体缺口，不得虚报。' + hint
   }
   return {
-    record, readResult, pauseReport, reviewPlan, documentEvidence, exploring, deliveryReceipt,
+    record, readResult, pauseReport, reviewPlan, documentEvidence, verifiedBeforeDocs, exploring, deliveryReceipt,
+    checkReadme(missing) {
+      const path = 'README.md'
+      if (state.mode === 'codex' && deliveryReceipt() && documents.has(path) && !documents.get(path) &&
+          !facts.files.includes(path) && missing?.()) documents.set(path, { missing: true })
+    },
     epoch: () => facts.revision,
     redirect() { redirect = true; refresh() },
     ready: () => state.work.phase === 'finish',

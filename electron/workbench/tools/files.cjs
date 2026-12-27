@@ -153,6 +153,18 @@ function projectFiles(project, key) {
     }
     return { file: folder ? dir : path.join(dir, parts.at(-1)), parents }
   }
+  // Metadata only, for the explicitly mentioned project README. Existing,
+  // excluded or inaccessible entries never count as missing. Writes still
+  // recheck the path and require the normal version and approval.
+  function missingReadme() {
+    try {
+      const target = locate('README.md')
+      try { inspect(target.file, false) } catch (error) {
+        return error.code === 'ENOENT' && locate('README.md').parents === target.parents
+      }
+    } catch { verify() }
+    return false
+  }
   function load(relative, missing = false) {
     return readChecked(() => locate(relative), missing)
   }
@@ -354,7 +366,7 @@ function projectFiles(project, key) {
     prepare()
     if(await mutate(entries,prepare)!=='site')deny('CODE_WRITE_UNKNOWN')
   }
-  return { createSite, rootId, list, read, search, propose, snapshot, verify, writable: Boolean(native && fs.existsSync(compiler)),
+  return { createSite, rootId, list, read, search, propose, snapshot, verify, missingReadme, writable: Boolean(native && fs.existsSync(compiler)),
     // Main-process Git comparison only. Missing and unreadable are different.
     comparison(relative) {
       const file = load(relative, true)
