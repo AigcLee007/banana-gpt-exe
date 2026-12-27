@@ -7,11 +7,14 @@
 | 项目 | 最近一次核对结果 |
 | --- | --- |
 | 核对日期 | 2026-12-27，本地时间 |
-| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-bridge\启动工作台.cmd`。从 p075-permission 正常切换到 `fe984dc`，沿用 PhaseTwo，窗口响应。未部署、未正式发布。 |
-| 最新对照 | [调用链与对照](workbench-p075.md)。固定回包、原生核心和真实临时工程，26 次请求体估算 77135 → 55439 Token，验证后 17 次 50063 → 36734。未实测线上费用和收尾轮数变化。 |
-| 最新回归 | 197 文件 2833 通过、3 跳过，构建通过。原生核心 30+2、打包桌面 6 项通过，164 文件及 5 个改动模块核对通过。核心版本和哈希未变。P08 暂停。 |
+| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver13\启动工作台.cmd`。从 p075-bridge 正常切换到 `57496d7`，沿用 PhaseTwo，窗口响应。未部署或正式发布。 |
+| 最新真实验收 | [第十三次](workbench-p075.md) 使用 `fe984dc` 与 GPT-6.3 Astra，三类功能 3/3、完整交付 2/3，订单到 60 次缺 README 和最终答复。153 次 HTTP 200，910294 Token，验证后 98 次 394017 Token。联测已关闭。 |
+| 最新回归 | `57496d7` 补入 README 状态、连续查阅后的单步收尾选择和检索片段去重。全量 197 文件 2838 通过、3 跳过，构建、原生核心 32 项、打包桌面 6 项通过。上线效果待验证，P08 继续暂停。 |
+| 上次调用链入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-bridge\启动工作台.cmd`。从 p075-permission 正常切换到 `fe984dc`，沿用 PhaseTwo，窗口响应。未部署、未正式发布。 |
+| 固定回包对照 | [调用链与对照](workbench-p075.md)。固定回包、原生核心和真实临时工程，26 次请求体估算 77135 → 55439 Token，验证后 17 次 50063 → 36734。未实测线上费用和收尾轮数变化。 |
+| 调用链回归 | 197 文件 2833 通过、3 跳过，构建通过。原生核心 30+2、打包桌面 6 项通过，164 文件及 5 个改动模块核对通过。核心版本和哈希未变。P08 暂停。 |
 | 权限版入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-permission\启动工作台.cmd`。从 p075-verified 正常切换到 `774dcf2`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
-| 最新真实验收 | `1c96040` 在体验版开放 GPT-6 Astra、GPT-6.1 Sol 的工具能力。独立小工程读、改、跑测试、答复和独立复验均通过。18/18 请求成功，输入 58216、输出 2050 Token。见[模型与权限验收](workbench-p075.md)。 |
+| 权限版工具验收 | `1c96040` 在体验版开放 GPT-6 Astra、GPT-6.1 Sol 的工具能力。独立小工程读、改、跑测试、答复和独立复验均通过。18/18 请求成功，输入 58216、输出 2050 Token。见[模型与权限验收](workbench-p075.md)。 |
 | 权限菜单回归 | `774dcf2` 完成模型偏好、权限提示、切换撤权和小窗口菜单。构建通过，197 文件 2830 通过、3 跳过。Windows 包内 164 文件、核心和桌面 6 项通过。P08 继续暂停。 |
 | 前次体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-verified\启动工作台.cmd`。已从中间版 p075-lean 正常切换到 `e990f28`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
 | 前次回归 | `workProgress.cjs`、`continuity.cjs` 和 `taskAgent.cjs` 处理重读、计划回退和文档阶段。最终 197 文件 2828 通过、3 跳过，连续性 27 项、原生核心 30 项、打包版 5 项通过。文档阶段追加修复仅离线验证。 |
@@ -248,7 +251,7 @@
 
 ## 下一次开始
 
-继续 P07.5，暂停 P08。先看[原生内核调用链与对照](workbench-p075.md)，运行 `node --test scripts/workbench/codex-host.integration.mjs` 和 `npx vitest run src/workbench/runtime/continuity.test.ts src/workbench/runtime/codexStream.test.ts`。下一步在新授权后以第十二次 GPT-6.3 Astra 三类工程为基线复测，先保证功能及完整交付 3/3，再看收尾平均请求能否从 10.3 次降至 5 次、收尾用量能否减半。区分源代码重读与实际请求负载。没有新授权时可离线对照多轮历史、长会话和重启接续是否重复携带旧计划。
+继续 P07.5，暂停 P08。先读[第十三次验收](workbench-p075.md)，运行 `node --test --test-name-pattern="native handoff" scripts/workbench/codex-host.integration.mjs` 和 `npx vitest run src/workbench/runtime/continuity.test.ts src/workbench/runtime/codexStream.test.ts`。优先用订单复测第 12 次测试构建通过后的长循环，核对是否自主交付 README、完成计划与最终答复。记录聚焦触发、恢复工具和每次验证的范围，新一轮真实联测需新授权，不沿用本轮剩余额度。未达到 3/3、平均收尾不超过 5 次和收尾用量减半目标。
 
 ### 更早的阶段记录
 
