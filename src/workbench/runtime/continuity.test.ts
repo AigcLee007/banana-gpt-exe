@@ -365,6 +365,15 @@ it('reviews cross-file collection projections without persisting source or forwa
   expect(flow.fieldCandidates()).toEqual([])
 })
 
+it('resolves used destructuring aliases across layers without counting unused bindings', () => {
+  const review = load('../../../electron/workbench/fieldReview.cjs').fieldReview()
+  review.observe('search.ts', 'hits.push({ id, offset, length, internalKey })', '1')
+  review.observe('api.ts', 'hits.map(({ id: key, offset: pos, length: size }) => ({ ref: key, start: pos }))', '2')
+  expect(review.candidates()).toMatchObject([{ missing: ['length'] }])
+  review.observe('api.ts', 'hits.map(({ id: key, offset: pos, length: size }) => ({ ref: key, start: pos, count: size }))', '3')
+  expect(review.candidates()).toEqual([])
+})
+
 it('skips dynamic projections, fixtures and invalid syntax and forgets superseded shapes', () => {
   const review = load('../../../electron/workbench/fieldReview.cjs').fieldReview()
   review.observe('a.cjs', 'rows.push({ id, name, count })', '1')

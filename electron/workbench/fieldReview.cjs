@@ -25,11 +25,20 @@ function collect(source, path) {
     const props = object.properties
     if (props.length > 48 || props.some(p => p.type !== 'ObjectProperty' || p.computed || !identifier(p.key))) continue
     const fields = props.map(p => p.key.name).filter(k => k.length <= 64 && !internal.test(k))
+    // Count a destructured input only when its local binding reaches the output.
+    const aliases = new Map()
+    const param = arg?.params?.[0]
+    if (method === 'map' && param?.type === 'ObjectPattern') {
+      for (const binding of param.properties) {
+        if (binding.computed || !identifier(binding.key) || !identifier(binding.value)) continue
+        aliases.set(binding.value.name, binding.key.name)
+      }
+    }
     // Account for explicit aliases and simple transformations such as items.at(-1).
     const used = new Set(fields)
     for (const { value } of props) {
       const input = value.type === 'CallExpression' ? value.callee.object : value
-      const key = property(input) || identifier(input)
+      const key = property(input) || aliases.get(identifier(input)) || identifier(input)
       if (key) used.add(key)
     }
     shapes.push({ collection, method, fields, used, line: object.loc.start.line })
