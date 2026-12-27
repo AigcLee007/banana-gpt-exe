@@ -460,3 +460,26 @@ it('keeps existing and inaccessible documents distinct without promoting paths t
   expect(flow.instructions('')).not.toMatch(/version=new|PRIVATE.md|private text/)
   expect(flow.reviewPlan({ steps, review: 'verified' })).toBeUndefined()
 })
+
+it('sends one verified file list and drops old exchanges on final plan approval', () => {
+  const state = { code: 'edit', plan: [{ step: 'verify', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const history = ['old-source'.repeat(220)]
+  const input = [{ content: 'goal' }]
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'src/main.js' })
+  flow.prepare(input, history)
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0, stdout: script + ' OK' })
+  history.push('build call', 'build result')
+  const report = flow.prepare(input, history)[0].content
+  expect(report.split('src/main.js')).toHaveLength(2)
+  expect(history).toEqual(['build call', 'build result'])
+  state.plan[0].status = 'completed'
+  flow.record({ name: 'update_plan', args: {} }, { saved: true })
+  history.push('plan call', 'saved')
+  const summary = flow.prepare(input, history)[0].content
+  expect(history).toEqual(['plan call', 'saved'])
+  expect(summary).toContain('test OK')
+  expect(summary).toContain('build OK')
+  expect(summary).toContain('src/main.js')
+})

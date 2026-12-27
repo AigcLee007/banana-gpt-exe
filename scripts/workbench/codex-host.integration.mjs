@@ -710,8 +710,9 @@ test('failed README read survives plan churn and docs-only checks cannot reset c
   const steps = [edit('check.cjs', 'console.log(42)'), run(['test']), run(['run', 'build']),
     plan('completed', 'in_progress'), ['read_file', { path: 'README.md', offset: 0 }],
     plan('completed', 'in_progress'), edit('README.md', 'Tests and build passed before this edit.'),
-    plan('in_progress', 'pending'), plan('completed', 'completed', 'docs_only')]
-  const fixture = await hostFixture(t, '验证并写 README.md', (_, n) => {
+    plan('in_progress', 'pending'), plan('completed', 'completed', 'docs_only'),
+    edit('USAGE.md', 'Run npm test.'), plan('completed', 'completed', 'docs_only')]
+  const fixture = await hostFixture(t, '验证并写 README.md 和 USAGE.md', (_, n) => {
     if (n > steps.length) return completed(answer)
     const [name, args] = steps[n - 1]
     return completed({ ...call, id: 'fc_' + n, name, call_id: 'docs_' + n, arguments: JSON.stringify(args) })
@@ -726,7 +727,11 @@ test('failed README read survives plan churn and docs-only checks cannot reset c
     assert.match(fixture.posts[6].input[0].content, /"path":"README.md","missing":true/)
     const rejected = fixture.posts[8].input.find(item => item.type === 'function_call_output' && item.call_id === 'docs_8')
     assert.equal(JSON.parse(rejected.output).saved, false)
-    assert.equal(fixture.posts[9].tools, undefined)
+    const incomplete = fixture.posts[9].input.find(item => item.type === 'function_call_output' && item.call_id === 'docs_9')
+    assert.deepEqual(JSON.parse(incomplete.output).pendingDocs, [{ path: 'USAGE.md' }])
+    assert.ok(fixture.posts[9].tools)
+    assert.equal(fixture.posts[11].tools, undefined)
+    assert.equal(fs.readFileSync(join(fixture.root, 'USAGE.md'), 'utf8'), 'Run npm test.')
     assert.equal((await fixture.review()).commands.length, 2)
     assert.match(fs.readFileSync(join(fixture.root, 'README.md'), 'utf8'), /Tests and build/)
   } finally { await fixture.revoke() }
