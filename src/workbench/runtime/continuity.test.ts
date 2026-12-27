@@ -568,3 +568,29 @@ it('stops three equivalent rejected plan cycles without marking pending items co
   expect(flow.ready()).toBe(false)
   expect(state.plan[0].status).toBe('pending')
 })
+
+it('keeps docs-only scope and exact rereads available after rejected planning and diff checks', () => {
+  const state = { code: 'edit', plan: [{ step: '代码', status: 'completed' }, { step: '说明', status: 'pending' }] }
+  const flow = continuity(state, undefined, '写 README.md')
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, version: 'v1', applied: true })
+  edit('report.js')
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  edit('README.md')
+  const args = { steps: [{ step: '重新分析', status: 'pending' }] }
+  flow.record({ name: 'update_plan', args }, flow.reviewPlan(args))
+  const read = { path: 'README.md', offset: 0 }
+  const result = { path: read.path, version: 'v1', text: '用法'.repeat(500), next: null }
+  flow.record({ name: 'read_file', args: read }, result)
+  const receipt = flow.readResult(read, result)
+  expect(receipt).toMatchObject({ unchanged: true, checkedAfterWrite: false })
+  expect(flow.readResult(read, result).text).toBe(result.text)
+  flow.record({ name: 'git_diff', args: {} }, { status: 'none' })
+  expect(flow.instructions('')).toContain('review=docs_only')
+  expect(flow.instructions('')).toContain('原样保留')
+  expect(flow.deliveryReceipt()).toBeUndefined()
+  expect(flow.ready()).toBe(false)
+  edit('report.js')
+  expect(flow.readResult(read, result).text).toBe(result.text)
+  expect(flow.instructions('')).not.toContain('review=docs_only')
+})

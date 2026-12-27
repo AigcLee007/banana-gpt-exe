@@ -36,8 +36,11 @@ function workProgress(state, restored, prompt = '') {
     const write = writes.get(args.path)
     if (!write || write.sent || result.error || args.offset !== 0 || result.next !== null ||
         result.version !== write.version || result.path !== args.path || !result.text ||
-        Buffer.byteLength(result.text) < 640 || !deliveryReceipt()) return result
+        Buffer.byteLength(result.text) < 640) return result
+    const beforeDocs = verifiedBeforeDocs()
+    if (!beforeDocs && !deliveryReceipt()) return result
     const summary = { path: args.path, version: result.version, unchanged: true, characters: result.text.length,
+      ...(beforeDocs && { checkedAfterWrite: false }),
       preview: require('./taskContext.cjs').excerpt(result.text, 160),
       note: '版本与本轮写入一致，仅列首尾摘录。核对交付可沿用写入记录。需完整原文时再次读取同一路径和位置。' }
     if (Buffer.byteLength(JSON.stringify(summary)) >= Buffer.byteLength(JSON.stringify(result))) return result
@@ -108,8 +111,7 @@ function workProgress(state, restored, prompt = '') {
   }
   function refresh() {
     const live = facts.checks.filter(current)
-    const prior = documentEvidence()?.previousExitZero || []
-    const reviewedDocs = ['docs_only', 'verified'].includes(review) && prior.includes('test') && prior.includes('build')
+    const reviewedDocs = ['docs_only', 'verified'].includes(review) && verifiedBeforeDocs()
     const checked = live.every(c => c.status === 'exit0') && recentHost().some(c => ['test', 'build'].includes(c.kind))
     const reviewed = !pendingDocs().length || review === 'verified'
     const phase = redirect ? 'redirect' : blocked || editFailed ? 'repair'
@@ -226,6 +228,10 @@ function workProgress(state, restored, prompt = '') {
     if (!checks.length || checks.some(c => c.status !== 'exit0')) return
     return { previousExitZero: checks.map(c => c.kind), checkedAfterWrite: false }
   }
+  function verifiedBeforeDocs() {
+    const checks = documentEvidence()?.previousExitZero
+    return checks?.includes('test') && checks.includes('build')
+  }
   function pauseReport() {
     if (!facts.revision) return []
     const rows = facts.files.map(path => '写入记录 · ' + path)
@@ -249,6 +255,9 @@ function workProgress(state, restored, prompt = '') {
         (pending.some(p => p.missing) ? '仅 missing 可用 version=new、find 为空安全新建。' : '') +
         (pending.some(p => p.unavailable) ? 'unavailable 不代表缺失，不重试、不覆盖，说明阻碍。' : '') +
         (pending.some(p => p.version) ? '已有版本用唯一原文局部编辑，仅按需补读。' : '')
+    if (verifiedBeforeDocs())
+      return (planRejected ? '上次计划未保存，原样保留 plan 的步骤和顺序，只改 status。' : '') +
+        '测试和构建仅在文档修改前通过，未复验。若交付齐全、文档不影响验证且用户未要求复验，直接用 review=docs_only 完成计划并注明范围。无需反复读文档或查差异。若文档参与验证或用户要求复验，执行必要检查。'
     if (planRejected && (deliveryReceipt() || documentEvidence()))
       return '上次计划回退或丢失待办，未保存。原样保留 plan 的全部 step 和顺序，逐项核实后只改 status，已完成项填 completed。只补实际遗漏，不重复读说明或查差异。确需重排用 review=reopen。核对测试和构建范围，注意文档修改前后的区别。'
     if (deliveryReceipt()) return '本机测试和构建命令均已返回 0，核对实际检查范围。对照原始要求、已写文件及 previousPending 只补遗漏交付物。若用户要求的说明文档尚缺，直接写入；无遗漏则完成计划并汇报。已写文件无需批量重读或再次查差异。没有新证据不要重做已验证的步骤，用户要求复验时照常执行。'
