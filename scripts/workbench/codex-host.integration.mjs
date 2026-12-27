@@ -700,3 +700,34 @@ test('native edits flag a missing field at the downstream projection before vali
     assert.ok(post.tools.some(tool => tool.name === 'edit_file'))
   } finally { await fixture.revoke() }
 })
+
+test('failed README read survives plan churn and docs-only checks cannot reset completed work', windowsHost, async t => {
+  const plan = (first, last, review = 'normal') => ['update_plan', { review, steps: [
+    { step: '验证', status: first }, { step: '说明', status: last },
+  ] }]
+  const run = args => ['project_command', { action: 'run', program: 'npm', args, port: 0 }]
+  const edit = (path, replace) => ['edit_file', { path, version: 'new', find: '', replace }]
+  const steps = [edit('check.cjs', 'console.log(42)'), run(['test']), run(['run', 'build']),
+    plan('completed', 'in_progress'), ['read_file', { path: 'README.md', offset: 0 }],
+    plan('completed', 'in_progress'), edit('README.md', 'Tests and build passed before this edit.'),
+    plan('in_progress', 'pending'), plan('completed', 'completed', 'docs_only')]
+  const fixture = await hostFixture(t, '验证并写 README.md', (_, n) => {
+    if (n > steps.length) return completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'docs_' + n, arguments: JSON.stringify(args) })
+  })
+  const fs = require('node:fs'), { join } = require('node:path')
+  fs.writeFileSync(join(fixture.root, 'package.json'), JSON.stringify({
+    scripts: { test: 'node --test check.cjs', build: 'node --check check.cjs' },
+  }))
+  try {
+    await fixture.submit()
+    assert.match(fixture.posts[6].instructions, /version=new/)
+    assert.match(fixture.posts[6].input[0].content, /"readmeProbe":\{"unavailable":true/)
+    const rejected = fixture.posts[8].input.find(item => item.type === 'function_call_output' && item.call_id === 'docs_8')
+    assert.equal(JSON.parse(rejected.output).saved, false)
+    assert.equal(fixture.posts[9].tools, undefined)
+    assert.equal((await fixture.review()).commands.length, 2)
+    assert.match(fs.readFileSync(join(fixture.root, 'README.md'), 'utf8'), /Tests and build/)
+  } finally { await fixture.revoke() }
+})

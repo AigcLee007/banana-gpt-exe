@@ -41,8 +41,14 @@ function workProgress(state, restored, prompt = '') {
   // document or terminal edit can be acknowledged without touching the file.
   const mentionsReadme = /\breadme(?:\.md)?\b/i.test(prompt)
   const reviewReadme = () => mentionsReadme && !facts.files.some(path => /(?:^|\/)readme\.md$/i.test(path))
-  let checkpoint, review
+  let checkpoint, review, readmeProbe
   function reviewPlan({ steps, review }) {
+    const docs = documentEvidence()
+    if (docs?.previousExitZero.includes('test') && docs.previousExitZero.includes('build') && review !== 'reopen' &&
+        steps.filter(s => s.status === 'completed').length < state.plan.filter(s => s.status === 'completed').length &&
+        steps.some(s => s.status !== 'completed')) {
+      return { saved: false, error: '仅修改了文档，请保留已完成步骤。文档不影响检查时用 review=docs_only 收尾。确需返工用 review=reopen。', documentReview: docs }
+    }
     const receipt = deliveryReceipt()
     if (receipt && reviewReadme() && review !== 'verified' && steps.every(p => p.status === 'completed')) {
       return { saved: false, error: '原始请求提到 README，未见对应写入。请核对是否需要交付。无需写入或已另行核实时用 review=verified。',
@@ -100,6 +106,10 @@ function workProgress(state, restored, prompt = '') {
         checkpoint = { completed, pending: state.plan.filter(p => p.status !== 'completed').slice(0, 4).map(p => p.step) }
       }
       completedSteps = completed
+    }
+    if (shells.has(name) || (name === 'edit_file' && result.applied)) readmeProbe = undefined
+    if (name === 'read_file' && args.path === 'README.md' && !args.offset) {
+      readmeProbe = result.error ? { unavailable: true } : result.version && { version: result.version }
     }
     if (probes.has(name)) {
       const signature = hash([name, args, result.version || result])
@@ -187,6 +197,8 @@ function workProgress(state, restored, prompt = '') {
     if (phase === 'repair' && exploring()) return '检查失败或结果不完整，重复查阅未解决问题。先核实失败原因，定位后针对性修改。拒绝或副作用不明时不得重放。'
     if (phase === 'repair') return '最近操作未通过或结果不完整。先核查具体原因；拒绝或副作用不明时不得重放。'
     if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
+    if (reviewReadme() && deliveryReceipt() && readmeProbe?.unavailable)
+      return 'README.md 已尝试读取但不可用，不能据此认定文件不存在。若用户要求新建说明，直接用 edit_file 的 version=new、find 为空尝试安全创建，已有文件不得覆盖。若拒绝或冲突，说明阻碍。不要重复读取、盘点或重排计划。'
     if (reviewReadme() && (deliveryReceipt() || (lastPlan && !next())))
       return '核对原始请求中 README 的用途。本轮写入记录中未见 README.md。仅当用户要求编写且尚未完成时补写，必要时先读取目标文件。若无需写入或已另行核实，完成计划时用 review=verified。不要重新盘点源码。'
     if (deliveryReceipt()) return '本机测试和构建命令均已返回 0，核对实际检查范围。对照原始要求、已写文件及 previousPending 只补遗漏交付物。若用户要求的说明文档尚缺，直接写入；无遗漏则完成计划并汇报。没有新证据不要重做已验证的步骤，用户要求复验时照常执行。'
@@ -205,7 +217,7 @@ function workProgress(state, restored, prompt = '') {
     brief() {
       const checks = facts.checks.map(c => ({ kind: c.kind, status: c.status, count: c.attempts,
         ...(c.beforeDocs && { beforeDocs: true }), ...(c.isolated && { isolated: true }), ...(!current(c) && { historical: true }) }))
-      return { files: facts.files, checks, next: next()?.step, edits: facts.revision }
+      return { files: facts.files, checks, ...(reviewReadme() && readmeProbe && { readmeProbe }), next: next()?.step, edits: facts.revision }
     },
     guidance,
   }

@@ -152,7 +152,9 @@ function continuity(state, restored, prompt) {
       // A parallel batch can exceed the old history budget before the model
       // sees it even once. Preserve that entire exchange for one request.
       const freshBudget = (planned && bytes(input) < 384 * 1024 ? 64 : 32) * 1024
-      if ((finishing && boundary && boundary < history.length) || (size > wireBudget && (boundary || size > freshBudget))) {
+      // Allow small adjacent exchanges to coexist so a plan update cannot
+      // immediately erase a failed read or the just-written documentation.
+      if (size > (finishing ? 4608 : wireBudget) && (boundary || size > freshBudget)) {
         const keep = boundary > 0 && bytes(history.slice(boundary)) <= freshBudget
         history.splice(0, keep ? boundary : history.length)
         omitted += size - bytes(history)

@@ -398,3 +398,27 @@ it('narrows verified handoffs without splitting fresh tool pairs or carrying res
   expect(flow.deliveryReceipt()).toBeUndefined()
   expect(flow.prepare(input, history)[0].content).not.toContain('outputTail')
 })
+
+it('retains failed README probes across planning and prevents post-document plan regression', () => {
+  const state = { code: 'edit', plan: [{ step: 'code', status: 'completed' }, { step: 'docs', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state, undefined, '写 README.md 并汇报')
+  const input = [{ content: 'goal' }]
+  const history = ['source'.repeat(2400)]
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, applied: true })
+  edit('core.js')
+  for (const args of [['test'], ['run', 'build']]) flow.record({ name: 'project_command', args: { action: 'run', program: 'npm', args } }, { exitCode: 0 })
+  flow.prepare(input, history)
+  flow.record({ name: 'read_file', args: { path: 'README.md', offset: 0 } }, { error: 'unavailable' })
+  history.push('read', 'unavailable')
+  flow.prepare(input, history)
+  flow.record({ name: 'update_plan', args: {} }, { saved: true })
+  history.push('plan', 'saved')
+  expect(flow.prepare(input, history)[0].content).toContain('"readmeProbe":{"unavailable":true}')
+  expect(history).toEqual(['read', 'unavailable', 'plan', 'saved'])
+  expect(flow.instructions('')).toContain('version=new')
+  edit('README.md')
+  const steps = [{ step: 'start over', status: 'in_progress' }]
+  expect(flow.reviewPlan({ steps })).toMatchObject({ saved: false, documentReview: { checkedAfterWrite: false } })
+  expect(flow.reviewPlan({ steps, review: 'reopen' })).toBeUndefined()
+  expect(flow.instructions('')).not.toContain('version=new')
+})
