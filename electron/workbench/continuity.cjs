@@ -33,6 +33,7 @@ function continuity(state, restored, prompt) {
   const memoBudget = 8192
   return {
     observeWrite: fields?.observe,
+    readResult: (args, result) => work?.readResult(args, result) ?? result,
     fieldCandidates: () => fields?.candidates(),
     stalled: () => stalled,
     pauseReport: () => work?.pauseReport() || [],
@@ -51,7 +52,11 @@ function continuity(state, restored, prompt) {
         ? base + '\n' + work.guidance() : base
     },
     record({ name, args }, result) {
-      work?.record({ name, args }, result)
+      if (work?.record({ name, args }, result)) {
+        checks.clear()
+        runs.clear()
+        repeatedRun = false
+      }
       if (name === 'read_file') fields?.invalidate(args.path, result.version)
       if (work) rememberMatches(name, args, result)
       // Wall-clock jitter alone is not progress. Never equate partial output,
@@ -86,7 +91,12 @@ function continuity(state, restored, prompt) {
         repeatedRun = false
         runs.clear()
       }
-      pending.push(digest([name, args, observation]))
+      // Different proposed labels do not change a rejected plan. Only fold
+      // refusals with the same retained work, checks and outstanding steps.
+      const rejected = name === 'update_plan' && result.saved === false &&
+        result.delivery?.previousPending && work?.deliveryReceipt()
+      pending.push(rejected ? 'rollback:' + digest([work.epoch(), state.plan, result])
+        : digest([name, args, observation]))
       const source = name === 'read_file' ? { path: args.path, offset: args.offset } : undefined
       if (name === 'edit_file' && result.applied && result.path) {
         written.delete(result.path)
@@ -121,7 +131,8 @@ function continuity(state, restored, prompt) {
     },
     prepare(input, history) {
       if (pending.length) {
-        const signature = digest(pending.splice(0).sort())
+        const rollback = pending.length === 1 && pending[0].startsWith('rollback:')
+        const signature = (rollback ? 'rollback:' : '') + digest(pending.splice(0).sort())
         recent.push(signature)
         if (recent.length > 36) recent.shift()
         // Only repeated, identical action/result sequences trigger a final answer.
@@ -129,6 +140,12 @@ function continuity(state, restored, prompt) {
           if (!recent.slice(-2 * n).every((v, i) => v === recent[recent.length - 3 * n + i])) continue
           // Give an unfinished plan a chance to switch actions. A second identical
           // loop without evidence of progress still takes the safe summary path.
+          // Each refused rollback already redirected the model. After three
+          // identical cycles summarize outstanding work without changing status.
+          if (work?.deliveryReceipt() && recent.slice(-n).some(s => s.startsWith('rollback:'))) {
+            stalled = true
+            break
+          }
           if (work && state.plan.some(p => p.status !== 'completed') && redirectedAt !== work.epoch()) {
             redirectedAt = work.epoch()
             work.redirect()

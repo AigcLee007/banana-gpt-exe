@@ -740,3 +740,28 @@ test('failed README read survives plan churn and docs-only checks cannot reset c
     assert.match(fs.readFileSync(join(fixture.root, 'README.md'), 'utf8'), /Tests and build/)
   } finally { await fixture.revoke() }
 })
+
+test('verified host reads return one short version receipt and allow a full follow-up', windowsHost, async t => {
+  const path = 'sample.js'
+  const replace = '/*' + 'content'.repeat(300) + '*/'
+  const run = args => ['project_command', { action: 'run', program: 'npm', args, port: 0 }]
+  const read = ['read_file', { path, offset: 0 }]
+  const steps = [['edit_file', { path, version: 'new', find: '', replace }],
+    run(['test']), run(['run', 'build']), read, read]
+  const fixture = await hostFixture(t, '写入后测试构建，核对内容', (_, n) => {
+    if (n > steps.length) return completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'read_' + n, arguments: JSON.stringify(args) })
+  })
+  require('node:fs').writeFileSync(require('node:path').join(fixture.root, 'package.json'), JSON.stringify({
+    scripts: { test: 'node --test sample.js', build: 'node --check sample.js' },
+  }))
+  try {
+    await fixture.submit()
+    const reply = n => JSON.parse(fixture.posts[n].input.find(item => item.call_id === 'read_' + n && item.type === 'function_call_output').output)
+    assert.equal(reply(4).unchanged, true)
+    assert.equal(reply(4).text, undefined)
+    assert.equal(reply(4).version, reply(5).version)
+    assert.equal(reply(5).text, replace)
+  } finally { await fixture.revoke() }
+})

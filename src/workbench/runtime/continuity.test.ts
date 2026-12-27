@@ -517,3 +517,54 @@ it('sends one verified file list and drops old exchanges on final plan approval'
   expect(summary).toContain('build OK')
   expect(summary).toContain('src/main.js')
 })
+
+it('summarizes unchanged verified writes once and preserves explicit rereads, paging and changed versions', () => {
+  const state = { code: 'edit', plan: [], activity: [] }
+  const flow = continuity(state)
+  const text = 'a'.repeat(1800) + 'privateMiddle' + 'b'.repeat(1800)
+  const paths = ['README.md', 'tests/check.cjs', 'src/a.js', 'src/b.js', 'src/c.js']
+  for (const path of paths) flow.record({ name: 'edit_file', args: { path } }, { path, applied: true, version: 'v1' })
+  const read = (path: string, version = 'v1', next: number | null = null) => {
+    const call = { name: 'read_file', args: { path, offset: 0 } }
+    const result = { path, version, text, next }
+    flow.record(call, result)
+    const sent = flow.readResult(call.args, result)
+    expect(result.text).toBe(text)
+    return sent
+  }
+  expect(read(paths[0]).text).toBe(text)
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  expect(read(paths[2], 'v1', 3600).text).toBe(text)
+  const batch = paths.map(path => read(path))
+  expect(JSON.stringify(batch).length).toBeLessThan(3500)
+  expect(JSON.stringify(batch)).not.toContain('privateMiddle')
+  expect(batch[0]).toMatchObject({ unchanged: true, version: 'v1', path: 'README.md' })
+  expect(read(paths[0]).text).toBe(text)
+  expect(read('unknown.js').text).toBe(text)
+  expect(read(paths[2], 'v2').text).toBe(text)
+  expect(flow.deliveryReceipt()).toBeUndefined()
+})
+
+it('stops three equivalent rejected plan cycles without marking pending items complete', () => {
+  const state = { code: 'edit', plan: [{ step: '核对文档', status: 'pending' }], activity: [] }
+  const flow = continuity(state)
+  flow.record({ name: 'edit_file', args: {} }, { path: 'README.md', version: 'v1', applied: true })
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  const turn = (name: string, args: object, result: object) => {
+    flow.record({ name, args }, result)
+    flow.prepare([{ content: 'goal' }], [])
+  }
+  flow.prepare([{ content: 'goal' }], [])
+  for (const step of ['检查', '重新检查', '再次核对']) {
+    const args = { steps: [{ step, status: 'pending' }] }
+    turn('read_file', { path: 'README.md', offset: 0 }, { version: 'v1', text: 'same' })
+    turn('git_diff', { path: '' }, { status: 'none' })
+    expect(flow.stalled()).toBe(false)
+    turn('update_plan', args, flow.reviewPlan(args))
+  }
+  expect(flow.stalled()).toBe(true)
+  expect(flow.ready()).toBe(false)
+  expect(state.plan[0].status).toBe('pending')
+})

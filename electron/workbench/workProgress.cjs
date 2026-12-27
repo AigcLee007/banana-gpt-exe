@@ -29,6 +29,21 @@ function workProgress(state, restored, prompt = '') {
   if (state.code !== 'edit') return
   const facts = state.workMemory = restored ? structuredClone(restored) : { revision: 0, files: [], checks: [] }
   for (const check of facts.checks) { check.historical = true; delete check.beforeDocs }
+  // Only compare against the version returned by a confirmed edit in this process.
+  // Never skip the underlying authorized read or retain the file contents here.
+  const writes = new Map()
+  function readResult(args, result) {
+    const write = writes.get(args.path)
+    if (!write || write.sent || result.error || args.offset !== 0 || result.next !== null ||
+        result.version !== write.version || result.path !== args.path || !result.text ||
+        Buffer.byteLength(result.text) < 640 || !deliveryReceipt()) return result
+    const summary = { path: args.path, version: result.version, unchanged: true, characters: result.text.length,
+      preview: require('./taskContext.cjs').excerpt(result.text, 160),
+      note: '版本与本轮写入一致，仅列首尾摘录。核对交付可沿用写入记录。需完整原文时再次读取同一路径和位置。' }
+    if (Buffer.byteLength(JSON.stringify(summary)) >= Buffer.byteLength(JSON.stringify(result))) return result
+    write.sent = true
+    return summary
+  }
   const observed = new Set(), outputs = new Map()
   let redundant = 0, repeat = false, lastPlan = false, editFailed = false, blocked = false, redirect = false
   // Detect repeated planning interleaved with different searches. A single new
@@ -107,6 +122,15 @@ function workProgress(state, restored, prompt = '') {
   refresh()
   function record({ name, args }, result) {
     redirect = false
+    const invalidated = name === 'read_file' && writes.has(args.path) && writes.get(args.path).version !== result.version
+    if (invalidated) {
+      writes.delete(args.path)
+      // A changed or unavailable file invalidates verification, including
+      // advice retained across a later documentation-only edit.
+      for (const c of facts.checks) { c.historical = true; delete c.beforeDocs }
+      checkpoint = undefined
+      planRejected = false
+    }
     lastPlan = name === 'update_plan' && result.saved === true
     if (name === 'update_plan') planRejected = result.saved === false &&
       !result.pendingDocs && !!(result.delivery?.previousPending || result.documentReview)
@@ -160,6 +184,9 @@ function workProgress(state, restored, prompt = '') {
         observed.clear()
         checkpoint = undefined
         facts.revision++
+        writes.delete(result.path)
+        if (result.version) writes.set(result.path, { version: result.version, sent: false })
+        if (writes.size > 24) writes.delete(writes.keys().next().value)
         blocked = false
         facts.files = [...facts.files.filter(path => path !== result.path), result.path].slice(-24)
         while (Buffer.byteLength(JSON.stringify(facts.files)) > 2048) facts.files.shift()
@@ -191,6 +218,7 @@ function workProgress(state, restored, prompt = '') {
       }
     }
     refresh()
+    return invalidated
   }
   function documentEvidence() {
     if (editFailed || blocked || facts.checks.some(c => current(c) && c.status !== 'exit0')) return
@@ -223,7 +251,7 @@ function workProgress(state, restored, prompt = '') {
         (pending.some(p => p.version) ? '已有版本用唯一原文局部编辑，仅按需补读。' : '')
     if (planRejected && (deliveryReceipt() || documentEvidence()))
       return '上次计划回退或丢失待办，未保存。原样保留 plan 的全部 step 和顺序，逐项核实后只改 status，已完成项填 completed。只补实际遗漏，不重复读说明或查差异。确需重排用 review=reopen。核对测试和构建范围，注意文档修改前后的区别。'
-    if (deliveryReceipt()) return '本机测试和构建命令均已返回 0，核对实际检查范围。对照原始要求、已写文件及 previousPending 只补遗漏交付物。若用户要求的说明文档尚缺，直接写入；无遗漏则完成计划并汇报。没有新证据不要重做已验证的步骤，用户要求复验时照常执行。'
+    if (deliveryReceipt()) return '本机测试和构建命令均已返回 0，核对实际检查范围。对照原始要求、已写文件及 previousPending 只补遗漏交付物。若用户要求的说明文档尚缺，直接写入；无遗漏则完成计划并汇报。已写文件无需批量重读或再次查差异。没有新证据不要重做已验证的步骤，用户要求复验时照常执行。'
     if (exploring()) return '计划进度未变且多次重复查阅。不要重建计划、盘点目录或重新通读。优先检查 editContext 的版本和原文。按用户要求对一个已定位文件用 edit_file 做最小修改，或先添加复现测试。若仍缺少具体信息，按位置读取需要的片段。'
     if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'
     if (documentEvidence())
@@ -232,7 +260,7 @@ function workProgress(state, restored, prompt = '') {
     return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
   }
   return {
-    record, pauseReport, reviewPlan, documentEvidence, exploring, deliveryReceipt,
+    record, readResult, pauseReport, reviewPlan, documentEvidence, exploring, deliveryReceipt,
     epoch: () => facts.revision,
     redirect() { redirect = true; refresh() },
     ready: () => state.work.phase === 'finish',

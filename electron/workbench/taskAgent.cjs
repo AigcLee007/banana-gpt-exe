@@ -467,7 +467,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           }
           // Persist the activity and its progress facts together before the next tool.
           save()
-          return result
+          return call.name === 'read_file' ? flow.readResult(call.args, result) : result
         }
       }
       running.set(lifetime, runs)
