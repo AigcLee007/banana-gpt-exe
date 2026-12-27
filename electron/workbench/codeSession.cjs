@@ -289,7 +289,7 @@ function createCodeSession({ observeWrite, context, access, policy, accountId, r
         return [data, `找到 ${data.matches.length} 处匹配`]
       }
       case 'read_file': {
-        const data = await files.read(args.path, args.offset)
+        const data = await files.read(args.path, args.offset, access === 'edit' && files.writable && args.offset === 0)
         return [data, `已读 ${data.text.length} 个字符`]
       }
       case 'git_diff': {
@@ -412,6 +412,10 @@ function createCodeSession({ observeWrite, context, access, policy, accountId, r
       try { response = await dispatch(call, signal) }
       catch (error) {
         current(signal)
+        if (call.name === 'read_file' && error.message === 'CODE_FILE_MISSING') {
+          notify({})
+          return [{ error: '目标文件不存在。', missing: true }, '目标文件不存在', true]
+        }
         if (!Object.hasOwn(errors, error.message) && !['CODE_FILE_UNAVAILABLE', 'ENOENT', 'EACCES', 'EPERM', 'ENOTDIR'].includes(error.code || error.message))
           throw error
         const message = errors[error.message] || '无法处理此文件，请检查相对路径、文件类型及大小。'

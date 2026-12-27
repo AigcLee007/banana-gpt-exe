@@ -64,7 +64,7 @@ function createTaskTools({ turns, documents, code, record, reviewPlan }) {
     const index = tools.findIndex(t => t.name === 'update_plan')
     const plan = tools[index] = structuredClone(tools[index])
     plan.parameters.properties.review = { type: 'string', enum: ['normal', 'reopen', 'verified', 'docs_only'],
-      description: '通常用 normal。确认需重新规划用 reopen。已核对 README 无需补写用 verified。仅当测试和构建后只改说明文档、文档不影响验证且用户未要求复验时，用 docs_only 完成计划。' }
+      description: '通常用 normal。重新规划用 reopen。确认提及文档均无需补写用 verified。测试和构建后只改文档时，用 docs_only 或 verified 完成计划均须确认不影响验证且用户未要求复验。' }
   }
   const validators = compileTools(tools)
   const list = () => documents({ kind: 'list' }).map(({ ref, name, length }) => ({ ref, name, length }))

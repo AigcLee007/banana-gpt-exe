@@ -225,9 +225,10 @@ function projectFiles(project, key) {
     const { entries, truncated } = await walk(folder, signal)
     return { entries: entries.slice(offset, offset + 60), next: entries.length > offset + 60 ? offset + 60 : null, truncated }
   }
-  async function read(relative, offset = 0) {
+  async function read(relative, offset = 0, reportMissing = false) {
     if (!Number.isSafeInteger(offset)) deny()
-    const { text, version } = load(relative)
+    const { text, version } = load(relative, reportMissing)
+    if (version === 'new') deny('CODE_FILE_MISSING')
     if (offset > text.length || offset < 0 || splitsPair(text, offset)) deny()
     const end = pageEnd(text, offset)
     return { path: relative, version, text: text.slice(offset, end), next: text.length > end ? end : null }

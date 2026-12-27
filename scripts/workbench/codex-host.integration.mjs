@@ -723,7 +723,7 @@ test('failed README read survives plan churn and docs-only checks cannot reset c
   try {
     await fixture.submit()
     assert.match(fixture.posts[6].instructions, /version=new/)
-    assert.match(fixture.posts[6].input[0].content, /"readmeProbe":\{"unavailable":true/)
+    assert.match(fixture.posts[6].input[0].content, /"path":"README.md","missing":true/)
     const rejected = fixture.posts[8].input.find(item => item.type === 'function_call_output' && item.call_id === 'docs_8')
     assert.equal(JSON.parse(rejected.output).saved, false)
     assert.equal(fixture.posts[9].tools, undefined)

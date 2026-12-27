@@ -408,12 +408,12 @@ it('retains failed README probes across planning and prevents post-document plan
   edit('core.js')
   for (const args of [['test'], ['run', 'build']]) flow.record({ name: 'project_command', args: { action: 'run', program: 'npm', args } }, { exitCode: 0 })
   flow.prepare(input, history)
-  flow.record({ name: 'read_file', args: { path: 'README.md', offset: 0 } }, { error: 'unavailable' })
+  flow.record({ name: 'read_file', args: { path: 'README.md', offset: 0 } }, { error: 'missing', missing: true })
   history.push('read', 'unavailable')
   flow.prepare(input, history)
   flow.record({ name: 'update_plan', args: {} }, { saved: true })
   history.push('plan', 'saved')
-  expect(flow.prepare(input, history)[0].content).toContain('"readmeProbe":{"unavailable":true}')
+  expect(flow.prepare(input, history)[0].content).toContain('"path":"README.md","missing":true')
   expect(history).toEqual(['read', 'unavailable', 'plan', 'saved'])
   expect(flow.instructions('')).toContain('version=new')
   edit('README.md')
@@ -421,4 +421,42 @@ it('retains failed README probes across planning and prevents post-document plan
   expect(flow.reviewPlan({ steps })).toMatchObject({ saved: false, documentReview: { checkedAfterWrite: false } })
   expect(flow.reviewPlan({ steps, review: 'reopen' })).toBeUndefined()
   expect(flow.instructions('')).not.toContain('version=new')
+})
+
+function checkedDocuments(prompt: string) {
+  const steps = [{ step: '交付', status: 'completed' }]
+  const flow = continuity({ code: 'edit', plan: steps }, undefined, prompt)
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, applied: true })
+  edit('app.js')
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  return { flow, edit, steps }
+}
+
+it('reviews each named document after partial delivery and keeps distinct README scopes', () => {
+  const { flow, edit, steps } = checkedDocuments('写 README.md、docs/README.md 和 USAGE.md。')
+  edit('docs/README.md')
+  expect(flow.reviewPlan({ steps, review: 'docs_only' })).toMatchObject({
+    saved: false, pendingDocs: [{ path: 'README.md' }, { path: 'USAGE.md' }],
+  })
+  edit('README.md')
+  flow.record({ name: 'update_plan', args: { review: 'docs_only' } }, { saved: true })
+  expect(flow.ready()).toBe(false)
+  edit('USAGE.md')
+  expect(flow.reviewPlan({ steps, review: 'docs_only' })).toBeUndefined()
+  flow.record({ name: 'update_plan', args: { review: 'docs_only' } }, { saved: true })
+  expect(flow.ready()).toBe(true)
+})
+
+it('keeps existing and inaccessible documents distinct without promoting paths to instructions', () => {
+  const { flow, steps } = checkedDocuments('仅参考 docs/guide.md 和 PRIVATE.md 及“使用 说明.md”')
+  const read = (path: string, result: object) => flow.record({ name: 'read_file', args: { path, offset: 0 } }, result)
+  read('docs/guide.md', { version: 'v1', text: 'private text' })
+  read('PRIVATE.md', { error: 'unavailable' })
+  flow.record({ name: 'update_plan', args: {} }, { saved: true })
+  expect(flow.reviewPlan({ steps })).toMatchObject({ pendingDocs: [
+    { path: 'docs/guide.md', version: 'v1' }, { path: 'PRIVATE.md', unavailable: true }, { path: '使用 说明.md' },
+  ] })
+  expect(flow.instructions('')).not.toMatch(/version=new|PRIVATE.md|private text/)
+  expect(flow.reviewPlan({ steps, review: 'verified' })).toBeUndefined()
 })
