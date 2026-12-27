@@ -49,6 +49,11 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
         本轮累计 {priorRequests + requests} 次请求{totalTokens > 0 ? ` · 已报告 ${totalTokens.toLocaleString()} token` : ''}
       </span>}
       {!!state.compactions && <span>工具上下文已压缩 {state.compactions} 次</span>}
+      {!!state.contextSavedBytes && <span title="与完整保留工具历史相比估算的 JSON 字节差值，非计费 token">累计少传约 {Math.round(state.contextSavedBytes / 1024)} KiB</span>}
+      {state.recovery && <span>续接核对写入 {state.recovery.verified} 个文件
+        {!!state.recovery.review && ` · ${state.recovery.review} 个需复核`}
+        {!!state.recovery.more && ` · 另 ${state.recovery.more} 个写入前核对`}</span>}
+      {!!state.duplicates && <span>已跳过 {state.duplicates} 次重复修改</span>}
       {!!state.restored && <span>续接已核对 {state.restored} 处文件内容</span>}
       {state.budget && <>
         <span>预估已用 {yuan(state.budget.spent)} / {yuan(state.budget.limit)}</span>
@@ -91,6 +96,10 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       <button onClick={() => openCode('terminal')}>查看命令输出</button>
     </footer>}
     {paused && !historical && <footer>
+      {state.code && (state.interrupted || state.disconnected) && <p role="status">
+        {state.disconnected ? '连接中断或结果未确认。' : '上次执行中断。'}已保存进度，未自动重发。
+        {state.code === 'edit' && '重新授权原项目后，续接会核对已记录的文件修改。'}
+      </p>}
       <p>{resumeLabel ? `使用 ${resumeLabel} 接续原问题和可见进度。` : '请先选择模型和执行模式。'}
         {state.code === 'edit' && '如需继续修改或运行，请核对当前编程权限。'}
         继续会发起新请求，可能计费。请先核对本站记录。</p>
