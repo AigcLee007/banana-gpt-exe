@@ -189,3 +189,22 @@ it.each(['check', 'write'])('reports completed and untouched files if %s fails m
     { path: 'one', id: ids[2], status: 'skipped' },
   ])
 })
+
+it('reconciles an unacknowledged replacement from disk without granting undo or replay', async () => {
+  const { root, files, open, edit, select } = await fixture()
+  const args = { path: 'app.js', find: '= 1', replace: '= 1\n' + 'x'.repeat(10000) }
+  const proposal = await edit(args.find, args.replace)
+  files.apply = async () => {
+    writeFileSync(join(root, args.path), proposal.after)
+    throw Error('CODE_WRITE_UNKNOWN')
+  }
+  await expect(open().apply('r', 'c', proposal, 'group', undefined, false, args)).rejects.toThrow('CODE_WRITE_UNKNOWN')
+  const reopened = open('test-login', 'p', 't', await select())
+  const guard = reopened.recovery('group')
+  await expect(guard.guard(args)).resolves.toEqual({ skip: true, status: 'matchesUnconfirmed' })
+  expect((await reopened.review()).changes[0].status).toBe('unknown')
+  writeFileSync(join(root, args.path), 'manual')
+  await expect(guard.guard(args)).rejects.toThrow('CODE_REPLAY_CONFLICT')
+  await expect(guard.guard({ ...args, replace: 'different' })).resolves.toMatchObject({ confirm: true })
+  await expect(reopened.recovery('next').guard(args)).resolves.toEqual({})
+})

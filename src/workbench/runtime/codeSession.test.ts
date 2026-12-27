@@ -635,3 +635,30 @@ it.runIf(win)('routes real commands through fresh host consent and returns outpu
   expect(bodies.join('')).not.toContain(token)
   await conn.codePolicy(session, 't', { revoke: token }, frame)
 }, 30000)
+
+it.runIf(win).each([false, true])('does not reapply an insertion after network loss, manual change=%s', async manual => {
+  const { conn, session, job, root, frame, steps, submit, decide, store, bodies, view } = await setup()
+  const read = () => reply(job.model, 'read_file', { path, offset: 0 })
+  const edit = (r: {version:string}) => reply(job.model, 'edit_file', { path, version: r.version,
+    find: '// user edit', replace: '// user edit\n// once' })
+  steps.push(read, edit, () => { throw Error('offline') })
+  await expect(submit(p => { decide(p) })).rejects.toThrow('AGENT_RESULT_UNKNOWN')
+  const paused = conn.taskProgress(session, 't')
+  expect(paused).toMatchObject({ status: 'paused', disconnected: true })
+  expect(paused).not.toHaveProperty('codeRoot')
+  const written = readFileSync(join(root, path), 'utf8')
+  expect(written.match(/once/g)).toHaveLength(1)
+  if (manual) writeFileSync(join(root, path), written + '// manual')
+  let response
+  steps.push(read, edit, result => { response = result; return reply(job.model) })
+  const approvals: Pending[] = []
+  await conn.submitTask({ ...job, resume: paused.id }, undefined, (event: {approval?:Pending}) => {
+    if (event.approval) { approvals.push(event.approval); decide(event.approval) }
+  }, frame)
+  expect(approvals).toHaveLength(0)
+  expect(response).toMatchObject(manual ? { error: expect.stringContaining('重复修改') } : { skipped: true })
+  expect(bodies[3]).toContain(manual ? 'changed' : 'verified')
+  expect(readFileSync(join(root, path), 'utf8')).toBe(written + (manual ? '// manual' : ''))
+  expect((await view({ kind: 'review' })).changes).toHaveLength(1)
+  expect(store().checkpoint('p', 't').recovery.verified).toBe(Number(!manual))
+}, 30000)

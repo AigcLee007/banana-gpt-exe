@@ -59,14 +59,77 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return history
   }
-  async function apply(runId, callId, proposal, groupId = runId, check = () => {}, local = false) {
+  const pathKey = path => process.platform === 'win32' ? path.toLowerCase() : path
+  // New provider call IDs and fresh read versions must not turn an interrupted
+  // insert into a second insert. Keep the intent even when undo bodies fold.
+  function intent({ path, find, replace }) {
+    const normalize = s => s.replace(/\r\n?/g, '\n')
+    return createHmac('sha256', ref).update(JSON.stringify([pathKey(path), normalize(find), normalize(replace)])).digest('hex')
+  }
+  function recovery(groupId, fresh = false) {
+    const latest = new Map(), intents = new Set(), commands = []
+    // The review page is capped. Recovery must include edits older than that page.
+    const rows = fresh ? [] : db.prepare('SELECT * FROM workspace_code WHERE ref=? ORDER BY rowid DESC').iterate(ref)
+    for (const row of rows) {
+      const item = unpack(row)
+      if ((item.groupId ?? item.runId) !== groupId || item.local || item.status === 'skipped') continue
+      if (item.kind === 'command') {
+        if (commands.length < 6) commands.push({ program: item.program, exitCode: item.exitCode, status: item.status })
+        continue
+      }
+      if (item.intent) intents.add(item.intent)
+      if (item.kind !== 'edit' || latest.has(pathKey(item.path))) continue
+      latest.set(pathKey(item.path), { path: item.path, status: item.status, version: item.afterVersion,
+        expected: createHmac('sha256', ref).update(item.after).digest('hex') })
+    }
+    async function inspect(file) {
+      if (file.status === 'undone') return 'undone'
+      try {
+        let page = await files.read(file.path)
+        if (file.status === 'ready') return page.version === file.version ? 'verified' : 'changed'
+        // A crash may occur after atomic replacement but before its receipt.
+        const hash = createHmac('sha256', ref), version = page.version
+        while (true) {
+          if (page.version !== version) return 'changed'
+          hash.update(page.text)
+          if (page.next == null) break
+          page = await files.read(file.path, page.next)
+        }
+        return hash.digest('hex') === file.expected ? 'matchesUnconfirmed' : 'unknown'
+      } catch { files.verify(); return 'unavailable' }
+    }
+    return {
+      async summary(signal) {
+        const edits = []
+        for (const file of latest.values()) {
+          signal.throwIfAborted()
+          edits.push({ path: file.path, status: await inspect(file) })
+          if (edits.length === 24) break
+        }
+        return { edits, more: latest.size - edits.length, commands }
+      },
+      async guard(args) {
+        const file = latest.get(pathKey(args.path))
+        if (!file) return {}
+        const status = await inspect(file)
+        if (!intents.has(intent(args))) return { confirm: status !== 'verified' }
+        if (status !== 'verified' && status !== 'matchesUnconfirmed') throw Error('CODE_REPLAY_CONFLICT')
+        return { skip: true, status }
+      },
+      updated(args, version) {
+        intents.add(intent(args))
+        latest.set(pathKey(args.path), { path: args.path, version, status: 'ready' })
+      },
+    }
+  }
+  async function apply(runId, callId, proposal, groupId = runId, check = () => {}, local = false, args) {
     // Fold edits only across an exact version chain. An intervening manual
     // change starts a new undo point and is never folded into our own patch.
     const previous = recent().find(item => item.kind === 'edit' && item.path === proposal.path)
     const chained = previous?.status === 'ready' && canUndo(previous, groupId, proposal.version)
     // The edit belongs to the first run in this turn, but tool-call IDs
     // and approvals are unique to the current (possibly resumed) execution.
-    const item = begin(groupId, callId, { kind: 'edit', ...proposal, ...(local && { local }),
+    const item = begin(groupId, callId, { kind: 'edit', ...proposal, ...(args && { intent: intent(args) }), ...(local && { local }),
       ...(chained ? { before: previous.before, version: previous.version } : {}) }, runId)
     let afterVersion
     try { afterVersion = await files.apply(proposal, check) }
@@ -92,8 +155,8 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return afterVersion
   }
-  function beginCommand(runId, callId, { program, args, files, skipped, local, hostAction, port, cwd }) {
-    return begin(runId, callId, { kind: 'command', program, args, ...(hostAction ? { hostAction, port, cwd } : { files, skipped }), ...(local && { local }) }).id
+  function beginCommand(runId, callId, { program, args, files, skipped, local, hostAction, port, cwd }, groupId = runId) {
+    return begin(runId, callId, { kind: 'command', groupId, program, args, ...(hostAction ? { hostAction, port, cwd } : { files, skipped }), ...(local && { local }) }).id
   }
   function finishCommand(id, result) {
     const item = get(id)
@@ -121,7 +184,7 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
       if (replaced.has(item.id)) continue
       const { id, runId, path, at, status } = item
       if (item.kind === 'command') {
-        const { ref, revision, ...command } = item
+        const { ref, revision, groupId, ...command } = item
         if (commands.length < 16) commands.push(command)
         else truncated = true
         continue
@@ -187,7 +250,7 @@ function createJournal({ db, ref, seal, unseal, key, files, maxBytes = 64 * 1024
     }
     return results
   }
-  return { apply, review, diff, inspectUndo, undo, beginCommand, finishCommand }
+  return { apply, recovery, review, diff, inspectUndo, undo, beginCommand, finishCommand }
 }
 
 module.exports = { canUndo, createJournal }

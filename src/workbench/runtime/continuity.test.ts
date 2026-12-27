@@ -43,3 +43,25 @@ it('folds only complete exchanges and detects cycles from unchanged observations
   }
   expect(flow.stalled()).toBe(true)
 })
+
+it('retains the last complete tool exchange, removing older repeated input bytes', () => {
+  const state = { activity: [], plan: [], contextSavedBytes: 0 }
+  const flow = continuity(state)
+  const input = [{ role: 'user', content: '原始目标' }]
+  const history: object[] = []
+  let sent = 0, baseline = 0, total = 0
+  for (let i = 0; i < 12; i++) {
+    const text = 'body-' + i + 'x'.repeat(7000)
+    const batch = [{ type: 'function_call', call_id: i }, { type: 'function_call_output', call_id: i, output: text }]
+    flow.record({ name: 'read_file', args: { path: 'file-' + i, offset: 0 } }, { text })
+    history.push(...batch)
+    total += Buffer.byteLength(JSON.stringify(batch))
+    const prepared = flow.prepare(input, history)
+    expect(history.slice(-2)).toEqual(batch)
+    expect(prepared.at(-1).content).toContain('原始目标')
+    sent += Buffer.byteLength(JSON.stringify([prepared, history]))
+    baseline += total
+  }
+  expect(sent).toBeLessThan(baseline * 0.7)
+  expect(state.contextSavedBytes).toBeGreaterThan(100000)
+})

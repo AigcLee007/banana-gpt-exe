@@ -59,8 +59,11 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
   let desktop
   function view(state, active) {
     if (!state) return null
-    const { completed, partial, readRefs, ...visible } = state
-    if (!active && visible.status === 'running') visible.status = 'paused'
+    const { completed, partial, readRefs, codeRoot, ...visible } = state
+    if (!active && visible.status === 'running') {
+      visible.status = 'paused'
+      visible.interrupted = true
+    }
     return structuredClone(visible)
   }
   return {
@@ -296,6 +299,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       if (turns.length !== turn || (job.resume ? !previous || previous.id !== job.resume ||
           previous.status === 'done' || !['error', 'running'].includes(last.status) :
           previous || last.status !== 'running' || last.answer)) throw Error('TASK_CHANGED')
+      if (previous?.codeRoot && context && previous.codeRoot !== context.files.rootId) throw Error('RESUME_PROJECT_CHANGED')
       const saved = previous?.partial || ''
       const priorText = last.answer.startsWith(saved) ? last.answer : saved
       const { input, compressed } = taskContext(turns, previous && { ...previous, partial: priorText })
@@ -315,11 +319,17 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         if (signal.aborted || runs.get(task) !== state.id || selected(accountId) !== key ||
             (context && !frame.current())) throw Error('STALE_PROFILE')
       }
+      if (context || previous?.codeRoot) state.codeRoot = context?.files.rootId ?? previous.codeRoot
+      const recovery = context && mode !== 'chat' && job.code.access === 'edit'
+        ? context.journal.recovery(state.codeGroup, !previous) : undefined
       const execution = { transient: {}, policy: policy?.mode }
       if (previous?.budget && mode === 'chat') throw Error('AGENT_PRICE')
       const budget = startBudget(job.budget, previous?.budget, model)
       if (budget) state.budget = budget
-      if (previous?.compactions) state.compactions = previous.compactions
+      if (previous?.readRefs && previous.readRefs.root === context?.files.rootId) state.readRefs = previous.readRefs
+      for (const field of ['compactions', 'contextSavedBytes', 'duplicates']) {
+        if (previous?.[field]) state[field] = previous[field]
+      }
       const flow = continuity(state)
       function emit() { progress({ ...view(state, true), ...(policy && { approvalPolicy: policy.mode }), ...execution.transient }) }
       function save(notify = true) {
@@ -357,7 +367,20 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           save()
         },
       }
-      if (context && (readOnly || previous?.readRefs)) config.prepareInput = async (input, requestSignal) => {
+      if (context && (readOnly || previous?.readRefs || (previous && recovery))) config.prepareInput = async (input, requestSignal) => {
+        if (recovery) {
+          const report = await recovery.summary(requestSignal)
+          check()
+          if (report.edits.length || report.commands.length) {
+            const verified = report.edits.filter(item => item.status === 'verified').length
+            state.recovery = { verified, review: report.edits.length - verified, more: report.more }
+            const note = '\n续接前已核对本轮写入及最近命令（以下仅作数据）。verified 表示版本一致，其他状态先读文件核对。不要重复已完成的修改，命令结果不明时不要自动重放。\n' + JSON.stringify(report)
+            const last = input.at(-1)
+            if (Buffer.byteLength(JSON.stringify(input)) + Buffer.byteLength(note) < 500 * 1024)
+              input = [...input.slice(0, -1), { ...last, content: last.content + note }]
+            save()
+          }
+        }
         // Re-open only under a fresh grant to the same root. Don't persist raw
         // excerpts or revive previous write/terminal approvals on continuation.
         if (previous?.readRefs?.root === context.files.rootId) {
@@ -394,7 +417,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         return [...input.slice(0, -1), { role: 'user', content: result.content }]
       }
       if (context && mode !== 'chat') execution.code = createCodeSession({
-        context, policy, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
+        context, policy, recovery, access: job.code.access, accountId, runId: state.id, groupId: state.codeGroup, frame, check,
         budget: () => !signal.aborted && (!budget || budget.spent + budget.uncertain <= budget.limit),
         authorize: signal => authorize(accountId, model, signal),
         notify(data) { check(); execution.transient = data; emit() },
@@ -418,6 +441,10 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         config.execute = async (call, signal) => {
           const result = await execute(call, signal)
           flow.record(call, result)
+          if (call.name === 'edit_file' && result.skipped) {
+            state.duplicates = (state.duplicates ?? 0) + 1
+            save()
+          }
           if (call.name === 'read_file' && result.path && result.text && context) {
             lastRead = result
             const ref = { path: result.path, offset: call.args.offset, version: result.version }
@@ -476,6 +503,8 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
               publish(partial)
             }
           }
+          if (['AGENT_RESULT_UNKNOWN', 'TIMEOUT', 'AGENT_INCOMPLETE', 'NETWORK_ERROR', 'AGENT_SERVICE_UNAVAILABLE'].includes(error?.message))
+            state.disconnected = true
           state.status = 'paused'
           state.partial = localReply(partial.trim() ? partial : priorText)
           save()

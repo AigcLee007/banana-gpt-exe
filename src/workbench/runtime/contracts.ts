@@ -80,6 +80,11 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   status: 'running' | 'paused' | 'done'
   compressed: number
   compactions?: number
+  contextSavedBytes?: number
+  recovery?: { verified: number; review: number; more: number }
+  duplicates?: number
+  interrupted?: boolean
+  disconnected?: boolean
   restored?: number
   budget?: AgentBudget & { model: string; spent: number; held: number; uncertain: number }
   requests: number

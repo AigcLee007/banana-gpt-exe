@@ -59,6 +59,7 @@ const taskErrors = new Map([
   ['CODEX_UNAVAILABLE', 'Codex 核心未就绪。请检查桌面安装或重新选择可用模型。'],
   ['TOOL_USAGE_UNKNOWN', '无法确认模型用量，已暂停。请先核对本站扣费记录。'],
   ['TOOL_BUDGET', '当前需要总结，模型仍在请求工具。已暂停，未执行额外操作。'],
+  ['RESUME_PROJECT_CHANGED', '项目目录已变化。请重新打开原项目后继续，或新建任务。'],
   ['AGENT_PRICE', '请为当前模型重新设置本轮预算和单价，再继续。'],
   ['AGENT_BUDGET', '本轮剩余预估预算不足，未发送下一次请求。可调整本轮预算后继续。'],
   ['BAD_TOOL_ARGUMENTS', '工具参数不符合要求，已停止执行。'],

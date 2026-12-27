@@ -128,6 +128,7 @@ const errors = {
   PROJECT_GIT_ROOT: '请打开仓库根目录。不会向上查找其他仓库。',
   PROJECT_PACKAGE: '项目根目录缺少 package.json，未执行 npm。',
 
+  CODE_REPLAY_CONFLICT: '已拦截重复修改。上次写入后文件已变更、已撤销或结果不明，请重新读取并核对，不要重复写入。',
   CODE_WRITE_CONFLICT: '文件版本变化或不可写，请重新读取并核对，勿覆盖人工修改。',
   CODE_WRITE_DISABLED: '当前无法启用安全写入。请检查 Windows x64、NTFS 文件事务和系统 .NET 编译器，未写入文件。',
   CODE_WRITE_UNKNOWN: '写入结果未确认，请核对本机文件和变更记录，勿自动重试。',
@@ -195,7 +196,7 @@ function commandReport(result, range, testing) {
   return { ...result, ...range, ...(testing ? { tests } : {}), incomplete, summary: details.join(' · ') }
 }
 
-function createCodeSession({ context, access, policy, accountId, runId, groupId, frame, check, authorize, budget, notify, local = false }) {
+function createCodeSession({ context, access, policy, accountId, runId, groupId, recovery, frame, check, authorize, budget, notify, local = false }) {
   const { project, files, journal, key } = context
   const queue = createApprovals()
   const rejected = new Set()
@@ -225,7 +226,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
     finish(reply)
     return true
   }
-  async function ask(id, tool, parameters, targetVersion, display, signal) {
+  async function ask(id, tool, parameters, targetVersion, display, signal, confirm = false) {
     const args = JSON.stringify(parameters)
     const fingerprint = createHash('sha256').update(args).digest('hex')
     if (rejected.has(fingerprint)) throw Error('CODE_REJECTED')
@@ -235,7 +236,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
     if (!approvalId) throw Error('WORKBENCH_DENIED')
     const expires = Date.now() + 60000
     const deadline = performance.now() + 60000
-    const auto = !local && automatic(policy?.mode, tool, display)
+    const auto = !confirm && !local && automatic(policy?.mode, tool, display)
     if (auto) policy.check()
     const reply = auto ? null : await new Promise((resolve, reject) => {
       const finish = value => {
@@ -296,16 +297,21 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
           : data.status === 'none' ? '未找到 Git 仓库' : 'Git 审阅不可用']
       }
       case 'edit_file': {
+        const guard = await recovery?.guard(args)
+        current(signal)
+        if (guard?.skip) return [{ path: args.path, skipped: true, previous: guard.status,
+          detail: '本轮此前已执行同一修改，本次未写入。请按当前文件继续。' }, '已跳过重复修改']
         const proposal = await files.propose(args)
         const diff = patch(proposal.before, proposal.after)
         if (diff.truncated || !diff.diff) throw Error('CODE_DIFF_LIMIT')
         const recheck = await ask(id, 'patch', { path: args.path, find: args.find, replace: args.replace },
-          `${proposal.parent}:${proposal.version}`, { kind: 'edit', path: args.path, created: args.version === 'new', ...diff }, signal)
+          `${proposal.parent}:${proposal.version}`, { kind: 'edit', path: args.path, created: args.version === 'new', ...diff }, signal, guard?.confirm)
         current(signal)
         const latest = await files.propose(args)
         if (proposal.parent !== latest.parent || proposal.after !== latest.after) throw Error('CODE_WRITE_CONFLICT')
         current(signal)
-        const version = await journal.apply(runId, id, proposal, groupId, recheck, local)
+        const version = await journal.apply(runId, id, proposal, groupId, recheck, local, args)
+        recovery?.updated(args, version)
         return [{ path: args.path, version, applied: true, added: diff.added, removed: diff.removed },
           `已写入 1 个文件 · +${diff.added} −${diff.removed}`]
       }
@@ -318,7 +324,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         const { program, args: argv, action, port } = args
         const recheck = await ask(id, 'shell', args, files.rootId, { kind: 'command', program, args: argv }, signal)
         const command = { program, args: argv, hostAction: action, port, cwd: args.cwd || '' }
-        const commandId = journal.beginCommand(runId, id, command)
+        const commandId = journal.beginCommand(runId, id, command, groupId)
         const state = { ...command, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: state })
         let last = 0
@@ -356,7 +362,7 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         if ((await files.snapshot(signal)).version !== snap.version) throw Error('CODE_WRITE_CONFLICT')
         recheck()
         const command = { ...cmd, ...range, ...(local && { local }) }
-        const commandId = journal.beginCommand(runId, id, command)
+        const commandId = journal.beginCommand(runId, id, command, groupId)
         const state = { ...command, id: commandId, runId, at: Date.now(), stdout: '', stderr: '' }
         notify({ liveCommand: { ...state } })
         current(signal)
