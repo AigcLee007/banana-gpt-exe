@@ -70,6 +70,20 @@ it('keeps preview routes out of release, requires a trusted protocol and isolate
   expect(posts()).toHaveLength(0)
 })
 
+it('offers both additional GPT tools only with preview, matching account access and a working core', async () => {
+  const core = { available: async () => true }
+  const { conn, job, allowed } = await setup(true, core)
+  allowed.push('gpt-6.1-sol')
+  for (const id of ['gpt-6-astra', 'gpt-6.1-sol']) {
+    expect((await conn.textOptions(job.session)).agents).toContainEqual({ modelId: id, mode: 'codex', preview: true })
+    allowed.splice(allowed.indexOf(id), 1)
+    expect((await conn.textOptions(job.session)).models).not.toContain(id)
+  }
+  const release = await setup(false, core)
+  release.allowed.push('gpt-6.1-sol')
+  expect((await release.conn.textOptions(release.job.session)).agents).toEqual([])
+})
+
 it('never uses the model menu availability check as authorization to start the core', async () => {
   const available = vi.fn(async () => true)
   const resolve = vi.fn(async () => { throw Error('CODEX_UNAVAILABLE') })
