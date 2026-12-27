@@ -184,3 +184,21 @@ it('references search context only inside a retained page with the same path and
   ] })
   expect(JSON.parse(next.input.at(-2).output).text).toBe(context)
 })
+
+it('requires an explicit review at document handoff without changing the normal registry', async () => {
+  const { createTaskTools } = require('../../../electron/workbench/taskTools.cjs')
+  const { tools: registry } = createTaskTools({ turns: [], reviewPlan: () => undefined })
+  const plan = registry.find((t: { name: string }) => t.name === 'update_plan')
+  const before = structuredClone(plan)
+  for (const review of [undefined, 'normal', 'docs_only', 'reopen']) {
+    const state = session({ tools: [plan, { ...tools[0], name: 'edit_file' }], flow: {
+      prepare: (x: unknown) => x, deliveryFocus: () => true, documentDecision: () => true,
+    } })
+    expect(state.request(local).tools).toHaveLength(1)
+    const args = { steps: [{ step: 'report', status: 'pending' }], review }
+    const result = relay(state, [end([{ ...call, name: 'update_plan', arguments: JSON.stringify(args) }])])
+    if (!review || review === 'normal') await expect(result).rejects.toThrow('BAD_TOOL_ARGUMENTS')
+    else await expect(result).resolves.toBeUndefined()
+    expect(plan).toEqual(before)
+  }
+})

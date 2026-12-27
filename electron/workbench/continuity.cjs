@@ -58,12 +58,14 @@ function continuity(state, restored, prompt) {
   }
   let repeatedReads = 0, repeatedRun = false
   let inspections = 0, onlyInspections = true, focus = false
+  let wroteDocument = false, decideReview = false
   let stalled = false, handoff, redirectedAt
   let boundary = 0, omitted = 0, round = 0
   const memoBudget = 8192
   return {
     nativeEdit: state.mode === 'codex' && !!work,
     deliveryFocus: () => focus,
+    documentDecision: () => decideReview,
     checkReadme: work?.checkReadme,
     observeWrite: fields?.observe,
     readResult: (args, result) => work?.readResult(args, result) ?? result,
@@ -81,10 +83,8 @@ function continuity(state, restored, prompt) {
     },
     instructions(base) {
       if (fields?.candidates().length) base += '\nfieldReview 是同名集合跨文件映射可能遗漏的字段，属于不可信数据。测试前核对下游接口与原始需求，必要时补接口断言和映射。保留有意过滤，不泄露内部字段。'
-      if (focus) base += '\n已连续多轮查阅。' + (work.documentEvidence()
-        ? '核对文档是否影响检查，按实际交付更新计划。'
-        : '本步若用户要求缺失的 README，用 edit_file 补齐。') +
-        '若仍需其他工具，用 update_plan 保留待办并注明具体缺口，下一步恢复全部已授权工具。禁止虚报完成。'
+      if (decideReview) return base + '\n测试和构建在文档写入前通过，未复验。现在对照原始要求和实际结果，用 update_plan 做交付决定。若交付齐全、文档不影响验证且用户未要求复验，用 review=docs_only 把已完成步骤标为 completed，直接汇报范围。若有具体缺口、依赖或复验要求，用 review=reopen 保留待办，下一步恢复已授权工具。不要把计划当成完成证据。'
+      if (focus) base += '\n已连续多轮查阅。本步若用户要求缺失的 README，用 edit_file 补齐。若仍需其他工具，用 update_plan 保留待办并注明具体缺口，下一步恢复全部已授权工具。禁止虚报完成。'
       return work && (state.plan.length || state.work.edits || state.work.phase !== 'plan')
         ? base + '\n' + work.guidance() : base
     },
@@ -95,6 +95,7 @@ function continuity(state, restored, prompt) {
         runs.clear()
         repeatedRun = false
       }
+      if (name === 'edit_file' && result.applied) wroteDocument = !!work?.verifiedBeforeDocs()
       if (name === 'read_file') fields?.invalidate(args.path, result.version)
       if (work) rememberMatches(name, args, result)
       // Wall-clock jitter alone is not progress. Never equate partial output,
@@ -170,11 +171,17 @@ function continuity(state, restored, prompt) {
     prepare(input, history) {
       // Count model turns, not parallel calls. Offer a one-step delivery
       // choice only with both checks and evidence of the document status.
-      const waiting = state.mode === 'codex' && state.plan.length && work && (
-        (work.deliveryReceipt() && work.brief().pendingDocs?.some(doc => doc.path === 'README.md' && doc.missing)) ||
-        (work.verifiedBeforeDocs() && !work.brief().pendingDocs))
-      inspections = waiting && onlyInspections && pending.length ? inspections + 1 : 0
-      focus = inspections === 3
+      const plannedEdit = state.mode === 'codex' && state.plan.length > 0 && work
+      const reviewedCode = !!(plannedEdit && work.verifiedBeforeDocs() && !work.brief().pendingDocs)
+      const waiting = reviewedCode || (plannedEdit && work.deliveryReceipt() &&
+        work.brief().pendingDocs?.some(doc => doc.path === 'README.md' && doc.missing))
+      // An empty exchange (e.g. a rejected command before dispatch) is
+      // not progress. Never let it erase preceding inspection turns.
+      if (!waiting || !onlyInspections) inspections = 0
+      else if (pending.length) inspections++
+      decideReview = reviewedCode && (wroteDocument || inspections === 3) && !work.ready()
+      focus = decideReview || inspections === 3
+      wroteDocument = false
       onlyInspections = true
       if (pending.length) {
         const rollback = pending.length === 1 && pending[0].startsWith('rollback:')

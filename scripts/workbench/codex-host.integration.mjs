@@ -784,7 +784,8 @@ for (const search of [true, false]) test(`native handoff retains one plan throug
     ...(search ? [read('README.md'), diff, read('check.cjs'), plan('in_progress'), rollback, diff, probe, rollback, diff, rollback]
       : [read('check.cjs'), read('check.cjs'), diff]),
     edit('README.md', 'Run npm test and npm run build.'),
-    diff, read('README.md'), rollback, read('README.md'), plan('completed', 'docs_only'),
+    ...(search ? [plan('in_progress', 'reopen'), diff, read('README.md'), rollback, read('README.md')] : []),
+    plan('completed', 'docs_only'),
   ]
   const fixture = await hostFixture(t, '测试，构建并交付 README.md', (post, n) => {
     if (n > steps.length) return completed(answer)
@@ -808,8 +809,15 @@ for (const search of [true, false]) test(`native handoff retains one plan throug
     // deliver the requested file directly. Both paths keep the normal ACL.
     assert.deepEqual(fixture.posts[7].tools.map(t => t.name).sort(), ['edit_file', 'update_plan'])
     assert.match(fixture.posts[7].instructions, /下一步恢复/)
-    assert.ok(fixture.posts[8].tools.some(t => t.name === 'git_diff'))
+    const decision = steps.findIndex(([name, args]) => name === 'edit_file' && args.path === 'README.md') + 1
+    const offered = fixture.posts[decision].tools
+    assert.deepEqual(offered.map(t => t.name), ['update_plan'])
+    assert.deepEqual(offered[0].parameters.properties.review.enum, ['docs_only', 'reopen'])
+    assert.ok(offered[0].parameters.required.includes('review'))
     if (search) {
+      assert.ok(fixture.posts[8].tools.some(t => t.name === 'git_diff'))
+      assert.ok(fixture.posts[decision + 1].tools.some(t => t.name === 'git_diff'))
+      assert.ok(fixture.posts[decision + 1].tools.find(t => t.name === 'update_plan').parameters.properties.review.enum.includes('normal'))
       assert.match(fixture.posts[12].instructions, /停止重新规划/)
       assert.match(fixture.posts[13].instructions, /停止重新规划/)
       assert.match(fixture.posts[13].input[0].content, /补齐使用说明/)

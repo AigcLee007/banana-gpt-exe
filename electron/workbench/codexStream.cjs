@@ -141,8 +141,18 @@ function createSession({ model, input, instructions, tools,
       if (finalRequest) return structuredClone({ model, instructions: closing, stream: true, store: false,
         input: [...prepared, ...transcript] })
       const focus = flow?.deliveryFocus?.() && validators.has('edit_file') && validators.has('update_plan')
-      const available = focus ? tools.filter(t => t.name === 'edit_file' || t.name === 'update_plan') : tools
-      offered = focus ? new Map(available.map(t => [t.name, validators.get(t.name)])) : validators
+      let available = focus ? tools.filter(t => t.name === 'edit_file' || t.name === 'update_plan') : tools
+      if (focus && flow.documentDecision?.()) {
+        // A normal progress save used to reopen the inspection loop. Require
+        // an explicit decision, without changing the next turn's tool schema.
+        const plan = structuredClone(available.find(t => t.name === 'update_plan'))
+        plan.description = '确认交付或说明仍须核验的具体待办。保留原计划步骤和顺序。'
+        plan.parameters.properties.review = { type: 'string', enum: ['docs_only', 'reopen'],
+          description: 'docs_only 仅在交付完整、文档不影响验证且用户不要求复验时使用。否则用 reopen 保留待办并恢复工具。' }
+        plan.parameters.required = ['steps', 'review']
+        available = [plan]
+      }
+      offered = focus ? compileTools(available) : validators
       return structuredClone({ model, instructions: flow?.instructions?.(instructions) ?? instructions, stream: true, store: false,
         input: [...prepared, ...transcript], tools: available.map(({ name, description, parameters }) =>
           ({ type: 'function', name, description, parameters })) })

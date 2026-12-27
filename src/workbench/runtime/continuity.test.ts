@@ -661,7 +661,13 @@ it('restores verification tools after a documentation handoff without claiming a
     args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
   edit('README.md')
   next()
+  expect(flow.documentDecision()).toBe(true)
+  expect(flow.ready()).toBe(false)
+  flow.record({ name: 'update_plan', args: { steps: state.plan, review: 'reopen' } }, { saved: true })
+  next()
+  expect(flow.documentDecision()).toBe(false)
   for (let i = 0; i < 3; i++) {
+    if (i) next() // A rejected external command did not dispatch a tool.
     flow.record({ name: 'git_diff', args: { path: String(i) } }, { status: 'none' })
     next()
   }
