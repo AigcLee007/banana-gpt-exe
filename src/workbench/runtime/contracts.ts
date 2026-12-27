@@ -84,6 +84,8 @@ export interface TaskProgress extends Pick<TaskSubmission, 'turn' | 'model' | 'm
   recovery?: { verified: number; review: number; more: number }
   duplicates?: number
   skippedCommands?: number
+  work?: { phase: 'plan' | 'implement' | 'review' | 'advance' | 'redirect' | 'repair' | 'finish'
+    edits: number; exits: number; issues: number; stale: number }
   interrupted?: boolean
   disconnected?: boolean
   restored?: number

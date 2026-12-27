@@ -1,0 +1,110 @@
+// Only compact, task-scoped facts go into the encrypted checkpoint. Raw command
+// lines, environment, tool output and approvals must never be restored from here.
+const { createHash } = require('node:crypto')
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const probes = new Set(['read_file', 'list_project', 'search_project', 'git_diff'])
+const shells = new Set(['project_command', 'workspace_command', 'run_command'])
+
+function checkKind({ program, args = [] }) {
+  const script = args[0] === 'run' ? args[1] : args[0]
+  if (program === 'node') {
+    if (args[0] === '--test') return 'test'
+    if (args[0] === '--check') return 'syntax'
+    if (/^dist\//i.test(args[0])) return 'artifact'
+  }
+  if (['npm', 'pnpm', 'yarn'].includes(program) && ['build', 'test', 'lint', 'typecheck'].includes(script))
+    return script
+  return 'other'
+}
+
+function outcome(result) {
+  if (result.skipped === true) return 'skipped'
+  if (result.cancelled || result.timedOut || !Number.isInteger(result.exitCode)) return 'unknown'
+  if (result.exitCode !== 0) return 'failed'
+  if (result.truncated || result.incomplete || (result.tests && !result.tests.passed)) return 'incomplete'
+  return 'exit0'
+}
+
+function workProgress(state, restored) {
+  if (state.code !== 'edit') return
+  const facts = state.workMemory = restored ? structuredClone(restored) : { revision: 0, files: [], checks: [] }
+  for (const check of facts.checks) check.historical = true
+  const observed = new Set(), outputs = new Map()
+  let redundant = 0, repeat = false, lastPlan = false, editFailed = false, blocked = false, redirect = false
+  const current = c => !c.historical && c.revision === facts.revision
+  const next = () => state.plan.find(p => p.status === 'in_progress') || state.plan.find(p => p.status === 'pending')
+  function refresh() {
+    const live = facts.checks.filter(current)
+    const phase = redirect ? 'redirect' : blocked || editFailed ? 'repair'
+      : lastPlan && !next() && state.plan.length && facts.revision && live.every(c => c.status === 'exit0') && live.some(c => !c.isolated && ['test', 'build'].includes(c.kind)) ? 'finish'
+      : repeat || redundant >= 3 ? 'advance' : live.length ? 'review' : facts.revision || state.plan.length ? 'implement' : 'plan'
+    state.work = { phase, edits: facts.revision, exits: live.filter(c => c.status === 'exit0').length,
+      issues: live.filter(c => !['exit0', 'skipped'].includes(c.status)).length,
+      stale: facts.checks.filter(c => !current(c)).length }
+  }
+  refresh()
+  function record({ name, args }, result) {
+    redirect = false
+    lastPlan = name === 'update_plan' && result.saved === true
+    if (probes.has(name)) {
+      const signature = hash([name, args, result.version || result])
+      if (observed.has(signature)) redundant++
+      else {
+        observed.add(signature)
+        if (observed.size > 96) observed.delete(observed.values().next().value)
+        redundant = 0
+      }
+    }
+    if (name === 'edit_file') {
+      editFailed = !result.applied
+      if (result.applied && result.path) {
+        facts.revision++
+        blocked = false
+        facts.files = [...facts.files.filter(path => path !== result.path), result.path].slice(-24)
+        while (Buffer.byteLength(JSON.stringify(facts.files)) > 2048) facts.files.shift()
+        repeat = false
+        redundant = 0
+      }
+    }
+    if (shells.has(name) && (args.action === 'run' || name === 'run_command')) {
+      const id = hash([name === 'run_command' ? 'isolated' : 'host', args.cwd || '', args.program, args.args])
+      const prior = facts.checks.find(c => c.id === id)
+      const status = outcome(result)
+      blocked = !['exit0', 'skipped'].includes(status)
+      if (status !== 'skipped') {
+        const same = prior && current(prior)
+        const attempts = same ? prior.attempts + 1 : 1
+        const { durationMs, ...stable } = result
+        const signature = hash(stable)
+        repeat = !!same && outputs.get(id) === signature
+        outputs.set(id, signature)
+        facts.checks = [...facts.checks.filter(c => c.id !== id), { id, kind: checkKind(args), status,
+          isolated: name === 'run_command', revision: facts.revision, attempts }].slice(-12)
+        for (const key of outputs.keys()) if (!facts.checks.some(c => c.id === key)) outputs.delete(key)
+      }
+    }
+    refresh()
+  }
+  function guidance() {
+    const phase = state.work.phase
+    if (phase === 'redirect') return '检测到相同操作循环，仍有计划未完成。停止重复当前操作，直接切换到下一项交付，或根据具体失败改换方案。确实阻塞时说明原因，不虚报完成。'
+    if (phase === 'repair') return '最近操作未通过或结果不完整。先核查具体原因；拒绝或副作用不明时不得重放。'
+    if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
+    if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'
+    if (phase === 'review') return '复用当前版本的检查结果。只补缺失的验证及交付物，完成后直接答复。'
+    return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
+  }
+  return {
+    record,
+    epoch: () => facts.revision,
+    redirect() { redirect = true; refresh() },
+    ready: () => state.work.phase === 'finish',
+    brief() {
+      const checks = facts.checks.map(c => ({ kind: c.kind, status: c.status, count: c.attempts,
+        ...(c.isolated && { isolated: true }), ...(!current(c) && { historical: true }) }))
+      return { files: facts.files, checks, next: next()?.step, edits: facts.revision }
+    },
+    guidance,
+  }
+}
+module.exports = { workProgress }

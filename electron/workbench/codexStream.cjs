@@ -94,7 +94,7 @@ function createSession({ model, input, instructions, tools,
       finalRequest = answerOnly?.() === true
       if (finalRequest) return structuredClone({ model, instructions: closing, stream: true, store: false,
         input: [...prepared, ...history] })
-      return structuredClone({ model, instructions, stream: true, store: false,
+      return structuredClone({ model, instructions: flow?.instructions?.(instructions) ?? instructions, stream: true, store: false,
         input: [...prepared, ...history], tools: tools.map(({ name, description, parameters }) =>
           ({ type: 'function', name, description, parameters })) })
     },

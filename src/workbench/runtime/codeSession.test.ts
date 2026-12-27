@@ -416,7 +416,7 @@ it.runIf(win)('respects stop after accepting an edit while the transaction helpe
 }, 20000)
 
 it.runIf(win).each([false, true])('groups resumed edits while protecting intervening manual changes (%s)', async manual => {
-  const { root, job, conn, steps, submit, decide, view, session, frame } = await setup()
+  const { store, root, job, conn, steps, submit, decide, view, session, frame } = await setup()
   const file = join(root, path)
   const read = () => reply(job.model, 'read_file', { path, offset: 0 })
   const edit = (find: string, replace: string) => (r: {version:string}) =>
@@ -430,6 +430,8 @@ it.runIf(win).each([false, true])('groups resumed edits while protecting interve
   })).rejects.toThrow()
   const paused = conn.taskProgress(session, 't')
   expect(paused.status).toBe('paused')
+  expect(paused).not.toHaveProperty('workMemory')
+  expect(store().checkpoint('p', 't').workMemory).toMatchObject({ revision: 1, files: [path] })
   const mid = before.replace('a - b', 'a + b')
   expect(readFileSync(file, 'utf8')).toBe(mid)
   if (manual) writeFileSync(file, mid + '// 保留人工追加\n')
@@ -440,6 +442,7 @@ it.runIf(win).each([false, true])('groups resumed edits while protecting interve
     expect(decide(approved[1])).toBe(false)
     expect(decide(event.approval)).toBe(true)
   }, frame)
+  expect(conn.taskProgress(session, 't').work.edits).toBe(3)
   const { changes } = await view({ kind: 'review' })
   const ready = changes.filter((c: { status:string }) => c.status === 'ready')
   expect(ready).toHaveLength(2)

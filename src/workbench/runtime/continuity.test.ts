@@ -107,3 +107,65 @@ it('recognizes repeated successful command results despite timing jitter and res
   for (const ms of [420, 430, 440]) run(ms)
   expect(flow.stalled()).toBe(true)
 })
+
+it('redirects an unchanged exploration loop once per edit before forcing a summary', () => {
+  const state = { code: 'edit', plan: [{ step: '实现', status: 'in_progress' }] }
+  const flow = continuity(state)
+  function loop() {
+    for (let i = 0; i < 3; i++) {
+      flow.record({ name: 'list_project', args: {} }, { files: ['a'] })
+      flow.prepare([{ content: '实现需求' }], [])
+    }
+  }
+  loop()
+  expect(flow.instructions('')).toContain('停止重复')
+  expect(flow.stalled()).toBe(false)
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'a' })
+  flow.prepare([{ content: '实现需求' }], [])
+  loop()
+  expect(flow.stalled()).toBe(false)
+  loop()
+  expect(flow.stalled()).toBe(true)
+})
+
+it('requires a current project check and completed plan, with no unresolved failures', () => {
+  const state = { code: 'edit', plan: [{ step: '构建', status: 'in_progress' }] }
+  const flow = continuity(state)
+  const finish = () => {
+    state.plan[0].status = 'completed'
+    flow.record({ name: 'update_plan', args: {} }, { saved: true })
+    return flow.ready()
+  }
+  const edit = (applied = true) => flow.record({ name: 'edit_file', args: {} }, { applied, path: 'a.js' })
+  const run = (result: object, script = 'test', name = 'project_command') => flow.record({ name,
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, result)
+  edit()
+  expect(finish()).toBe(false)
+  run({ exitCode: 0 }, 'test', 'run_command')
+  expect(finish()).toBe(false)
+  for (const result of [{ skipped: true }, { exitCode: null }, { exitCode: 1 }, { exitCode: 0, truncated: true }]) {
+    run(result)
+    expect(finish()).toBe(false)
+  }
+  run({ exitCode: 0 }, 'build')
+  expect(finish()).toBe(false)
+  run({ exitCode: 0, stdout: 'private output' })
+  expect(finish()).toBe(true)
+  edit(false)
+  run({ exitCode: 0 })
+  expect(finish()).toBe(false)
+  edit()
+  expect(finish()).toBe(false)
+  run({ exitCode: 0 })
+  expect(finish()).toBe(true)
+  const memory = Reflect.get(state, 'workMemory')
+  expect(JSON.stringify(memory)).not.toMatch(/private output|npm/)
+  const resumed = continuity(state, memory)
+  resumed.record({ name: 'update_plan', args: {} }, { saved: true })
+  expect(resumed.ready()).toBe(false)
+  expect(resumed.prepare([{ content: '继续' }], [])[0].content).toContain('historical')
+  expect(state).toMatchObject({ work: { exits: 0, edits: 2, stale: 3 } })
+  const read = { code: 'read', plan: [] }
+  continuity(read, memory)
+  expect(read).not.toHaveProperty('workMemory')
+})

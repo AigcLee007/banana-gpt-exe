@@ -8,6 +8,8 @@ const actions: Record<string, string> = {
   list_project: '列出目录', search_project: '搜索项目', read_file: '读取文件',
   git_diff: '审阅 Git', edit_file: '编辑文件', run_command: '运行命令', project_command: '本机终端', workspace_command: '工作区命令',
 }
+const phases = { plan: '准备任务', implement: '推进修改', review: '核对结果', advance: '推进待办',
+  redirect: '调整执行步骤', repair: '排查问题', finish: '整理交付' }
 const labels = { in_progress: '进行中', pending: '待处理', completed: '已完成' }
 export function toolLabel(protocol: TaskProgress['protocol'], mode?: TaskMode) {
   if (!mode || mode === 'chat') return '仅对话'
@@ -38,7 +40,7 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
     <header>
       <strong>{state.mode === 'chat' ? '对话' : toolLabel(state.protocol, state.mode)}</strong>
       <span role="status">{paused ? '已暂停' : status === 'done' ? '已回复' : state.approval ? '等待确认' :
-        state.liveCommand ? '正在运行命令' : requests ? '执行中' : '正在准备'}</span>
+        state.liveCommand ? '正在运行命令' : state.work && requests ? phases[state.work.phase] : requests ? '执行中' : '正在准备'}</span>
       {plan.length > 0 && <span>计划 {completed}/{plan.length}</span>}
     </header>
     <div className="ats-agent-run-info">
@@ -48,6 +50,12 @@ export function TaskRun({ progress: state, resumeLabel, onResume, openCode, hist
       {priorRequests > 0 && <span title="含上次中断前的请求，用量只统计模型已返回的数字">
         本轮累计 {priorRequests + requests} 次请求{totalTokens > 0 ? ` · 已报告 ${totalTokens.toLocaleString()} token` : ''}
       </span>}
+      {state.work && (state.work.edits > 0 || state.work.exits > 0 || state.work.issues > 0 || state.work.stale > 0) &&
+        <span title="统计本轮写入次数和最近命令。修改或重启前的命令归入历史，退出码为零仍需核对产物。">
+          写入 {state.work.edits} 次 · 命令正常退出 {state.work.exits} 项
+          {!!state.work.issues && ` · 待核对 ${state.work.issues} 项`}
+          {!!state.work.stale && ` · 历史 ${state.work.stale} 项`}
+        </span>}
       {!!state.compactions && <span>工具上下文已压缩 {state.compactions} 次</span>}
       {!!state.contextSavedBytes && <span title="与完整保留工具历史相比估算的 JSON 字节差值，非计费 token">累计少传约 {Math.round(state.contextSavedBytes / 1024)} KiB</span>}
       {state.recovery && <span>续接核对写入 {state.recovery.verified} 个文件

@@ -517,3 +517,26 @@ if (process.env.WORKBENCH_LARGE_FIXTURE === '1') test('offline large workspace: 
     t.diagnostic(JSON.stringify({ pages: pages.size, maxBytes, compactions: fixture.progress().compactions }))
   } finally { await fixture.revoke() }
 })
+
+test('one host submission carries the plan through a real edit and test into a tool-free answer', windowsHost, async t => {
+  const plan = status => ['update_plan', { steps: [{ step: '添加并验证测试', status }] }]
+  const steps = [plan('in_progress'),
+    ['edit_file', { path: 'sum.test.cjs', version: 'new', find: '', replace: "require('node:test')('sum', () => require('node:assert').equal(1 + 1, 2))" }],
+    ['project_command', { action: 'run', program: 'node', args: ['--test', 'sum.test.cjs'], port: 0 }],
+    plan('completed')]
+  const fixture = await hostFixture(t, '添加并运行测试', (_, n) => {
+    if (n > steps.length) return completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'plan_' + n, arguments: JSON.stringify(args) })
+  })
+  try {
+    await fixture.submit()
+    assert.equal(fixture.posts.length, 5)
+    assert.ok(fixture.posts[3].tools.length)
+    assert.match(JSON.stringify(fixture.posts[3].input), /exit0/)
+    assert.equal(fixture.posts[4].tools, undefined)
+    assert.equal(fixture.progress().work.phase, 'finish')
+    assert.equal(fixture.progress().workMemory, undefined)
+    assert.equal(fixture.approvals.length, 0)
+  } finally { await fixture.revoke() }
+})

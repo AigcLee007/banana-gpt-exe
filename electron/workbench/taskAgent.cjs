@@ -59,7 +59,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
   let desktop
   function view(state, active) {
     if (!state) return null
-    const { completed, partial, readRefs, codeRoot, ...visible } = state
+    const { completed, partial, readRefs, codeRoot, workMemory, ...visible } = state
     if (!active && visible.status === 'running') {
       visible.status = 'paused'
       visible.interrupted = true
@@ -330,7 +330,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
       for (const field of ['compactions', 'contextSavedBytes', 'duplicates', 'skippedCommands']) {
         if (previous?.[field]) state[field] = previous[field]
       }
-      const flow = continuity(state)
+      const flow = continuity(state, recovery && previous?.codeRoot === context.files.rootId ? previous.workMemory : undefined)
       function emit() { progress({ ...view(state, true), ...(policy && { approvalPolicy: policy.mode }), ...execution.transient }) }
       function save(notify = true) {
         check()
@@ -345,7 +345,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         instructions: `${instructions}\n${context ? coding(job.code.access, !!policy?.host) : skipProject ?
           '用户要求本次不查阅项目。仅依据对话回答，不要要求用户重新选择或上传文件夹。' :
           '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,
-        answerOnly: () => !!summary || flow.stalled(),
+        answerOnly: () => !!summary || flow.stalled() || flow.ready(),
         onRequest(body) {
           reserve(budget, body, route.protocol)
           state.requests++
@@ -434,7 +434,6 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           if (JSON.stringify([detail, plan, file]).includes(key)) throw Error('BAD_TOOL_RESULT')
           if (plan) state.plan = plan
           state.activity = [...state.activity.slice(-31), { name, detail, ...(file && { file }), ...(failed ? { failed: true } : {}) }]
-          save()
         },
       }))
       if (config.execute) {
@@ -444,19 +443,18 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
           flow.record(call, result)
           if (['project_command', 'workspace_command'].includes(call.name) && result.skipped === true) {
             state.skippedCommands = (state.skippedCommands ?? 0) + 1
-            save()
           }
           if (call.name === 'edit_file' && result.skipped) {
             state.duplicates = (state.duplicates ?? 0) + 1
-            save()
           }
           if (call.name === 'read_file' && result.path && result.text && context) {
             lastRead = result
             const ref = { path: result.path, offset: call.args.offset, version: result.version }
             const items = (state.readRefs?.items || []).filter(item => item.path !== ref.path || item.offset !== ref.offset)
             state.readRefs = { root: context.files.rootId, items: [...items.slice(-5), ref] }
-            save(false)
           }
+          // Persist the activity and its progress facts together before the next tool.
+          save()
           return result
         }
       }

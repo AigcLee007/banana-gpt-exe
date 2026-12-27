@@ -40,7 +40,7 @@ async function runTools({ route, config, signal, check, turn, key }) {
       const prepared = config.flow?.prepare(config.input, history)
       const answerOnly = config.answerOnly?.() === true
       const result = await turn({ tools, history, answerOnly, prepared,
-        instructions: answerOnly ? closing : config.instructions })
+        instructions: answerOnly ? closing : config.flow?.instructions?.(config.instructions) ?? config.instructions })
       check()
       const { text, calls } = result
       if ((!calls.length && !text) || text.includes(key) || JSON.stringify(calls).includes(key))
