@@ -555,3 +555,26 @@ test('gateway quota rejection pauses the native task with the original receipt a
     assert.doesNotMatch(JSON.stringify(state), /private gateway details/)
   } finally { await fixture.revoke() }
 })
+
+test('documentation write returns prior verification evidence without pretending the new file was tested', windowsHost, async t => {
+  const steps = [
+    ['project_command', { action: 'run', program: 'node', args: ['--test', 'test.cjs'], port: 0 }],
+    ['edit_file', { path: 'README.md', version: 'new', find: '', replace: 'Run node --test test.cjs' }],
+    ['project_command', { action: 'run', program: 'node', args: ['--test', 'test.cjs'], port: 0 }],
+  ]
+  const fixture = await hostFixture(t, '编写使用说明并按要求复验', (_, n) => {
+    if (n > steps.length) return completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'doc_' + n, arguments: JSON.stringify(args) })
+  })
+  try {
+    require('node:fs').writeFileSync(require('node:path').join(fixture.root, 'test.cjs'), "require('node:test')('ok', () => {})")
+    await fixture.submit()
+    const output = n => JSON.parse(fixture.posts[n].input.find(item =>
+      item.type === 'function_call_output' && item.call_id === 'doc_' + n).output)
+    assert.deepEqual(output(2).documentReview.previousExitZero, ['test'])
+    assert.equal(output(2).documentReview.checkedAfterWrite, false)
+    assert.equal(output(3).exitCode, 0)
+    assert.equal((await fixture.review()).commands.length, 2)
+  } finally { await fixture.revoke() }
+})

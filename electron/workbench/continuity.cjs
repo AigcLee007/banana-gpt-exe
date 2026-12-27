@@ -18,6 +18,12 @@ function continuity(state, restored) {
   return {
     stalled: () => stalled,
     ready: () => !!work?.ready(),
+    // Put the status alongside the last write, where it survives loss of older tool pairs.
+    documentReceipt() {
+      const evidence = work?.documentEvidence()
+      if (!evidence) return
+      return { ...evidence, note: '文档写入前这些检查退出码为 0。对照原始交付项，若仅剩汇报且文档不影响检查，下一步直接更新计划并交付。不要重新搜索或复跑。用户指定复验或有实际依赖时继续核验。' }
+    },
     instructions(base) {
       return work && (state.plan.length || state.work.edits || state.work.phase !== 'plan')
         ? base + '\n' + work.guidance() : base

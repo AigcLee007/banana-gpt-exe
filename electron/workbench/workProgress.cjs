@@ -95,19 +95,25 @@ function workProgress(state, restored) {
     }
     refresh()
   }
+  function documentEvidence() {
+    if (editFailed || state.work.issues) return
+    const checks = facts.checks.filter(c => c.beforeDocs)
+    if (!checks.length || checks.some(c => c.status !== 'exit0')) return
+    return { previousExitZero: checks.map(c => c.kind), checkedAfterWrite: false }
+  }
   function guidance() {
     const phase = state.work.phase
     if (phase === 'redirect') return '检测到相同操作循环，仍有计划未完成。停止重复当前操作，直接切换到下一项交付，或根据具体失败改换方案。确实阻塞时说明原因，不虚报完成。'
     if (phase === 'repair') return '最近操作未通过或结果不完整。先核查具体原因；拒绝或副作用不明时不得重放。'
     if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
     if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'
-    if (facts.checks.some(c => c.beforeDocs) && facts.checks.every(c => !c.beforeDocs || c.status === 'exit0') && !state.work.issues)
+    if (documentEvidence())
       return '最近仅通过编辑工具修改了说明文档。beforeDocs 是此前的检查，未重新执行。若文档不参与构建或测试且没有其他改动，直接复用并注明范围，完成计划并总结。若文档是输入、用户要求复验或有疑问，做必要检查。'
     if (phase === 'review') return '复用当前版本的检查结果。只补缺失的验证及交付物，完成后直接答复。'
     return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
   }
   return {
-    record,
+    record, documentEvidence,
     epoch: () => facts.revision,
     redirect() { redirect = true; refresh() },
     ready: () => state.work.phase === 'finish',
