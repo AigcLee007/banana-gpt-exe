@@ -16,7 +16,7 @@ import { useRef, useMemo, useState } from 'react'
 import { toolSessions } from './toolSessions'
 import { desktopExamples } from './desktopExamples'
 import { useStore } from '../store'
-import { CodePreview, TextPicker, TextTimeline, type TextChoice } from './TextChat'
+import { CodePreview, TextPicker, ToolSwitch, TextTimeline, type TextChoice } from './TextChat'
 import { toolLabel } from './TaskRun'
 import { AgentGuide, sampleTask } from './AgentGuide'
 import { completedBlocks, taskAssets } from './taskAssets'
@@ -138,8 +138,11 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
       ? permission.code : { selection: codeScope.selection, access: 'read' }
   const policy = code?.access === 'edit' ? permission?.policy : undefined
   const policyLabel = policy === 'host' ? '本机终端' : policy === 'full' ? '完全访问' : policy === 'assist' ? '帮我批准' : '请求批准'
-  const unavailable = !code ? '请先选择项目并启用读取' : !choice?.engine ? '请选择支持工具的模型'
-    : !(codeScope?.writable || codeScope?.terminal) ? '当前项目仅支持读取' : ''
+  const modelKey = workspace.mediaPartition ? 'atstudio.model.v1.' + workspace.mediaPartition : undefined
+  const unavailable = !code ? '请先选择项目并启用读取' : !choice ? '请先在右下角选择模型'
+    : !choice.engine ? choice.coreUnavailable ? '当前模型的本机核心未就绪' : '当前模型仅支持对话'
+    : !(codeScope?.writable || codeScope?.terminal) ? '当前项目仅支持读取'
+    : folder.busy || manual.busy ? '请等待当前项目操作完成' : authorizing ? '正在等待授权' : ''
   const useTools = agent || (!!code && !!choice?.engine)
   const ready = !!choice && (useTools ? !!choice.engine : !choice.agentOnly)
   const permitted = ready && !authorizing && !manual.busy && !folder.busy && !warning
@@ -154,7 +157,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
   const canResume = permitted && (!prior || (useTools && !!budget)) && allowRepair(active?.turns.at(-1)?.prompt ?? '', codeScope, code)
   const chatChoice = choice?.agentOnly ? undefined : choice
   useEffect(() => { setChoice(undefined) }, [session, profileId])
-  useEffect(() => { setAgentScope(undefined) }, [scope])
+  useEffect(() => {
+    setAgentScope(choice?.agentOnly && choice.engine ? scope : undefined)
+  }, [scope, choice?.model, choice?.accountId, choice?.agentOnly, choice?.engine])
   useEffect(() => { setConsent(undefined) }, [grant, mode])
   useEffect(() => {
     setPermission(undefined)
@@ -365,7 +370,13 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           notice: repairBlocked ? '请在权限菜单中选择编程审批方式。'
             : choice && !ready ? choice.agentOnly ? '请切换到智能体。' : '当前模型无法调用工具，请切换模型或对话模式。' : undefined,
           permissions: <>
-            <p>如何批准智能体操作？</p>
+            <p className="ats-access-title">编程审批</p>
+            {unavailable && <div className="ats-access-reason">
+              <p>{unavailable}</p>
+              {session && choice && !choice.engine && !authorizing && !running &&
+                <ToolSwitch key={grant} session={session} accountId={choice.accountId} storageKey={modelKey}
+                  select={setChoice} />}
+            </div>}
             {([
               ['edit', '请求批准', '修改文件和运行命令前逐次询问'],
               ['assist', '帮我批准', '自动批准新建小型文本、隔离测试和语法检查'],
@@ -374,9 +385,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
             ] as const).map(([level, label, hint]) =>
               <button key={level} data-policy={level} aria-pressed={code?.access === 'edit' && (policy ?? 'edit') === level}
                 disabled={!!unavailable || (level === 'host' && !codeScope?.terminal) || folder.busy || manual.busy || authorizing || running} onClick={() => void access(level)}>
-                <span>{label}<small>{hint}</small></span>
+                <span>{label}<small>{level === 'host' && code && !codeScope?.terminal ? '此项目未启用本机终端' : hint}</small></span>
               </button>)}
-            {unavailable && <p>{unavailable}</p>}
+            <p className="ats-access-title">不修改文件</p>
             <button aria-pressed={!agent} disabled={authorizing || running} onClick={() => void access('chat')}>
               <span>{code ? '只读分析' : '对话'}</span>
             </button>
@@ -416,8 +427,8 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
           folderHint: folder.paused ? '暂停读取新文件，仍会发送本任务的文字历史。点击管理目录。' : codeScope
             ? `按需发送项目内容和本任务文字历史。${useTools ? '可持续调用工具，按次计费。' : ''}点击管理目录。` : undefined,
           picker: session
-            ? <TextPicker running={running} key={session} session={session} defaults={workspace.mediaPartition
-              ? { key: 'atstudio.model.v1.' + workspace.mediaPartition, model: defaultModel } : undefined} choice={choice} select={setChoice} connect={connect} />
+            ? <TextPicker running={running} key={session} session={session} defaults={modelKey
+              ? { key: modelKey, model: defaultModel } : undefined} choice={choice} select={setChoice} connect={connect} />
             : <button className="ats-model" onClick={connect}>检查连接</button>,
           onStop: workspace.stop,
         } : undefined}

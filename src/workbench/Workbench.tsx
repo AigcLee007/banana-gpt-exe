@@ -360,7 +360,7 @@ export function Workbench(props: Props) {
                   <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>
                 </div>}
                 {menu && menu !== 'more' && (
-                  <div className={menu === 'models' ? 'ats-menu' : 'ats-menu left'} data-wb="menu">
+                  <div className={menu === 'models' ? 'ats-menu' : 'ats-menu left'} data-wb="menu" data-menu={menu} key={menu}>
                     {menu === 'models' ? (
                       props.models?.map((m) => (
                         <button
@@ -376,8 +376,14 @@ export function Workbench(props: Props) {
                       ))
                     ) : (
                       <>
-                        {props.text ? <div className="ats-choices" onClick={e => {
-                          if ((e.target as Element).closest('button')) setMenu(null)
+                        {props.text ? <div className="ats-choices" onPointerDownCapture={event => {
+                          if (!(event.target as Element).closest('button:disabled')) return
+                          const reason = event.currentTarget.querySelector('.ats-access-reason')
+                          reason?.scrollIntoView({ block: 'nearest' })
+                          reason?.querySelector('button')?.focus({ preventScroll: true })
+                        }} onClick={e => {
+                          const button = (e.target as Element).closest('button')
+                          if (button && !button.disabled && !button.hasAttribute('data-switch-tool')) setMenu(null)
                         }}>{menu === 'projects' ? props.text.projects : props.text.permissions}</div>
                           : <button onClick={() => { setMenu(null); props.onLegacy('agent') }}>打开经典 Agent</button>}
                       </>

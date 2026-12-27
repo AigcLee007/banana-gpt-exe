@@ -1622,7 +1622,51 @@ html:has(#root > #atstudio) {
 #atstudio .ats-menu .ats-efforts button { width: auto; padding: 4px 10px; }
 #atstudio .ats-efforts button:first-child { margin-left: auto; }
 #atstudio .ats-efforts button[aria-checked=true] { background: var(--lav); color: var(--ac); }
-#atstudio .ats-choices { width: min(290px, 65vw); }
+/* Size the popup, not its child. Scrollbars must not add to the content width. */
+#atstudio .ats-compose[data-compact=true] > .ats-menu.left,
+#atstudio .ats-compose .ats-picker .ats-menu {
+  width: min(350px, calc(100% - 32px));
+  min-width: 0;
+  max-height: calc(100dvh - var(--head) - 88px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#atstudio .ats-compose .ats-picker .ats-menu button[aria-pressed] {
+  min-width: 0;
+  max-width: none;
+  padding: 7px 10px;
+}
+#atstudio .ats-compose .ats-picker .ats-menu small { white-space: normal; overflow-wrap: anywhere; }
+#atstudio .ats-compose .ats-efforts { flex-wrap: wrap; }
+#atstudio .ats-choices { width: 100%; overflow-wrap: anywhere; }
+#atstudio .ats-menu[data-menu=modes] .ats-access-title {
+  margin: 0;
+  padding: 5px 11px;
+  font-weight: 600;
+  color: var(--sub);
+}
+#atstudio .ats-menu[data-menu=modes] .ats-access-title:not(:first-child) {
+  max-width: none;
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+#atstudio .ats-menu[data-menu=modes] button { padding: 7px 11px; }
+#atstudio .ats-menu[data-menu=modes] button:disabled { opacity: .54; cursor: not-allowed; }
+#atstudio .ats-access-reason { padding: 8px 10px; margin: 2px 3px 5px; border-radius: 8px; background: var(--soft); }
+#atstudio .ats-menu.left .ats-access-reason p { margin: 0; max-width: none; color: var(--body); }
+#atstudio .ats-menu[data-menu=modes] [data-switch-tool] {
+  color: var(--ac);
+  background: var(--lav);
+  padding: 5px 9px;
+  margin-top: 6px;
+}
+#atstudio .ats-menu[data-menu=modes] [data-switch-tool]:hover { background: var(--hover); }
+@media (max-height: 640px) {
+  #atstudio .ats-menu[data-menu=modes] button { padding-block: 4px; }
+}
 #atstudio .ats-choices button { text-align: left; white-space: normal; line-height: 1.5; }
 #atstudio .ats-choices small { display: block; font-size: var(--xs); color: var(--sub); }
 #atstudio .ats-compose[data-compact=true] > .ats-menu.left { left: 24px; }

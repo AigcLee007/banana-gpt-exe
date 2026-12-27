@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ModelDescriptor } from './models/selection'
 import { AGENT_INTERRUPTED_MESSAGE } from '../lib/nativeAgent'
-import type { ReasoningEffort, TaskMode, TaskProgress, TextTask } from './runtime/contracts'
+import type { WorkbenchBridge, ReasoningEffort, TaskMode, TaskProgress, TextTask } from './runtime/contracts'
 import { Icon } from './Icon'
 import brand from './brand.svg'
 import { snippetLabel, type CodeBlock } from './codeBlocks'
@@ -30,6 +30,58 @@ function preference(key: string) {
   try { return localStorage.getItem(key) } catch { return null }
 }
 
+function saveChoice(item: TextChoice, key?: string) {
+  if (key) {
+    try {
+      localStorage.setItem(key, item.model)
+      if (item.effort) localStorage.setItem(key + '.' + item.model, item.effort)
+    } catch { /* Preferences are optional in restricted profiles. */ }
+  }
+}
+
+function choices({ accountId, mask, options, agents = [], preview = [] }: Awaited<ReturnType<WorkbenchBridge['textOptions']>>,
+  key?: string, chatOnly?: boolean) {
+  const next = options.filter(row => !chatOnly || !row.agentOnly).map(({ modelId, displayName, protocol, agentOnly, coreUnavailable }) => ({
+    model: modelId, label: displayName, protocol, accountId, mask, preview: preview.includes(modelId),
+    engine: agents.find(agent => agent.modelId === modelId)?.mode, agentOnly, coreUnavailable,
+  }))
+  return next.map((item): TextChoice => {
+    if (!key || !supportsEffort(item)) return item
+    const saved = preference(key + '.' + item.model)
+    return { ...item, effort: saved === 'low' || saved === 'high' ? saved : 'medium' }
+  })
+}
+
+function preferredTool(rows: TextChoice[], model?: string) {
+  const tools = rows.filter(item => item.engine && !item.coreUnavailable)
+  return tools.find(item => item.model === model) ?? tools.find(item => item.model === 'gpt-6.3-astra') ?? tools[0]
+}
+
+// Refresh the active account before offering a switch. Never grant write access here.
+export function ToolSwitch({ session, accountId, storageKey, select }: {
+  session: string; accountId: string; storageKey?: string; select: (item: TextChoice) => void
+}) {
+  const [candidate, setCandidate] = useState<TextChoice>()
+  const [message, setMessage] = useState('正在查询可用模型…')
+  useEffect(() => {
+    let active = true
+    setCandidate(undefined)
+    void window.workbench!.textOptions(session).then(result => {
+      if (!active) return
+      if (result.accountId !== accountId) return setMessage('账户已变化，请重新选择模型。')
+      setCandidate(preferredTool(choices(result, storageKey)))
+      setMessage('此账户暂无可用的工具模型，请检查模型授权或本机核心。')
+    }, () => { if (active) setMessage('查询失败，请从右下角重新选择模型。') })
+    return () => { active = false }
+  }, [session, accountId, storageKey])
+  return candidate && candidate.accountId === accountId
+    ? <button type="button" data-switch-tool onClick={() => {
+      saveChoice(candidate, storageKey)
+      select(candidate)
+    }}>切换到 {candidate.label}</button>
+    : <p role="status">{message}</p>
+}
+
 export function TextPicker({ defaults, running, session, choice, select, connect, chatOnly }: Props) {
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<TextChoice[]>([])
@@ -39,12 +91,7 @@ export function TextPicker({ defaults, running, session, choice, select, connect
   const key = defaults?.key
   const fallback = defaults?.model
   function pick(item: TextChoice) {
-    if (key) {
-      try {
-        localStorage.setItem(key, item.model)
-        if (item.effort) localStorage.setItem(key + '.' + item.model, item.effort)
-      } catch { /* Preferences are optional in restricted profiles. */ }
-    }
+    saveChoice(item, key)
     select(item)
     close()
   }
@@ -59,28 +106,20 @@ export function TextPicker({ defaults, running, session, choice, select, connect
       if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', outside)
-    void window.workbench!.textOptions(session).then(({ accountId, mask, options, agents = [], preview = [] }) => {
+    void window.workbench!.textOptions(session).then(result => {
       if (!active) return
-      const next = options.filter(row => !chatOnly || !row.agentOnly).map(({ modelId, displayName, protocol, agentOnly, coreUnavailable }) => ({
-        model: modelId, label: displayName, protocol, accountId, mask, preview: preview.includes(modelId),
-        engine: agents.find(agent => agent.modelId === modelId)?.mode, agentOnly, coreUnavailable,
-      }))
-      const available = next.map((item): TextChoice => {
-        if (!key || !supportsEffort(item)) return item
-        const saved = preference(key + '.' + item.model)
-        return { ...item, effort: saved === 'low' || saved === 'high' ? saved : 'medium' }
-      })
+      const available = choices(result, key, chatOnly)
       setRows(available)
       if (key && !choice && available.length) {
         const saved = preference(key)
         const chat = available.filter(item => !item.agentOnly)
-        select(chat.find(item => item.model === saved) ?? chat.find(item => item.model === fallback)
+        select(chat.find(item => item.model === saved) ?? preferredTool(chat, fallback) ?? chat.find(item => item.model === fallback)
           ?? chat.find(item => item.model === 'gpt-6.3-astra') ?? chat[0] ?? available[0])
       }
-      if (choice && !next.some(item => item.model === choice.model && item.accountId === choice.accountId &&
+      if (choice && !available.some(item => item.model === choice.model && item.accountId === choice.accountId &&
         item.engine === choice.engine && item.protocol === choice.protocol && item.preview === !!choice.preview &&
         !!item.agentOnly === !!choice.agentOnly && !!item.coreUnavailable === !!choice.coreUnavailable)) select(undefined)
-      setNotice(next.length ? '' : '当前账户暂无可用文本模型')
+      setNotice(available.length ? '' : '当前账户暂无可用文本模型')
     }, error => {
       if (!active) return
       select(undefined)
@@ -122,7 +161,7 @@ export function TextPicker({ defaults, running, session, choice, select, connect
         aria-description={`${protocols[item.protocol]} · ${toolLabel(item.protocol, item.engine)}${item.preview ? ' · 预览' : ''}${item.agentOnly ? ' · 仅智能体' : ''}${item.coreUnavailable ? ' · 核心未就绪' : ''}`}
         onClick={() => pick(item)}>{item.label}<small aria-hidden="true">
           {protocols[item.protocol]}{item.preview ? ' · 预览' : ''}
-          <b>{toolLabel(item.protocol, item.engine)}{item.agentOnly && ' · 仅智能体'}{item.coreUnavailable && ' · 核心未就绪'}</b>
+          <b>{item.engine ? '支持工具 · ' : ''}{toolLabel(item.protocol, item.engine)}{item.agentOnly && ' · 仅智能体'}{item.coreUnavailable && ' · 核心未就绪'}</b>
         </small></button>)}
       <button className="ats-manage" onClick={() => { close(); connect() }}>管理连接</button>
     </div>}

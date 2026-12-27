@@ -2,7 +2,7 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { conversationMarkdown, TextPicker, TextTimeline } from './TextChat'
+import { conversationMarkdown, ToolSwitch, TextPicker, TextTimeline } from './TextChat'
 import type { TaskProgress, TextTask, WorkbenchBridge } from './runtime/contracts'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -48,6 +48,38 @@ it('restores authorized preferences per account and falls back to the configured
     expect(select.mock.calls[1][0]).toMatchObject({ model: 'gpt-default', effort: 'high' })
   } finally {
     for (const key of ['first', 'second', 'second.gpt-default']) localStorage.removeItem(key)
+  }
+})
+
+it('prefers a tool-capable chat model on first use and respects an explicit choice', async () => {
+  const select = vi.fn()
+  const rows = { accountId: 'a', mask: '***', options: [
+    { modelId: 'plain', displayName: '普通', protocol: 'responses' },
+    { modelId: 'gpt-6.3-astra', displayName: '工具', protocol: 'responses' },
+  ], agents: [{ modelId: 'gpt-6.3-astra', mode: 'codex' }] }
+  window.workbench = { textOptions: vi.fn().mockResolvedValue(rows) } as unknown as WorkbenchBridge
+  root = createRoot(host)
+  const defaults = { key: 'tools-default', model: 'plain' }
+  const load = (session: string) => act(async () => root.render(<TextPicker running={false}
+    session={session} defaults={defaults} select={select} connect={vi.fn()} />))
+  try {
+    await load('a')
+    expect(select).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'gpt-6.3-astra', engine: 'codex' }))
+    localStorage.setItem(defaults.key, 'plain')
+    await load('b')
+    expect(select).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'plain' }))
+    const switcher = (accountId: string) => act(async () => root.render(<ToolSwitch key={accountId}
+      session="b" accountId={accountId} storageKey={defaults.key} select={select} />))
+    await switcher('another')
+    expect(host.querySelector('button')).toBeNull()
+    await switcher('a')
+    expect(select).toHaveBeenCalledTimes(2)
+    act(() => button('切换到 工具').click())
+    expect(select).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'gpt-6.3-astra', effort: 'medium' }))
+    expect(localStorage.getItem(defaults.key)).toBe('gpt-6.3-astra')
+  } finally {
+    localStorage.removeItem(defaults.key)
+    localStorage.removeItem(defaults.key + '.gpt-6.3-astra')
   }
 })
 
