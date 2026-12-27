@@ -169,3 +169,44 @@ it('requires a current project check and completed plan, with no unresolved fail
   continuity(read, memory)
   expect(read).not.toHaveProperty('workMemory')
 })
+
+it('uses pre-document checks as advice only and invalidates the advice on source changes or resume', () => {
+  const state = { code: 'edit', plan: [{ step: '交付', status: 'completed' }], activity: [] }
+  const flow = continuity(state)
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: {} }, { applied: true, path })
+  const test = (exitCode: number) => flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['test'] } }, { exitCode })
+  edit('src/a.js')
+  test(0)
+  edit('README.md')
+  edit('docs/setup.md')
+  flow.record({ name: 'update_plan', args: {} }, { saved: true })
+  expect(flow.instructions('')).toContain('文档不参与')
+  expect(flow.prepare([{ content: '交付' }], [])[0].content).toContain('beforeDocs')
+  expect(flow.ready()).toBe(false)
+  expect(state).toMatchObject({ work: { exits: 0, stale: 1 } })
+  const resumed = continuity({ ...state }, Reflect.get(state, 'workMemory'))
+  expect(resumed.instructions('')).not.toContain('beforeDocs')
+  edit('docs/build.js')
+  expect(flow.instructions('')).not.toContain('beforeDocs')
+  test(1)
+  edit('README.md')
+  expect(flow.instructions('')).not.toContain('beforeDocs')
+})
+
+it('bounds planned edit history, drops superseded excerpts and retains the latest exchange', () => {
+  const flow = continuity({ code: 'edit', plan: [{ step: '交付', status: 'in_progress' }], activity: [] })
+  const input = [{ content: '任务' }], history: string[] = []
+  const read = (path: string) => {
+    flow.record({ name: 'read_file', args: { path, offset: 0 } }, { text: 'old-' + path, version: 'v' })
+    history.push(path, 'x'.repeat(8000))
+    return flow.prepare(input, history)[0].content
+  }
+  read('a.js'); read('b.js')
+  expect(read('c.js')).toContain('old-a.js')
+  expect(history).toEqual(['c.js', 'x'.repeat(8000)])
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'a.js' })
+  const prepared = flow.prepare(input, history)[0].content
+  expect(prepared).not.toContain('old-a.js')
+  expect(prepared).toContain('old-b.js')
+})

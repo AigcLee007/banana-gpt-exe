@@ -15,7 +15,6 @@ function continuity(state, restored) {
   let stalled = false, handoff, redirectedAt
   let boundary = 0, omitted = 0, round = 0
   const memoBudget = 8192
-  const wireBudget = 32 * 1024
   return {
     stalled: () => stalled,
     ready: () => !!work?.ready(),
@@ -64,7 +63,14 @@ function continuity(state, restored) {
         const stale = observations.findIndex(o => o.note.name === name && o.note.path === source.path && o.note.offset === source.offset)
         if (stale >= 0) observations.splice(stale, 1)
       }
-      observations.push({ round, note })
+      if (work && name === 'edit_file' && result.applied) {
+        for (let i = observations.length - 1; i >= 0; i--) {
+          if (observations[i].note.path === result.path) observations.splice(i, 1)
+        }
+        if (handoff) handoff.observations = handoff.observations.filter(item => item.path !== result.path)
+      }
+      const summarized = (name === 'update_plan' && result.saved) || (name === 'edit_file' && result.applied)
+      observations.push({ round, note, summarized })
       while (observations.length > 24 || bytes(observations) > 20000) observations.shift()
     },
     prepare(input, history) {
@@ -87,15 +93,19 @@ function continuity(state, restored) {
       }
       // Record boundaries only between complete provider exchanges. Keep the
       // newest batch intact when it fits, including signatures and tool IDs.
+      // Large edit arguments repeat code already saved on disk. Keep the latest
+      // exchange whole and compact older rounds sooner for planned edits.
+      const planned = work && state.plan.length > 0
+      const wireBudget = (planned ? 20 : 32) * 1024
       const size = bytes(history)
-      if (size > wireBudget) {
-        const keep = boundary > 0 && bytes(history.slice(boundary)) <= wireBudget
+      if (size > wireBudget && (boundary || size > 32 * 1024)) {
+        const keep = boundary > 0 && bytes(history.slice(boundary)) <= 32 * 1024
         history.splice(0, keep ? boundary : history.length)
         omitted += size - bytes(history)
         state.compactions = (state.compactions || 0) + 1
-        const notes = observations.filter(o => !keep || o.round < round).map(o => o.note)
-        const recent = state.activity.slice(keep ? -8 : -6)
-        while (notes.length > 1 && bytes(notes) > memoBudget) notes.shift()
+        const notes = observations.filter(o => (!keep || o.round < round) && !(planned && o.summarized)).map(o => o.note)
+        const recent = state.activity.slice(planned ? -3 : keep ? -8 : -6)
+        while (notes.length > 1 && bytes(notes) > (planned ? 4608 : memoBudget)) notes.shift()
         handoff = { recent, observations: notes }
       }
       boundary = history.length

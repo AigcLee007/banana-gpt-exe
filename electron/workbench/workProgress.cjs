@@ -28,7 +28,7 @@ function outcome(result) {
 function workProgress(state, restored) {
   if (state.code !== 'edit') return
   const facts = state.workMemory = restored ? structuredClone(restored) : { revision: 0, files: [], checks: [] }
-  for (const check of facts.checks) check.historical = true
+  for (const check of facts.checks) { check.historical = true; delete check.beforeDocs }
   const observed = new Set(), outputs = new Map()
   let redundant = 0, repeat = false, lastPlan = false, editFailed = false, blocked = false, redirect = false
   const current = c => !c.historical && c.revision === facts.revision
@@ -58,6 +58,15 @@ function workProgress(state, restored) {
     if (name === 'edit_file') {
       editFailed = !result.applied
       if (result.applied && result.path) {
+        // Keep documentation-only evidence advisory. Docs can be build inputs,
+        // so neither count this as a fresh check nor suppress an explicit tool call.
+        const docs = /^(?:docs\/.*|readme|changelog)\.md$/i.test(result.path) &&
+          !facts.checks.some(c => current(c) && c.status !== 'exit0')
+        for (const c of facts.checks) {
+          if (docs && (current(c) || c.beforeDocs) && !c.isolated && !c.historical &&
+              ['test', 'build', 'lint', 'typecheck'].includes(c.kind)) c.beforeDocs = true
+          else delete c.beforeDocs
+        }
         facts.revision++
         blocked = false
         facts.files = [...facts.files.filter(path => path !== result.path), result.path].slice(-24)
@@ -66,6 +75,7 @@ function workProgress(state, restored) {
         redundant = 0
       }
     }
+    if (shells.has(name)) for (const check of facts.checks) delete check.beforeDocs
     if (shells.has(name) && (args.action === 'run' || name === 'run_command')) {
       const id = hash([name === 'run_command' ? 'isolated' : 'host', args.cwd || '', args.program, args.args])
       const prior = facts.checks.find(c => c.id === id)
@@ -91,6 +101,8 @@ function workProgress(state, restored) {
     if (phase === 'repair') return '最近操作未通过或结果不完整。先核查具体原因；拒绝或副作用不明时不得重放。'
     if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
     if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'
+    if (facts.checks.some(c => c.beforeDocs) && facts.checks.every(c => !c.beforeDocs || c.status === 'exit0') && !state.work.issues)
+      return '最近仅通过编辑工具修改了说明文档。beforeDocs 是此前的检查，未重新执行。若文档不参与构建或测试且没有其他改动，直接复用并注明范围，完成计划并总结。若文档是输入、用户要求复验或有疑问，做必要检查。'
     if (phase === 'review') return '复用当前版本的检查结果。只补缺失的验证及交付物，完成后直接答复。'
     return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
   }
@@ -101,7 +113,7 @@ function workProgress(state, restored) {
     ready: () => state.work.phase === 'finish',
     brief() {
       const checks = facts.checks.map(c => ({ kind: c.kind, status: c.status, count: c.attempts,
-        ...(c.isolated && { isolated: true }), ...(!current(c) && { historical: true }) }))
+        ...(c.beforeDocs && { beforeDocs: true }), ...(c.isolated && { isolated: true }), ...(!current(c) && { historical: true }) }))
       return { files: facts.files, checks, next: next()?.step, edits: facts.revision }
     },
     guidance,
