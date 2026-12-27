@@ -7,9 +7,12 @@
 | 项目 | 最近一次核对结果 |
 | --- | --- |
 | 核对日期 | 2026-12-27，本地时间 |
-| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-permission\启动工作台.cmd`。从 p075-verified 正常切换到 `774dcf2`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
+| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-bridge\启动工作台.cmd`。从 p075-permission 正常切换到 `fe984dc`，沿用 PhaseTwo，窗口响应。未部署、未正式发布。 |
+| 最新对照 | [调用链与对照](workbench-p075.md)。固定回包、原生核心和真实临时工程，26 次请求体估算 77135 → 55439 Token，验证后 17 次 50063 → 36734。未实测线上费用和收尾轮数变化。 |
+| 最新回归 | 197 文件 2833 通过、3 跳过，构建通过。原生核心 30+2、打包桌面 6 项通过，164 文件及 5 个改动模块核对通过。核心版本和哈希未变。P08 暂停。 |
+| 权限版入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-permission\启动工作台.cmd`。从 p075-verified 正常切换到 `774dcf2`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
 | 最新真实验收 | `1c96040` 在体验版开放 GPT-6 Astra、GPT-6.1 Sol 的工具能力。独立小工程读、改、跑测试、答复和独立复验均通过。18/18 请求成功，输入 58216、输出 2050 Token。见[模型与权限验收](workbench-p075.md)。 |
-| 最新回归 | `774dcf2` 完成模型偏好、权限提示、切换撤权和小窗口菜单。构建通过，197 文件 2830 通过、3 跳过。Windows 包内 164 文件、核心和桌面 6 项通过。P08 继续暂停。 |
+| 权限菜单回归 | `774dcf2` 完成模型偏好、权限提示、切换撤权和小窗口菜单。构建通过，197 文件 2830 通过、3 跳过。Windows 包内 164 文件、核心和桌面 6 项通过。P08 继续暂停。 |
 | 前次体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-verified\启动工作台.cmd`。已从中间版 p075-lean 正常切换到 `e990f28`，沿用 PhaseTwo 资料，主窗口响应。未部署或正式发布。 |
 | 前次回归 | `workProgress.cjs`、`continuity.cjs` 和 `taskAgent.cjs` 处理重读、计划回退和文档阶段。最终 197 文件 2828 通过、3 跳过，连续性 27 项、原生核心 30 项、打包版 5 项通过。文档阶段追加修复仅离线验证。 |
 | 三类工程验收 | 第十二次，开发分支 `codex/workbench-v1` 上 `245d5db`。GPT-6.3 Astra 搜索、订单、库存各一次指令，独立功能及包含 README 和最终答复的完整交付均 3/3。见[第十二次验收](workbench-p075.md)。P08 继续暂停。 |
@@ -245,7 +248,7 @@
 
 ## 下一次开始
 
-继续 P07.5，暂停 P08。权限与模型回归可运行 `npx playwright test --config e2e/workbench/playwright.config.ts permission-models.spec.ts`。下一步仍需降低验证后重读与收尾消耗。复核[第十二次验收](workbench-p075.md)后先跑 `npx vitest run src/workbench/runtime/continuity.test.ts` 和 `node --test scripts/workbench/codex-host.integration.mjs`。离线重放订单第 14–22 次及搜索第 36–49 次请求，验证已有测试结果和写入时序能否避免再次索要全文、查差异及退回计划。先保证 3/3 完整交付，再比较收尾 Token 与请求数。需新授权才能重开真实联测，剩余次数不沿用。
+继续 P07.5，暂停 P08。先看[原生内核调用链与对照](workbench-p075.md)，运行 `node --test scripts/workbench/codex-host.integration.mjs` 和 `npx vitest run src/workbench/runtime/continuity.test.ts src/workbench/runtime/codexStream.test.ts`。下一步在新授权后以第十二次 GPT-6.3 Astra 三类工程为基线复测，先保证功能及完整交付 3/3，再看收尾平均请求能否从 10.3 次降至 5 次、收尾用量能否减半。区分源代码重读与实际请求负载。没有新授权时可离线对照多轮历史、长会话和重启接续是否重复携带旧计划。
 
 ### 更早的阶段记录
 
