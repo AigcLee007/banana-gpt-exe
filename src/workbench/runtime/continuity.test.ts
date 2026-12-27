@@ -65,3 +65,25 @@ it('retains the last complete tool exchange, removing older repeated input bytes
   expect(sent).toBeLessThan(baseline * 0.7)
   expect(state.contextSavedBytes).toBeGreaterThan(100000)
 })
+
+it('keeps confirmed writes, refreshes plans and nudges repeated unchanged reads after compaction', () => {
+  const state = { code: 'edit', plan: ['old'], activity: [] }
+  const flow = continuity(state)
+  const input = [{ role: 'user', content: '完成工程' }]
+  const read = (path: string, version = 'v1') =>
+    flow.record({ name: 'read_file', args: { path, offset: 0 } }, { path, text: 'content', version })
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'fixed.js' })
+  for (let i = 0; i < 32; i++) read('file-' + i)
+  const first = flow.prepare(input, ['x'.repeat(40000)])[0].content
+  expect(first).toContain('fixed.js')
+  expect(first).not.toContain('连续重读')
+  state.plan = ['new step']
+  for (const path of ['file-11', 'file-20', 'file-15']) read(path)
+  const next = flow.prepare(input, [])[0].content
+  expect(next).toContain('连续重读')
+  expect(next).toContain('new step')
+  expect(next).not.toContain('old')
+  expect(flow.stalled()).toBe(false)
+  read('file-15', 'v2')
+  expect(flow.prepare(input, [])[0].content).not.toContain('连续重读')
+})
