@@ -676,3 +676,27 @@ for (const interrupted of [false, true]) test(`verified edits survive replanning
     }
   } finally { await fixture.revoke() }
 })
+
+test('native edits flag a missing field at the downstream projection before validation', windowsHost, async t => {
+  const edits = [
+    ['source.cjs', 'matches.push({ path, line, position, length, version, offsets })'],
+    ['adapter.cjs', 'data.matches.map(({ path, line, position, offsets }) => ({ path, line, position, offset: offsets.at(-1) }))'],
+  ]
+  const fixture = await hostFixture(t, '检查项目搜索的跨模块字段传递', (_, n) => {
+    if (n > edits.length) return completed(answer)
+    const [path, replace] = edits[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name: 'edit_file', call_id: 'mapping_' + n,
+      arguments: JSON.stringify({ path, version: 'new', find: '', replace }) })
+  })
+  try {
+    await fixture.submit()
+    const post = fixture.posts.at(-1)
+    const output = post.input.find(item => item.type === 'function_call_output' && item.call_id === 'mapping_2')
+    assert.deepEqual(JSON.parse(output.output).fieldReview, [
+      { from: 'source.cjs', to: 'adapter.cjs', line: 1, collection: 'matches', missing: ['length'] },
+    ])
+    assert.match(post.instructions, /fieldReview/)
+    assert.doesNotMatch(post.instructions, /adapter\.cjs/)
+    assert.ok(post.tools.some(tool => tool.name === 'edit_file'))
+  } finally { await fixture.revoke() }
+})
