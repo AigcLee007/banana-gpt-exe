@@ -374,3 +374,27 @@ it('skips dynamic projections, fixtures and invalid syntax and forgets supersede
   review.observe('d.js', 'rows.map(', '3')
   expect(review.candidates()).toEqual([])
 })
+
+it('narrows verified handoffs without splitting fresh tool pairs or carrying results across code edits', () => {
+  const state = { code: 'edit', plan: [{ step: 'verify', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const input = [{ content: 'goal' }]
+  const history = ['old source'.repeat(1400)]
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, applied: true })
+  edit('app.js')
+  flow.prepare(input, history)
+  for (const args of [['test'], ['run', 'build']]) flow.record({ name: 'project_command', args: { action: 'run', program: 'npm', args } },
+    { exitCode: 0, stdout: args.length === 1 ? '12 tests passed' : 'built 4 files' })
+  history.push('call', 'reply')
+  const report = flow.prepare(input, history)[0].content
+  expect(history).toEqual(['call', 'reply'])
+  expect(report).toContain('12 tests passed')
+  expect(report).toContain('built 4 files')
+  expect(report.length).toBeLessThan(1500)
+  edit('README.md')
+  history.push('doc', 'written')
+  expect(flow.prepare(input, history)[0].content).toContain('"beforeDocs":true')
+  edit('app.js')
+  expect(flow.deliveryReceipt()).toBeUndefined()
+  expect(flow.prepare(input, history)[0].content).not.toContain('outputTail')
+})

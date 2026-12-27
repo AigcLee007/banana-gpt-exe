@@ -11,7 +11,7 @@ function continuity(state, restored, prompt) {
   const recent = [], observations = [], pending = []
   // A burst of file reads must not evict every verified write from the handoff.
   const written = new Set(), readPages = new Map()
-  const runs = new Map()
+  const runs = new Map(), checks = new Map()
   // In-memory only. Keep matched source as untrusted data, never instructions.
   const targets = new Map()
   function rememberMatches(name, args, result) {
@@ -58,6 +58,20 @@ function continuity(state, restored, prompt) {
       // changed arguments or a changed exit status with a successful validation.
       const completed = ['project_command', 'workspace_command'].includes(name) && args.action === 'run' &&
         result.exitCode === 0 && !result.truncated && !result.incomplete && !result.timedOut && !result.cancelled
+      // Keep short evidence for the final report, including test totals and build
+      // scope. This is transient tool data, never a cached command response.
+      if (work && completed) {
+        const script = args.args?.[args.args[0] === 'run' ? 1 : 0]
+        const kind = args.program === 'node' && script === '--test' ? 'test' : script
+        if (['npm', 'pnpm', 'yarn', 'node'].includes(args.program) && ['test', 'build', 'lint', 'typecheck'].includes(kind)) {
+          const key = digest([args.cwd, args.program, args.args])
+          checks.delete(key)
+          checks.set(key, { kind, cwd: args.cwd || '.', argv: excerpt(JSON.stringify([args.program, ...args.args]), 160),
+            outputTail: String(result.stdout || '').trim().slice(-320), warning: String(result.stderr || '').trim().slice(-120) })
+          if (checks.size > 6) checks.delete(checks.keys().next().value)
+        } else checks.clear()
+      } else if (['project_command', 'workspace_command'].includes(name) ||
+          (name === 'edit_file' && result.applied && !work?.documentEvidence())) checks.clear()
       let observation = result
       if (completed) {
         const { durationMs, ...stable } = result
@@ -131,11 +145,14 @@ function continuity(state, restored, prompt) {
       // If the model is revisiting unchanged files, retain their adjacent pages
       // together temporarily instead of making it reconstruct them repeatedly.
       const wireBudget = (planned ? (work.exploring() ? 56 : 20) : 32) * 1024
+      const delivery = work?.deliveryReceipt()
+      const docs = work?.documentEvidence()
+      const finishing = delivery || (docs?.previousExitZero.includes('test') && docs.previousExitZero.includes('build'))
       const size = bytes(history)
       // A parallel batch can exceed the old history budget before the model
       // sees it even once. Preserve that entire exchange for one request.
       const freshBudget = (planned && bytes(input) < 384 * 1024 ? 64 : 32) * 1024
-      if (size > wireBudget && (boundary || size > freshBudget)) {
+      if ((finishing && boundary && boundary < history.length) || (size > wireBudget && (boundary || size > freshBudget))) {
         const keep = boundary > 0 && bytes(history.slice(boundary)) <= freshBudget
         history.splice(0, keep ? boundary : history.length)
         omitted += size - bytes(history)
@@ -155,12 +172,14 @@ function continuity(state, restored, prompt) {
         program, cwd, argv: excerpt(JSON.stringify(args), 180),
       }))
       while (successfulRuns.length && bytes(successfulRuns) > 2048) successfulRuns.shift()
-      const delivery = work?.deliveryReceipt()
       const review = fields?.candidates()
-      const snapshot = { ...handoff, ...(review?.length && { fieldReview: review }), plan: state.plan, ...(progress ? { progress: work.brief() }
+      // Once both checks pass, drop obsolete source excerpts and duplicate
+      // command notes. Preserve the newest complete provider exchange above.
+      const compact = finishing ? { checks: [...checks.values()], ...(docs && { beforeDocs: true }) } : handoff
+      const snapshot = { ...compact, ...(review?.length && { fieldReview: review }), plan: state.plan, ...(progress ? { progress: work.brief() }
         : written.size ? { previouslyWritten: [...written] } : {}),
         ...(delivery ? { delivery } : work?.exploring() && targets.size && { editContext: [...targets.values()] }),
-        ...(successfulRuns.length && { successfulRuns }) }
+        ...(!finishing && successfulRuns.length && { successfulRuns }) }
       const hint = repeatedRun
         ? '\n\n相同命令已成功且返回内容未变。除非用户要求重复验证或有新改动，请完成剩余交付并总结，避免循环执行。历史退出码不代表当前产物已验证。\n'
         : repeatedReads >= 3 && state.code === 'edit'
