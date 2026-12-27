@@ -31,13 +31,17 @@ function workProgress(state, restored) {
   for (const check of facts.checks) { check.historical = true; delete check.beforeDocs }
   const observed = new Set(), outputs = new Map()
   let redundant = 0, repeat = false, lastPlan = false, editFailed = false, blocked = false, redirect = false
+  // Detect repeated planning interleaved with different searches. A single new
+  // query should not erase evidence of a stalled implementation step.
+  let completedSteps = -1, replanned = false, revisited = 0
+  const exploring = () => replanned && revisited >= 2
   const current = c => !c.historical && c.revision === facts.revision
   const next = () => state.plan.find(p => p.status === 'in_progress') || state.plan.find(p => p.status === 'pending')
   function refresh() {
     const live = facts.checks.filter(current)
     const phase = redirect ? 'redirect' : blocked || editFailed ? 'repair'
       : lastPlan && !next() && state.plan.length && facts.revision && live.every(c => c.status === 'exit0') && live.some(c => !c.isolated && ['test', 'build'].includes(c.kind)) ? 'finish'
-      : repeat || redundant >= 3 ? 'advance' : live.length ? 'review' : facts.revision || state.plan.length ? 'implement' : 'plan'
+      : exploring() || repeat || redundant >= 3 ? 'advance' : live.length ? 'review' : facts.revision || state.plan.length ? 'implement' : 'plan'
     state.work = { phase, edits: facts.revision, exits: live.filter(c => c.status === 'exit0').length,
       issues: live.filter(c => !['exit0', 'skipped'].includes(c.status)).length,
       stale: facts.checks.filter(c => !current(c)).length }
@@ -46,9 +50,15 @@ function workProgress(state, restored) {
   function record({ name, args }, result) {
     redirect = false
     lastPlan = name === 'update_plan' && result.saved === true
+    if (lastPlan) {
+      const completed = state.plan.filter(p => p.status === 'completed').length
+      replanned = completed <= completedSteps
+      if (!replanned) revisited = 0
+      completedSteps = completed
+    }
     if (probes.has(name)) {
       const signature = hash([name, args, result.version || result])
-      if (observed.has(signature)) redundant++
+      if (observed.has(signature)) { redundant++; revisited++ }
       else {
         observed.add(signature)
         if (observed.size > 96) observed.delete(observed.values().next().value)
@@ -67,6 +77,8 @@ function workProgress(state, restored) {
               ['test', 'build', 'lint', 'typecheck'].includes(c.kind)) c.beforeDocs = true
           else delete c.beforeDocs
         }
+        replanned = false
+        revisited = 0
         facts.revision++
         blocked = false
         facts.files = [...facts.files.filter(path => path !== result.path), result.path].slice(-24)
@@ -87,6 +99,10 @@ function workProgress(state, restored) {
         const { durationMs, ...stable } = result
         const signature = hash(stable)
         repeat = !!same && outputs.get(id) === signature
+        if (!repeat && status === 'exit0' && checkKind(args) !== 'other') {
+          replanned = false
+          revisited = 0
+        }
         outputs.set(id, signature)
         facts.checks = [...facts.checks.filter(c => c.id !== id), { id, kind: checkKind(args), status,
           isolated: name === 'run_command', revision: facts.revision, attempts }].slice(-12)
@@ -106,6 +122,7 @@ function workProgress(state, restored) {
     if (phase === 'redirect') return '检测到相同操作循环，仍有计划未完成。停止重复当前操作，直接切换到下一项交付，或根据具体失败改换方案。确实阻塞时说明原因，不虚报完成。'
     if (phase === 'repair') return '最近操作未通过或结果不完整。先核查具体原因；拒绝或副作用不明时不得重放。'
     if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
+    if (exploring()) return '计划进度未变且多次重复查阅。不要重建计划、盘点目录或重新通读。聚焦一个已定位的文件，直接完成首个可验证修改或复现问题。若仍缺少具体信息，按位置读取需要的片段。'
     if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'
     if (documentEvidence())
       return '最近仅通过编辑工具修改了说明文档。beforeDocs 是此前的检查，未重新执行。若文档不参与构建或测试且没有其他改动，直接复用并注明范围，完成计划并总结。若文档是输入、用户要求复验或有疑问，做必要检查。'
@@ -113,7 +130,7 @@ function workProgress(state, restored) {
     return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
   }
   return {
-    record, documentEvidence,
+    record, documentEvidence, exploring,
     epoch: () => facts.revision,
     redirect() { redirect = true; refresh() },
     ready: () => state.work.phase === 'finish',

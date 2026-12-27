@@ -237,3 +237,27 @@ it('delivers a fresh multi-file batch once before compacting it as a complete ex
   expect(history).toHaveLength(2)
   expect(state).toMatchObject({ compactions: 2 })
 })
+
+it('retains adjacent pages during mixed exploration and stops nudging after progress', () => {
+  const state = { code: 'edit', plan: [{ step: '实现', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const history: string[] = []
+  const input = [{ content: '完成修改' }]
+  const read = (path: string) => {
+    flow.record({ name: 'read_file', args: { path, offset: 0 } }, { text: 'data', version: 'v' })
+    history.push(path, 'x'.repeat(6500))
+    flow.prepare(input, history)
+  }
+  const plan = () => flow.record({ name: 'update_plan', args: {} }, { saved: true })
+  plan(); read('a'); read('b'); read('a')
+  flow.record({ name: 'search_project', args: { query: 'other' } }, { matches: [] })
+  state.plan[0].step = '重写名字不算新进展'
+  plan(); read('b'); read('c')
+  expect(flow.stalled()).toBe(false)
+  expect(flow.instructions('')).toContain('计划进度未变')
+  expect(history).toHaveLength(10)
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'a' })
+  read('d')
+  expect(flow.instructions('')).not.toContain('计划进度未变')
+  expect(history).toHaveLength(2)
+})

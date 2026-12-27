@@ -102,7 +102,9 @@ function continuity(state, restored) {
       // Large edit arguments repeat code already saved on disk. Keep the latest
       // exchange whole and compact older rounds sooner for planned edits.
       const planned = work && state.plan.length > 0
-      const wireBudget = (planned ? 20 : 32) * 1024
+      // If the model is revisiting unchanged files, retain their adjacent pages
+      // together temporarily instead of making it reconstruct them repeatedly.
+      const wireBudget = (planned ? (work.exploring() ? 56 : 20) : 32) * 1024
       const size = bytes(history)
       // A parallel batch can exceed the old history budget before the model
       // sees it even once. Preserve that entire exchange for one request.
