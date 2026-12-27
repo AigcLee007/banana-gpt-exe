@@ -213,3 +213,27 @@ it('bounds planned edit history, drops superseded excerpts and retains the lates
   expect(prepared).not.toContain('old-a.js')
   expect(prepared).toContain('old-b.js')
 })
+
+it('delivers a fresh multi-file batch once before compacting it as a complete exchange', () => {
+  const state = { code: 'edit', plan: [{ step: '修复', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const input = [{ content: '完成修复' }]
+  const history: object[] = []
+  for (let round = 0; round < 2; round++) {
+    const batch = []
+    for (let n = 0; n < 6; n++) {
+      const args = { path: `${round}-${n}.js`, offset: 0 }
+      const result = { version: 'v1', text: 'a'.repeat(8000) }
+      const call = { name: 'read_file', args }
+      flow.record(call, result)
+      batch.push(call, result)
+    }
+    history.push(...batch)
+    flow.prepare(input, history)
+    expect(history).toEqual(batch)
+  }
+  history.push({ name: 'update_plan' }, { saved: true })
+  flow.prepare(input, history)
+  expect(history).toHaveLength(2)
+  expect(state).toMatchObject({ compactions: 2 })
+})

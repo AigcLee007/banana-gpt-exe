@@ -104,8 +104,11 @@ function continuity(state, restored) {
       const planned = work && state.plan.length > 0
       const wireBudget = (planned ? 20 : 32) * 1024
       const size = bytes(history)
-      if (size > wireBudget && (boundary || size > 32 * 1024)) {
-        const keep = boundary > 0 && bytes(history.slice(boundary)) <= 32 * 1024
+      // A parallel batch can exceed the old history budget before the model
+      // sees it even once. Preserve that entire exchange for one request.
+      const freshBudget = (planned && bytes(input) < 384 * 1024 ? 64 : 32) * 1024
+      if (size > wireBudget && (boundary || size > freshBudget)) {
+        const keep = boundary > 0 && bytes(history.slice(boundary)) <= freshBudget
         history.splice(0, keep ? boundary : history.length)
         omitted += size - bytes(history)
         state.compactions = (state.compactions || 0) + 1
