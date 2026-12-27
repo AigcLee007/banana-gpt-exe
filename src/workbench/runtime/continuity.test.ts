@@ -87,3 +87,23 @@ it('keeps confirmed writes, refreshes plans and nudges repeated unchanged reads 
   read('file-15', 'v2')
   expect(flow.prepare(input, [])[0].content).not.toContain('连续重读')
 })
+
+it('recognizes repeated successful command results despite timing jitter and resets on edits', () => {
+  const flow = continuity({ code: 'edit', activity: [], plan: [] })
+  const input = [{ role: 'user', content: '验证' }]
+  function run(durationMs: number, stdout = 'built', cwd = '', truncated = false) {
+    flow.record({ name: 'project_command', args: { program: 'npm', action: 'run', args: ['run', 'build'], cwd } },
+      { exitCode: 0, durationMs, stdout, truncated })
+    return flow.prepare(input, [])[0].content
+  }
+  expect(run(100)).toBe('验证')
+  expect(run(200)).toContain('相同命令')
+  expect(flow.stalled()).toBe(false)
+  expect(run(300, 'changed')).toBe('验证')
+  expect(run(310, 'changed', 'sub')).toBe('验证')
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'fixed.js' })
+  expect(run(400)).toBe('验证')
+  expect(run(410, 'built', '', true)).toBe('验证')
+  for (const ms of [420, 430, 440]) run(ms)
+  expect(flow.stalled()).toBe(true)
+})
