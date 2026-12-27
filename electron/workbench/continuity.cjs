@@ -11,6 +11,21 @@ function continuity(state, restored) {
   // A burst of file reads must not evict every verified write from the handoff.
   const written = new Set(), readPages = new Map()
   const runs = new Map()
+  // In-memory only. Keep matched source as untrusted data, never instructions.
+  const targets = new Map()
+  function rememberMatches(name, args, result) {
+    if (['workspace_command', 'project_command'].includes(name)) targets.clear()
+    if (name === 'edit_file' || (name === 'read_file' && targets.get(args.path)?.version !== result.version))
+      targets.delete(args.path)
+    if (name !== 'search_project') return
+    for (const { path, line, version, context } of [...(result.matches || [])].reverse()) {
+      if (targets.get(path)?.version !== version) targets.delete(path)
+      if (!context || !version) continue
+      targets.delete(path)
+      targets.set(path, { path, line, version, context })
+      while (bytes([...targets.values()]) > 6144) targets.delete(targets.keys().next().value)
+    }
+  }
   let repeatedReads = 0, repeatedRun = false
   let stalled = false, handoff, redirectedAt
   let boundary = 0, omitted = 0, round = 0
@@ -30,6 +45,7 @@ function continuity(state, restored) {
     },
     record({ name, args }, result) {
       work?.record({ name, args }, result)
+      if (work) rememberMatches(name, args, result)
       // Wall-clock jitter alone is not progress. Never equate partial output,
       // changed arguments or a changed exit status with a successful validation.
       const completed = ['project_command', 'workspace_command'].includes(name) && args.action === 'run' &&
@@ -64,7 +80,9 @@ function continuity(state, restored) {
         readPages.set(page, result.version)
         if (readPages.size > 64) readPages.delete(readPages.keys().next().value)
       }
-      const note = { name, ...source, result: excerpt(JSON.stringify(result), 480) }
+      const note = work && name === 'search_project' && result.matches
+        ? { name, count: result.matches.length, locations: result.matches.slice(0, 4).map(({ path, line }) => ({ path, line })) }
+        : { name, ...source, result: excerpt(JSON.stringify(result), 480) }
       if (source) {
         const stale = observations.findIndex(o => o.note.name === name && o.note.path === source.path && o.note.offset === source.offset)
         if (stale >= 0) observations.splice(stale, 1)
@@ -131,6 +149,7 @@ function continuity(state, restored) {
       while (successfulRuns.length && bytes(successfulRuns) > 2048) successfulRuns.shift()
       const snapshot = { ...handoff, plan: state.plan, ...(progress ? { progress: work.brief() }
         : written.size ? { previouslyWritten: [...written] } : {}),
+        ...(work?.exploring() && targets.size && { editContext: [...targets.values()] }),
         ...(successfulRuns.length && { successfulRuns }) }
       const hint = repeatedRun
         ? '\n\n相同命令已成功且返回内容未变。除非用户要求重复验证或有新改动，请完成剩余交付并总结，避免循环执行。历史退出码不代表当前产物已验证。\n'

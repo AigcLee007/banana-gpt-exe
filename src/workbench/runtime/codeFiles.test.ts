@@ -212,3 +212,20 @@ it.runIf(win)('blocks stale writes, swapped directories, changed identity and ma
   await expect(files.propose({ path: 'src/b.js', version: 'new', find: '', replace: 'oops' })).rejects.toThrow()
   expect(existsSync(join(outside, 'b.js'))).toBe(false)
 }, 20000)
+
+it('offers bounded exact search context for edits only and still rejects a stale version', async () => {
+  const { root, files } = await fixture()
+  const path = 'src/a.js'
+  const text = '🐈'.repeat(450) + 'target\r\n' + '🐈'.repeat(450)
+  writeFileSync(join(root, path), text)
+  expect((await files.search('target')).matches[0].context).toBeUndefined()
+  const [hit] = (await files.search('target', undefined, true)).matches
+  expect(hit.context).toContain('target\r\n')
+  expect(text).toContain(hit.context)
+  expect(hit.context.length).toBeLessThan(1000)
+  if (!files.writable) return
+  const change = { path, version: hit.version, find: hit.context, replace: 'done' }
+  expect((await files.propose(change)).after).toContain('done')
+  writeFileSync(join(root, path), text + 'changed')
+  await expect(files.propose(change)).rejects.toThrow('CODE_WRITE_CONFLICT')
+})

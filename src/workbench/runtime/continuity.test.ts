@@ -261,3 +261,28 @@ it('retains adjacent pages during mixed exploration and stops nudging after prog
   expect(flow.instructions('')).not.toContain('计划进度未变')
   expect(history).toHaveLength(2)
 })
+
+it('recovers an actionable match after mixed reads even without repeated planning, then invalidates it', () => {
+  const state = { code: 'edit', plan: [{ step: '修复', status: 'in_progress' }], activity: [] }
+  const flow = continuity(state)
+  const history: string[] = []
+  const path = 'file.js', version = 'a'.repeat(64)
+  const input = [{ content: '修改' }]
+  const record = (name: string, args: object, result: object) => {
+    flow.record({ name, args }, result)
+    history.push(name, 'x'.repeat(8000))
+    return flow.prepare(input, history)[0].content
+  }
+  record('search_project', { query: 'target' }, { matches: [{ path, version, line: 82, context: 'target()' }] })
+  for (const offset of [0, 8000, 0, 16000, 8000]) {
+    record('read_file', { path, offset }, { path, version, text: 'source' })
+  }
+  expect(flow.instructions('')).toContain('edit_file')
+  expect(flow.instructions('')).not.toContain('target()')
+  const memo = record('list_project', { folder: '' }, { entries: [] })
+  expect(memo).toContain('editContext')
+  expect(memo).toContain('target()')
+  expect(record('read_file', { path, offset: 0 }, { path, version: 'newer', text: 'new' })).not.toContain('target()')
+  record('edit_file', {}, { applied: true, path })
+  expect(flow.instructions('')).not.toContain('edit_file')
+})

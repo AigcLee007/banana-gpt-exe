@@ -248,7 +248,8 @@ function projectFiles(project, key) {
     verify()
     return { skipped, truncated }
   }
-  async function search(query, signal) {
+  async function search(query, signal, forEdit = false) {
+    let remaining = 8192
     if (typeof query !== 'string' || !query.trim() || query.length > 80 || !query.isWellFormed()) deny()
     const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu')
     const matches = []
@@ -262,6 +263,18 @@ function projectFiles(project, key) {
         const position = row.index + hit.index, length = hit[0].length
         matches.push({ path, line, version, position, length, offsets: matchPages(text, position, length),
           excerpt: row[0].slice(Math.max(0, hit.index - 90), hit.index + 210).toWellFormed() })
+        // Capture the exact source and its version from the same guarded load.
+        if (forEdit && remaining > 0) {
+          let start = Math.max(0, position - 300), end = Math.min(text.length, position + length + 540)
+          if (splitsPair(text, start) || text.slice(start - 1, start + 1) === '\r\n') start--
+          if (splitsPair(text, end) || text.slice(end - 1, end + 1) === '\r\n') end++
+          const context = text.slice(start, end)
+          const cost = Buffer.byteLength(JSON.stringify(context))
+          if (cost <= remaining) {
+            matches.at(-1).context = context
+            remaining -= cost
+          }
+        }
         if (matches.length >= 20) return false
       }
     })

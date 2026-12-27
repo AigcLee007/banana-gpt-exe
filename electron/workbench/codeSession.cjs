@@ -95,7 +95,7 @@ const reads = [
     path: string(240),
   }),
 ]
-const edit = tool('edit_file', '申请一次修改。使用 read_file 的最新 version，find 是唯一原文，replace 是替换文字。新文件 version 填 new，find 留空。', {
+const edit = tool('edit_file', '申请一次修改。使用 read_file 或 search_project 的最新 version，find 是唯一原文，replace 是替换文字。新文件 version 填 new，find 留空。', {
   path, version: { type: 'string', pattern: '^(new|[a-f0-9]{64})$' }, find: string(16000), replace: string(16000),
 })
 const run = tool('run_command', '申请在隔离快照中运行 Node。args 用 ["--test"]、["--test","文件.js"]、["--check","文件.js"] 或 ["脚本.js"]。无网络、无 node_modules，不写回项目。', {
@@ -281,8 +281,11 @@ function createCodeSession({ context, access, policy, accountId, runId, groupId,
         return [data, `列出 ${data.entries.length} 项`]
       }
       case 'search_project': {
-        const data = await files.search(args.query, signal)
-        data.matches = data.matches.map(({ path, line, excerpt, offsets }) => ({ path, line, excerpt, offset: offsets.at(-1) }))
+        const forEdit = access === 'edit' && files.writable
+        const data = await files.search(args.query, signal, forEdit)
+        data.matches = data.matches.map(({ path, line, excerpt, offsets, version, context }) => ({
+          path, line, excerpt, offset: offsets.at(-1), ...(forEdit && { version, context }),
+        }))
         return [data, `找到 ${data.matches.length} 处匹配`]
       }
       case 'read_file': {

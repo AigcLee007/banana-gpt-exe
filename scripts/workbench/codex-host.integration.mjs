@@ -578,3 +578,32 @@ test('documentation write returns prior verification evidence without pretending
     assert.equal((await fixture.review()).commands.length, 2)
   } finally { await fixture.revoke() }
 })
+
+test('mixed reads and plan revisions retain a usable search target through compaction', windowsHost, async t => {
+  const fs = require('node:fs'), path = require('node:path')
+  const plan = ['update_plan', { steps: [{ step: '修正返回值', status: 'in_progress' }] }]
+  const read = offset => ['read_file', { path: 'large.js', offset }]
+  const steps = [plan, ['search_project', { query: 'return 41' }], read(0), read(8000), plan,
+    read(0), ['list_project', { folder: '', offset: 0 }], read(8000)]
+  const fixture = await hostFixture(t, '把结果修成 42', (post, n) => {
+    let step = steps[n - 1]
+    if (n === steps.length + 1) {
+      assert.match(post.instructions, /多次重复查阅/)
+      const data = post.input[0].content
+      const { editContext: [hit] } = JSON.parse(data.slice(data.indexOf('{')))
+      assert.match(hit.context, /return 41/)
+      step = ['edit_file', { path: hit.path, version: hit.version, find: 'return 41', replace: 'return 42' }]
+    }
+    if (!step) return completed(answer)
+    const [name, args] = step
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'mixed_' + n, arguments: JSON.stringify(args) })
+  })
+  const file = path.join(fixture.root, 'large.js')
+  fs.writeFileSync(file, '// example\n'.repeat(1600) + 'function value() { return 41 }')
+  try {
+    await fixture.submit()
+    assert.ok(fixture.progress().compactions > 0)
+    assert.match(fs.readFileSync(file, 'utf8'), /return 42/)
+    assert.doesNotMatch(JSON.stringify(fixture.posts.at(-1).input[0]), /editContext/)
+  } finally { await fixture.revoke() }
+})
