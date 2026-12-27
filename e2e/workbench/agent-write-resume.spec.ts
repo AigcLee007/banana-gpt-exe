@@ -85,6 +85,7 @@ test('an interrupted edit survives a cold restart without writing the file twice
         await expect(page.getByText(/已保存进度，未自动重发/)).toBeVisible()
         modified = statSync(file, { bigint: true }).mtimeNs
       }
+      await expect(page.getByText(/写入 1 次 · 命令正常退出 0 项/).first()).toBeVisible()
       expect(readFileSync(file, 'utf8')).toBe('module.exports = 42')
       expect(await posts()).toEqual([true, true])
     } finally {
