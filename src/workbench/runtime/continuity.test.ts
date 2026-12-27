@@ -326,6 +326,31 @@ it('keeps checked work on equal-count plan replacement and allows an explicit re
   expect(flow.reviewPlan({ steps })).toBeUndefined()
 })
 
+it('keeps the rejected plan correction through README and diff churn without completing work', () => {
+  const state = { code: 'edit', activity: [], plan: [
+    { step: '实现', status: 'completed' }, { step: '交付', status: 'pending' },
+  ] }
+  const flow = continuity(state, undefined, '写 README.md')
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'README.md' })
+  for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+    args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+  const history = ['old'.repeat(900)]
+  flow.prepare([{ content: 'goal' }], history)
+  for (const step of ['检查项目', '核对文件']) {
+    const args = { steps: [state.plan[0], { step, status: 'pending' }] }
+    flow.record({ name: 'update_plan', args }, flow.reviewPlan(args))
+    flow.record({ name: 'read_file', args: { path: 'README.md', offset: 0 } }, { text: 'docs', version: 'v1' })
+    flow.record({ name: 'git_diff', args: {} }, { status: 'none' })
+    history.push('read'.repeat(500), 'diff')
+    const report = flow.prepare([{ content: 'goal' }], history)[0].content
+    expect(report).toContain('交付')
+    expect(flow.instructions('')).toContain('原样保留')
+    expect(flow.ready()).toBe(false)
+  }
+  flow.record({ name: 'edit_file', args: {} }, { applied: true, path: 'app.js' })
+  expect(flow.instructions('')).not.toContain('原样保留')
+})
+
 it('requires explicit documentation review and both prior checks, never reviving historical checks', () => {
   const state = { code: 'edit', plan: [{ step: '交付', status: 'completed' }] }
   const flow = continuity(state, undefined, '写 README.md 并汇报')

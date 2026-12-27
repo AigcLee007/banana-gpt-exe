@@ -50,6 +50,9 @@ function workProgress(state, restored, prompt = '') {
   const pendingDocs = () => [...documents].filter(([path]) => !facts.files.includes(path))
     .map(([path, probe]) => ({ path, ...probe }))
   let checkpoint, review
+  // A read or diff can evict the rejected update before the next plan attempt.
+  // Keep only the reason, never the proposed plan or arbitrary tool text.
+  let planRejected = false
   function reviewPlan({ steps, review }) {
     const docs = documentEvidence()
     if (docs?.previousExitZero.includes('test') && docs.previousExitZero.includes('build') && review !== 'reopen' &&
@@ -105,6 +108,9 @@ function workProgress(state, restored, prompt = '') {
   function record({ name, args }, result) {
     redirect = false
     lastPlan = name === 'update_plan' && result.saved === true
+    if (name === 'update_plan') planRejected = result.saved === false &&
+      !result.pendingDocs && !!(result.delivery?.previousPending || result.documentReview)
+    if (shells.has(name) || name === 'edit_file') planRejected = false
     review = lastPlan ? args.review : undefined
     if (lastPlan) {
       if (review === 'reopen') checkpoint = undefined
@@ -215,6 +221,8 @@ function workProgress(state, restored, prompt = '') {
         (pending.some(p => p.missing) ? '仅 missing 可用 version=new、find 为空安全新建。' : '') +
         (pending.some(p => p.unavailable) ? 'unavailable 不代表缺失，不重试、不覆盖，说明阻碍。' : '') +
         (pending.some(p => p.version) ? '已有版本用唯一原文局部编辑，仅按需补读。' : '')
+    if (planRejected && (deliveryReceipt() || documentEvidence()))
+      return '上次计划回退或丢失待办，未保存。原样保留 plan 的全部 step 和顺序，逐项核实后只改 status，已完成项填 completed。只补实际遗漏，不重复读说明或查差异。确需重排用 review=reopen。核对测试和构建范围，注意文档修改前后的区别。'
     if (deliveryReceipt()) return '本机测试和构建命令均已返回 0，核对实际检查范围。对照原始要求、已写文件及 previousPending 只补遗漏交付物。若用户要求的说明文档尚缺，直接写入；无遗漏则完成计划并汇报。没有新证据不要重做已验证的步骤，用户要求复验时照常执行。'
     if (exploring()) return '计划进度未变且多次重复查阅。不要重建计划、盘点目录或重新通读。优先检查 editContext 的版本和原文。按用户要求对一个已定位文件用 edit_file 做最小修改，或先添加复现测试。若仍缺少具体信息，按位置读取需要的片段。'
     if (phase === 'advance') return '本阶段已重复探索或验证。不要重新盘点项目。立即推进未交付项，已有证据足够时直接总结。'

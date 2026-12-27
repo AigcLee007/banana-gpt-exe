@@ -616,6 +616,8 @@ test('plan rollback after actual npm checks reports pending work without auto-co
     run(['test']), run(['run', 'build']),
     ['update_plan', { steps: [{ step: '测试', status: 'completed' }, todo] }],
     ['update_plan', { steps: [{ step: '检查项目', status: 'in_progress' }] }],
+    ['read_file', { path: 'package.json', offset: 0 }],
+    ['git_diff', { path: '' }],
   ]
   const fixture = await hostFixture(t, '编写测试并构建，补充说明', (_, n) => {
     if (n > steps.length) return completed(answer)
@@ -628,7 +630,9 @@ test('plan rollback after actual npm checks reports pending work without auto-co
   try {
     await fixture.submit()
     const post = fixture.posts.at(-1)
-    const result = JSON.parse(post.input.find(item => item.type === 'function_call_output' && item.call_id === 'review_5').output)
+    const result = JSON.parse(fixture.posts[5].input.find(item => item.type === 'function_call_output' && item.call_id === 'review_5').output)
+    assert.equal(fixture.posts.length, 8)
+    assert.match(post.instructions, /原样保留/)
     assert.equal(result.saved, false)
     assert.deepEqual(fixture.progress().plan.at(-1), todo)
     assert.deepEqual(result.delivery, { exitZero: ['test', 'build'], files: ['sum.test.cjs'], previousPending: [todo.step] })
