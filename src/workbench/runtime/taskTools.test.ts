@@ -84,3 +84,17 @@ it('keeps search offsets in the original text and always advances past malformed
   const last = await run('read_history', { turn: 1, role: 'prompt', offset: 3 })
   expect(last).toMatchObject({ next: null, text: '�' })
 })
+
+it('omits unreachable history only for native edits without a completed turn', () => {
+  const { nativePolicy } = createRequire(import.meta.url)('../../../electron/workbench/taskTools.cjs')
+  for (const status of ['done', 'error']) {
+    const turns = [{ status }, { status: 'running' }]
+    for (const nativeEdit of [true, false]) {
+      const { tools } = createTaskTools({ turns, nativeEdit })
+      const history = tools.filter((t: { name: string }) => t.name.endsWith('_history'))
+      expect(history).toHaveLength(nativeEdit && status !== 'done' ? 0 : 2)
+    }
+    expect(nativePolicy(turns, true).includes('read_history')).toBe(status === 'done')
+    expect(nativePolicy(turns, false)).not.toContain('本机终端已授权')
+  }
+})

@@ -71,6 +71,7 @@ function workProgress(state, restored, prompt = '') {
   // A read or diff can evict the rejected update before the next plan attempt.
   // Keep only the reason, never the proposed plan or arbitrary tool text.
   let planRejected = false
+  let rejectedAttempts = 0
   function reviewPlan({ steps, review }) {
     const docs = documentEvidence()
     if (docs?.previousExitZero.includes('test') && docs.previousExitZero.includes('build') && review !== 'reopen' &&
@@ -137,6 +138,10 @@ function workProgress(state, restored, prompt = '') {
     if (name === 'update_plan') planRejected = result.saved === false &&
       !result.pendingDocs && !!(result.delivery?.previousPending || result.documentReview)
     if (shells.has(name) || name === 'edit_file') planRejected = false
+    // Searches and diffs can separate failed plan rewrites without advancing
+    // the task. Redirect to the outstanding deliverable, never auto-approve.
+    if (!planRejected) rejectedAttempts = 0
+    else if (name === 'update_plan') rejectedAttempts++
     review = lastPlan ? args.review : undefined
     if (lastPlan) {
       if (review === 'reopen') checkpoint = undefined
@@ -251,7 +256,8 @@ function workProgress(state, restored, prompt = '') {
     if (phase === 'finish') return '计划已标记完成。对照原始要求检查遗漏；无遗漏则直接交付结果，准确说明验证和未完成项。'
     const pending = pendingDocs()
     if (pending.length && (deliveryReceipt() || documentEvidence() || (lastPlan && !next())))
-      return '逐项核对 pendingDocs（含 README 等引用）。仅补用户明确要求的内容。无需补写用 review=verified。不要重排计划或盘点源码。' +
+      return (state.mode === 'codex' && planRejected ? '重排未保存。原样保留步骤，先处理待核对文档。' : '') +
+        '逐项核对 pendingDocs（含 README 等引用）。仅补用户明确要求的内容。无需补写用 review=verified。不要重排计划或盘点源码。' +
         (pending.some(p => p.missing) ? '仅 missing 可用 version=new、find 为空安全新建。' : '') +
         (pending.some(p => p.unavailable) ? 'unavailable 不代表缺失，不重试、不覆盖，说明阻碍。' : '') +
         (pending.some(p => p.version) ? '已有版本用唯一原文局部编辑，仅按需补读。' : '')
@@ -268,6 +274,11 @@ function workProgress(state, restored, prompt = '') {
     if (phase === 'review') return '复用当前版本的检查结果。只补缺失的验证及交付物，完成后直接答复。'
     return '沿用当前计划执行下一项具体工作，不要反复重建计划。'
   }
+  function nextAction() {
+    const hint = guidance()
+    if (state.mode !== 'codex' || rejectedAttempts < 2 || (!deliveryReceipt() && !verifiedBeforeDocs())) return hint
+    return '多次回退未保存。停止重新规划。若仍缺交付物，直接补齐；确有阻碍则说明具体缺口，不得虚报。' + hint
+  }
   return {
     record, readResult, pauseReport, reviewPlan, documentEvidence, exploring, deliveryReceipt,
     epoch: () => facts.revision,
@@ -279,7 +290,7 @@ function workProgress(state, restored, prompt = '') {
       const pending = pendingDocs()
       return { files: facts.files, checks, ...(pending.length && { pendingDocs: pending }), next: next()?.step, edits: facts.revision }
     },
-    guidance,
+    guidance: nextAction,
   }
 }
 module.exports = { workProgress }

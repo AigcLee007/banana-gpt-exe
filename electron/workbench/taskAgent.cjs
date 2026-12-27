@@ -3,7 +3,7 @@ const { canUseTools } = require('./general.cjs')
 const { validLocalId } = require('./h3Submit.cjs')
 const { taskContext, excerpt } = require('./taskContext.cjs')
 const { projectContext, skipsProject } = require('./projectContext.cjs')
-const { instructions, coding, createTaskTools } = require('./taskTools.cjs')
+const { instructions, coding, nativePolicy, createTaskTools } = require('./taskTools.cjs')
 const { createCodeSession, openProject, validGrant, validPolicy, validView, validUndo } = require('./codeSession.cjs')
 const { localCall, validLocalCode, validStop } = require('./localCode.cjs')
 
@@ -339,10 +339,11 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         if (notify) emit()
       }
       const readOnly = context && job.code.access === 'read'
+      const nativeEdit = mode === 'codex' && state.code === 'edit'
       let summary, lastRead
       const config = {
         flow, mode, core, effort: job.effort, scope: toolScope, stream: true, projectSignal: context?.projectSignal,
-        instructions: `${instructions}\n${context ? coding(job.code.access, !!policy?.host) : skipProject ?
+        instructions: nativeEdit ? nativePolicy(turns, !!policy?.host) : `${instructions}\n${context ? coding(job.code.access, !!policy?.host) : skipProject ?
           '用户要求本次不查阅项目。仅依据对话回答，不要要求用户重新选择或上传文件夹。' :
           '本次未接入项目文件夹，无法读取本机文件、执行命令或修改文件。如需查看代码，请引导用户打开项目文件夹或在「变更」中恢复项目读取。'}`,
         answerOnly: () => !!summary || flow.stalled() || flow.ready(),
@@ -426,7 +427,7 @@ function createTaskAgent({ scope, routes, selected, core, previewIds, authorize,
         notify(data) { check(); execution.transient = data; emit() },
       })
       if (mode !== 'chat') Object.assign(config, createTaskTools({
-        turns, code: execution.code, reviewPlan: state.code === 'edit' ? flow.reviewPlan : undefined,
+        turns, nativeEdit, code: execution.code, reviewPlan: state.code === 'edit' ? flow.reviewPlan : undefined,
         documents: job.documents ? action => {
           check()
           return storage.documents(project, task, action)

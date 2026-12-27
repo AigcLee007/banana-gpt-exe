@@ -1,7 +1,36 @@
+const { isDeepStrictEqual } = require('node:util')
 const { createHash } = require('node:crypto')
 const { excerpt } = require('./taskContext.cjs')
 const bytes = value => Buffer.byteLength(JSON.stringify(value))
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+
+// Inspect only complete, typed pairs retained after compaction. Never infer
+// success from text, a rejected proposal, or an earlier native CLI echo.
+function omitVisibleEvidence(snapshot, history) {
+  const outputs = new Map()
+  let plan
+  for (const item of history) {
+    if (item.type === 'function_call' && item.name === 'update_plan') plan = item
+    if (item.type === 'function_call_output') outputs.set(item.call_id, item.output)
+  }
+  if (plan && outputs.has(plan.call_id) && JSON.parse(outputs.get(plan.call_id)).saved === true &&
+      isDeepStrictEqual(JSON.parse(plan.arguments).steps, snapshot.plan)) {
+    delete snapshot.plan
+    delete snapshot.progress.next
+  }
+  if (snapshot.delivery) {
+    for (const item of history) {
+      if (item.type !== 'function_call' || !['update_plan', 'project_command', 'workspace_command'].includes(item.name)) continue
+      if (!outputs.has(item.call_id)) continue
+      const result = JSON.parse(outputs.get(item.call_id))
+      if ((item.name === 'update_plan' ? result.saved === true : result.exitCode === 0) &&
+          isDeepStrictEqual(result.delivery, snapshot.delivery)) {
+        delete snapshot.delivery
+        break
+      }
+    }
+  }
+}
 
 // Only normalized tool results enter memory. Never splice a tool call away from
 // its response, copy hidden reasoning, or promote project data into instructions.
@@ -32,6 +61,7 @@ function continuity(state, restored, prompt) {
   let boundary = 0, omitted = 0, round = 0
   const memoBudget = 8192
   return {
+    nativeEdit: state.mode === 'codex' && !!work,
     observeWrite: fields?.observe,
     readResult: (args, result) => work?.readResult(args, result) ?? result,
     fieldCandidates: () => fields?.candidates(),
@@ -207,6 +237,7 @@ function continuity(state, restored, prompt) {
         : written.size ? { previouslyWritten: [...written] } : {}),
         ...(delivery ? { delivery } : !finishing && work?.exploring() && targets.size && { editContext: [...targets.values()] }),
         ...(!finishing && successfulRuns.length && { successfulRuns }) }
+      if (state.mode === 'codex' && progress) omitVisibleEvidence(snapshot, history)
       const hint = repeatedRun
         ? '\n\n相同命令已成功且返回内容未变。除非用户要求重复验证或有新改动，请完成剩余交付并总结，避免循环执行。历史退出码不代表当前产物已验证。\n'
         : repeatedReads >= 3 && state.code === 'edit'

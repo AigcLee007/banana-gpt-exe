@@ -144,3 +144,22 @@ it('verifies the native receipt without forwarding the digest in place of a larg
   const next = state.request({ ...local, input: [item] })
   expect(next.input.at(-1).output).toEqual(JSON.stringify(value))
 })
+
+it('keeps one exact read per page on the native edit wire without altering local calls or changed versions', async () => {
+  const state = session({ tools: [{ ...tools[0], name: 'read_file' }], flow: { nativeEdit: true, prepare: (x: unknown) => x } })
+  state.request(local)
+  const calls = ['a', 'b', 'c', 'd'].map((call_id, i) => ({ ...call, name: 'read_file', call_id, arguments: JSON.stringify({ i: i === 3 ? 1 : 0 }) }))
+  await relay(state, [end(calls)])
+  const text = 'unchanged'.repeat(150)
+  const input = calls.map(({ call_id, arguments: args }) => {
+    state.take({ callId: call_id, tool: 'read_file', arguments: JSON.parse(args) })
+    const echo = state.reply(call_id, { path: 'test.js', text, version: call_id === 'c' ? 'new' : 'old' })
+    return { type: 'function_call_output', call_id, output: echo.contentItems[0].text }
+  })
+  const next = state.request({ ...local, input })
+  expect(next.input.slice(1, 5)).toEqual(calls)
+  expect(next.input.slice(5).map((m: { output: string }) => JSON.parse(m.output))).toEqual([
+    { identicalRead: 'b' }, { path: 'test.js', text, version: 'old' },
+    { path: 'test.js', text, version: 'new' }, { path: 'test.js', text, version: 'old' },
+  ])
+})

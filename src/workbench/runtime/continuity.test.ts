@@ -570,7 +570,7 @@ it('stops three equivalent rejected plan cycles without marking pending items co
 })
 
 it('keeps docs-only scope and exact rereads available after rejected planning and diff checks', () => {
-  const state = { code: 'edit', plan: [{ step: '代码', status: 'completed' }, { step: '说明', status: 'pending' }] }
+  const state = { mode: 'codex', code: 'edit', plan: [{ step: '代码', status: 'completed' }, { step: '说明', status: 'pending' }] }
   const flow = continuity(state, undefined, '写 README.md')
   const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, version: 'v1', applied: true })
   edit('report.js')
@@ -588,9 +588,24 @@ it('keeps docs-only scope and exact rereads available after rejected planning an
   flow.record({ name: 'git_diff', args: {} }, { status: 'none' })
   expect(flow.instructions('')).toContain('review=docs_only')
   expect(flow.instructions('')).toContain('原样保留')
+  flow.record({ name: 'update_plan', args }, flow.reviewPlan(args))
+  expect(flow.instructions('')).toContain('停止重新规划')
   expect(flow.deliveryReceipt()).toBeUndefined()
   expect(flow.ready()).toBe(false)
   edit('report.js')
   expect(flow.readResult(read, result).text).toBe(result.text)
   expect(flow.instructions('')).not.toContain('review=docs_only')
+})
+
+it('restores the plan after compaction and rejects a proposal as evidence even if its labels match', () => {
+  const plan = [{ step: 'deliver report', status: 'pending' }]
+  const flow = continuity({ mode: 'codex', code: 'edit', plan, activity: [] })
+  const input = [{ role: 'user', content: 'task' }]
+  const pair = (saved: boolean) => [
+    { type: 'function_call', call_id: 'a', name: 'update_plan', arguments: JSON.stringify({ steps: plan }) },
+    { type: 'function_call_output', call_id: 'a', output: JSON.stringify({ saved }) },
+  ]
+  expect(flow.prepare(input, pair(true))[0].content).not.toContain('deliver report')
+  expect(flow.prepare(input, pair(false))[0].content).toContain('deliver report')
+  expect(flow.prepare(input, [])[0].content).toContain('deliver report')
 })

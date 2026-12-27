@@ -7,6 +7,26 @@ const mib = 1024 * 1024
 const record = x => x && typeof x === 'object' && !Array.isArray(x)
 const invalid = () => { throw Error('BAD_AGENT_RESPONSE') }
 
+// Project the wire transcript anew after each compaction. Keep the latest
+// exact page in full, never suppress an authorized read or cache it on disk.
+function wireHistory(history) {
+  const reads = new Map(history.filter(x => x.type === 'function_call' && x.name === 'read_file')
+    .map(x => [x.call_id, x.arguments]))
+  const pages = new Map()
+  const wire = history.slice()
+  for (let i = wire.length - 1; i >= 0; i--) {
+    const item = wire[i]
+    if (item.type !== 'function_call_output' || !reads.has(item.call_id) || item.output.length < 640) continue
+    const page = JSON.parse(item.output)
+    if (page.error || !page.version || !page.path || !page.text) continue
+    const key = reads.get(item.call_id) + '\0' + item.output
+    const latest = pages.get(key)
+    if (latest) wire[i] = { ...item, output: JSON.stringify({ identicalRead: latest }) }
+    else pages.set(key, item.call_id)
+  }
+  return wire
+}
+
 function createSession({ model, input, instructions, tools,
   assertSafe, holdSuffix, onUsage, answerOnly, flow, pulse }) {
   const validators = compileTools(tools)
@@ -91,11 +111,12 @@ function createSession({ model, input, instructions, tools,
       } else if (rounds) invalid()
       requested = true
       const prepared = flow?.prepare(input, history) ?? input
+      const transcript = flow?.nativeEdit ? wireHistory(history) : history
       finalRequest = answerOnly?.() === true
       if (finalRequest) return structuredClone({ model, instructions: closing, stream: true, store: false,
-        input: [...prepared, ...history] })
+        input: [...prepared, ...transcript] })
       return structuredClone({ model, instructions: flow?.instructions?.(instructions) ?? instructions, stream: true, store: false,
-        input: [...prepared, ...history], tools: tools.map(({ name, description, parameters }) =>
+        input: [...prepared, ...transcript], tools: tools.map(({ name, description, parameters }) =>
           ({ type: 'function', name, description, parameters })) })
     },
     async relay(response, signal, emit) {

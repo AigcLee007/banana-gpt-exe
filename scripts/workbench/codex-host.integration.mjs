@@ -765,3 +765,53 @@ test('verified host reads return one short version receipt and allow a full foll
     assert.equal(reply(5).text, replace)
   } finally { await fixture.revoke() }
 })
+
+// Reconstruct the observed post-build action order with synthetic files and
+// fixed Responses frames. No gateway, real project tools and native core.
+for (const search of [true, false]) test(`native handoff retains one plan through ${search ? 'search rollbacks' : 'report rereads'}`, windowsHost, async t => {
+  const edit = (path, replace) => ['edit_file', { path, version: 'new', find: '', replace }]
+  const run = args => ['project_command', { action: 'run', program: 'npm', args, port: 0 }]
+  const plan = (status, review = 'normal') => ['update_plan', { review, steps: [
+    { step: '实现与测试', status: 'completed' }, { step: '补齐使用说明', status },
+  ] }]
+  const read = path => ['read_file', { path, offset: 0 }]
+  const rollback = ['update_plan', { steps: [{ step: '重新梳理项目', status: 'in_progress' }] }]
+  const diff = ['git_diff', { path: '' }]
+  const probe = ['search_project', { query: 'addition' }]
+  const steps = [
+    edit('check.cjs', "require('node:test')('addition', () => require('node:assert').equal(2 + 3, 5))"),
+    run(['test']), run(['run', 'build']), plan('in_progress'),
+    ...(search ? [read('README.md'), diff, read('check.cjs'), probe, rollback, diff, probe, rollback, diff, rollback]
+      : [read('check.cjs'), read('check.cjs')]),
+    edit('README.md', 'Run npm test and npm run build.'),
+    diff, read('README.md'), rollback, read('README.md'), plan('completed', 'docs_only'),
+  ]
+  const fixture = await hostFixture(t, '测试，构建并交付 README.md', (post, n) => {
+    if (n > steps.length) return completed(answer)
+    const [name, args] = steps[n - 1]
+    return completed({ ...call, id: 'fc_' + n, name, call_id: 'sequence_' + n, arguments: JSON.stringify(args) })
+  })
+  const fs = require('node:fs'), { join } = require('node:path')
+  fs.writeFileSync(join(fixture.root, 'package.json'), JSON.stringify({
+    scripts: { test: 'node --test check.cjs', build: 'node --check check.cjs' },
+  }))
+  try {
+    await fixture.submit()
+    const saved = fixture.posts[4]
+    assert.equal(fixture.posts.length, steps.length + 1)
+    assert.equal(saved.tools.some(tool => tool.name.endsWith('_history')), false)
+    assert.equal(JSON.stringify(saved.input).split('补齐使用说明').length, 2)
+    assert.doesNotMatch(saved.input[0].content, /"delivery":/)
+    if (search) {
+      assert.match(fixture.posts[12].instructions, /停止重新规划/)
+      assert.match(fixture.posts[13].instructions, /停止重新规划/)
+      assert.match(fixture.posts[13].input[0].content, /补齐使用说明/)
+    }
+    assert.match(fixture.posts.at(-2).instructions, /review=docs_only/)
+    assert.match(fixture.posts.at(-1).input[0].content, /beforeDocs/)
+    assert.equal(fixture.posts.at(-1).tools, undefined)
+    assert.equal(fixture.progress().work.phase, 'finish')
+    assert.equal((await fixture.review()).commands.length, 2)
+    assert.match(fs.readFileSync(join(fixture.root, 'README.md'), 'utf8'), /npm run build/)
+  } finally { await fixture.revoke() }
+})
