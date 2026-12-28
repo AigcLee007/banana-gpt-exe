@@ -679,3 +679,102 @@ it('restores verification tools after a documentation handoff without claiming a
   expect(flow.deliveryFocus()).toBe(false)
   expect(flow.documentReceipt()).toBeUndefined()
 })
+
+it('returns to the document decision on exact repeat probes after reopen, never on new or stale evidence', () => {
+  for (const variant of ['repeat', 'changed', 'partial', 'source', 'newDoc']) {
+    const state = { mode: 'codex', code: 'edit', plan: [{ step: '交付', status: 'pending' }], activity: [] }
+    const flow = continuity(state, undefined, '写 README.md')
+    const next = () => flow.prepare([{ content: '交付' }], [])
+    const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, version: 'v', applied: true })
+    const reopen = () => {
+      flow.record({ name: 'update_plan', args: { steps: state.plan, review: 'reopen' } }, { saved: true })
+      next()
+      expect(flow.deliveryFocus()).toBe(false)
+    }
+    const read = (version: string, truncated = false) => flow.record({ name: 'read_file', args: { path: 'a.js', offset: 0 } },
+      { path: 'a.js', version, text: 'value', truncated })
+    const diff = (status: string) => flow.record({ name: 'git_diff', args: { path: '' } }, { status })
+    edit('a.js')
+    for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+      args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+    edit('README.md')
+    next()
+    reopen()
+    read('v')
+    diff('none')
+    next()
+    expect(flow.deliveryFocus()).toBe(false)
+    for (const path of ['x', 'y']) {
+      flow.record({ name: 'list_project', args: { folder: path } }, { entries: [] })
+      next()
+    }
+    expect(flow.documentDecision()).toBe(true)
+    reopen()
+    if (variant === 'newDoc') {
+      edit('README.md')
+      next()
+      reopen()
+    }
+    diff(variant === 'changed' ? 'ready' : 'none')
+    read(variant === 'source' ? 'changed' : 'v', variant === 'partial')
+    next()
+    expect(flow.documentDecision()).toBe(variant === 'repeat')
+    expect(flow.ready()).toBe(false)
+    expect(flow.instructions('').includes('查阅不等于复验')).toBe(variant === 'repeat')
+  }
+})
+
+it('bounds three unchanged reopen cycles without certifying pending work or hiding a new probe', () => {
+  for (const fresh of [false, true]) {
+    const state = { mode: 'codex', code: 'edit', plan: [{ step: '复核', status: 'pending' }], activity: [] }
+    const flow = continuity(state, undefined, '写 README.md')
+    const next = () => flow.prepare([{ content: '交付' }], [])
+    const edit = (path: string) => flow.record({ name: 'edit_file', args: { path } }, { path, applied: true })
+    const inspect = (folder: string) => {
+      flow.record({ name: 'list_project', args: { folder } }, { entries: [] })
+      next()
+    }
+    const reopen = () => {
+      expect(flow.documentDecision()).toBe(true)
+      flow.record({ name: 'update_plan', args: { steps: state.plan, review: 'reopen' } }, { saved: true })
+      next()
+    }
+    edit('a.js')
+    for (const script of ['test', 'build']) flow.record({ name: 'project_command',
+      args: { action: 'run', program: 'npm', args: ['run', script] } }, { exitCode: 0 })
+    edit('README.md')
+    next()
+    reopen()
+    for (const name of ['a', 'b', 'c']) inspect(name)
+    for (const name of ['c', 'a', fresh ? 'new' : 'b']) {
+      expect(flow.stalled()).toBe(false)
+      reopen()
+      inspect(name)
+    }
+    expect(flow.stalled()).toBe(!fresh)
+    expect(flow.ready()).toBe(false)
+    expect(state.plan[0].status).toBe('pending')
+    expect(flow.pauseReport().join(' ')).toContain('复核')
+  }
+})
+
+it('keeps small delivery excerpts only as data for review and clears them on edits', () => {
+  const state = { mode: 'codex', code: 'edit', plan: [{ step: '交付', status: 'pending' }], activity: [] }
+  const flow = continuity(state, undefined, '写 README.md')
+  const next = () => flow.prepare([{ content: 'done' }], [])[0].content
+  const edit = (path: string) => flow.record({ name: 'edit_file', args: { path, version: 'new', replace: 'READ_ME_DATA' } },
+    { path, version: 'v', applied: true })
+  edit('a.js')
+  for (const script of ['test', 'build']) {
+    flow.record({ name: 'project_command', args: { action: 'run', program: 'npm', args: ['run', script] } },
+      { exitCode: 0, stdout: script === 'test' ? '✔ TEST_DATA\n' + 'x'.repeat(400) : 'ok' })
+  }
+  expect(next()).not.toContain('TEST_DATA')
+  edit('README.md')
+  const memo = next()
+  expect(memo).toContain('READ_ME_DATA')
+  expect(memo).toContain('TEST_DATA')
+  expect(flow.instructions('') + JSON.stringify(state)).not.toMatch(/TEST_DATA|READ_ME_DATA/)
+  edit('a.js')
+  expect(next()).not.toMatch(/TEST_DATA|READ_ME_DATA/)
+})
