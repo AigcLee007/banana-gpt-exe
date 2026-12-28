@@ -194,6 +194,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'previewProject',
     'projectDocuments',
     'projectService',
+    'projectSkill',
     'protectH3',
     'queryBalance',
     'reauthorizeH3',

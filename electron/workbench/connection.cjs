@@ -127,6 +127,8 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     if (task && owner.task === task.id && owner.project === task.project) return
     const previous = owner.toolScope
     owner.generated = new Map()
+    owner.documentSkill = task ? require('./skills.cjs').documentSkill(ref =>
+      owner.storage.documents(task.project, task.id, { kind: 'read', ref })) : undefined
     owner.toolScope = task ? new AbortController() : null
     owner.task = task?.id
     owner.project = task?.project
@@ -266,10 +268,21 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
       return storage.creationDraft(project, task, kind, value)
     },
+    projectSkill(session, task, project, action) {
+      activeStorage(session)
+      if (!task || task !== workspace.task || !project || project !== workspace.project ||
+          !workspace.liveTasks.has(JSON.stringify([project, task]))) throw Error('STALE_PROFILE')
+      return workspace.documentSkill(action)
+    },
     projectDocuments(session, task, project, action) {
       const storage = activeStorage(session)
       if (!task || task !== workspace.task || !project || project !== workspace.project) throw Error('STALE_PROFILE')
-      return storage.documents(workspace.project, workspace.task, action)
+      const result = storage.documents(workspace.project, workspace.task, action)
+      if (action.kind === 'remove' && result) {
+        const grant = workspace.documentSkill({kind:'status'})
+        if (grant?.refs.includes(action.ref)) workspace.documentSkill({kind:'revoke', token:grant.token})
+      }
+      return result
     },
     listProjectAssets(session, task, page) {
       activeStorage(session)

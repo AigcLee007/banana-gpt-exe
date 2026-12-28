@@ -151,6 +151,9 @@ export type ImagePost = {
 }
 export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export type ProjectDocument = { ref:string; name:string; text:string; created:number; source:string }
+export type SkillGrant = { token: string; refs: string[] }
+export type SkillAction = {kind:'status'} | {kind:'grant'; refs:string[]} | {kind:'run'|'revoke'; token:string}
+export type SkillDocument = Pick<ProjectDocument, 'name'|'text'>
 export type DocumentEntry = Omit<ProjectDocument,'text'> & { length:number }
 export type DocumentAction = {kind:'list'} | {kind:'read'|'remove'; ref:string} | {kind:'add'; name:string; text:string}
 export type DesktopProgress={state:'waiting'|'typing'|'paused'|'cancelled'|'verified'|'blocked';count:number}
@@ -159,6 +162,8 @@ export interface WorkbenchBridge {
   desktopAction?(session:string,task:string,request:{kind:'start';text:string;click:boolean}|{kind:'stop'|'pause'},
     onProgress?:(state:DesktopProgress)=>void):Promise<DesktopProgress|boolean>
   creationDraft(session:string, task:string, project:string, kind:'image'|'video'|'plan'|'canvas', value?:string): Promise<string|null>
+  projectSkill<A extends SkillAction>(session:string, task:string, project:string, action:A):
+    Promise<A extends {kind:'run'} ? SkillDocument[] : A extends {kind:'grant'} ? SkillGrant : SkillGrant | null>
   projectDocuments<A extends DocumentAction>(session:string, task:string, project:string, action:A):
     Promise<A extends {kind:'list'} ? DocumentEntry[] : A extends {kind:'read'} ? ProjectDocument : A extends {kind:'remove'} ? boolean : string>
   imageAccount(): Promise<{accountId:string; mask:string}>
