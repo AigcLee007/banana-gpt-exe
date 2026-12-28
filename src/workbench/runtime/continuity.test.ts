@@ -778,3 +778,27 @@ it('keeps small delivery excerpts only as data for review and clears them on edi
   edit('a.js')
   expect(next()).not.toMatch(/TEST_DATA|READ_ME_DATA/)
 })
+
+it('replaces pre-document suite evidence with the exact targeted recheck', () => {
+  const state = { mode: 'codex', code: 'edit', plan: [{ step: '交付', status: 'pending' }], activity: [] }
+  const flow = continuity(state, undefined, '写 README.md')
+  const next = () => flow.prepare([{ content: 'done' }], [])[0].content
+  const run = (program: string, args: string[], stdout: string) =>
+    flow.record({ name: 'project_command', args: { action: 'run', program, args } }, { exitCode: 0, stdout })
+  for (const path of ['a.js', 'README.md']) {
+    flow.record({ name: 'edit_file', args: { path } }, { path, version: 'v', applied: true })
+    if (path === 'a.js') {
+      run('npm', ['test'], 'OLD_SUITE')
+      run('npm', ['run', 'build'], 'OLD_BUILD')
+    }
+  }
+  expect(next()).toContain('beforeDocs')
+  run('node', ['--test', 'inventory.test.cjs'], 'TARGET')
+  expect(next()).not.toContain('"checkedAfterWrite":true')
+  run('npm', ['run', 'build'], 'NEW_BUILD')
+  const memo = next()
+  expect(memo).toContain('"checkedAfterWrite":true')
+  expect(memo).toContain('inventory.test.cjs')
+  expect(memo).toContain('NEW_BUILD')
+  expect(memo).not.toMatch(/beforeDocs|OLD_SUITE|OLD_BUILD/)
+})

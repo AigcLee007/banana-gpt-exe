@@ -96,6 +96,8 @@ function continuity(state, restored, prompt) {
     },
     record({ name, args }, result) {
       if (!['read_file', 'git_diff', 'search_project', 'list_project'].includes(name)) onlyInspections = false
+      // Do not pair a pre-document full suite with a later targeted recheck.
+      if (['project_command', 'workspace_command', 'run_command'].includes(name) && work?.documentEvidence()) checks.clear()
       if (work?.record({ name, args }, result)) {
         checks.clear()
         runs.clear()
@@ -309,6 +311,7 @@ function continuity(state, restored, prompt) {
       const reporting = decideReview || work?.ready() || stalled
       const compact = finishing ? { checks: [...checks.values()].map(({ testExcerpt, ...item }) =>
         reporting && testExcerpt ? { ...item, testExcerpt } : item), ...(docs && { beforeDocs: true }),
+        ...(delivery && { checkedAfterWrite: true }),
         ...(docs && reporting && readmeExcerpt && !history.some(item => item.name === 'edit_file') && { readmeExcerpt }),
         ...(reviewedCode && reopens && { review: { reopens, duplicateCycles, recheckedAfterDocs: false } }) } : handoff
       // The receipt already lists verified writes. Keep failures, historical
