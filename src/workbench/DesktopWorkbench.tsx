@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { SkillCenter } from './SkillCenter'
 import { CreativePlan } from './generation/CreativePlan'
 import { DesktopControl } from './DesktopControl'
 import { TaskCenter } from './generation/TaskCenter'
@@ -313,6 +314,9 @@ export default function DesktopWorkbench({ onLegacy, onSettings, prompt, setProm
         </div>
       )}
       <Workbench
+        skills={session && active && window.workbench?.projectSkill ? (close,library) =>
+          <SkillCenter key={scope} session={session} project={active.project} task={active.id}
+            name={project?.name ?? '本地工作区'} close={close} library={library} /> : undefined}
         modal={session && active && pending && <ApprovalDialog
           key={pending.approvalId} session={session} task={active.id}
           step={pending.local ? undefined : workspace.progress?.plan.find(item => item.status === 'in_progress')?.step}

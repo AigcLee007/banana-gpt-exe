@@ -1,0 +1,27 @@
+#atstudio .ats-skills {
+  width:min(540px, 94vw); max-height:88vh; margin:auto; padding:0;
+  border:1px solid var(--line); border-radius:18px; background:var(--bg);
+  color:var(--text); box-shadow:0 20px 80px #15143130; font-size:14px;
+}
+#atstudio .ats-skills[open] { display:flex; flex-direction:column }
+#atstudio .ats-skills::backdrop { background:#18183052 }
+#atstudio .ats-skills :is(header, footer, .ats-skill-meta, label) {
+  display:flex; align-items:center; gap:10px; justify-content:space-between
+}
+#atstudio .ats-skills header { padding:14px 22px; border-bottom:1px solid var(--line); font-size:16px }
+#atstudio .ats-skills section { padding:20px 22px; overflow:auto; overflow-wrap:anywhere }
+#atstudio .ats-skills h2 { font-size:20px; margin:8px 0 }
+#atstudio .ats-skills p { margin:6px 0 14px; line-height:1.6; color:var(--sub) }
+#atstudio .ats-skills :is(small,.ats-skill-meta span) { color:var(--sub); font-size:13px }
+#atstudio .ats-skills .ats-skill-meta b { color:var(--ac); background:var(--lav); padding:3px 10px; border-radius:12px; font-size:12px }
+#atstudio .ats-skills .ats-skill-files { max-height:24vh; overflow:auto; margin:8px 0 }
+#atstudio .ats-skills label { padding:9px; border-bottom:1px solid var(--line); cursor:pointer }
+#atstudio .ats-skills label span { flex:1 }
+#atstudio .ats-skills input { accent-color:var(--ac) }
+#atstudio .ats-skills article { margin-top:14px; padding:14px; background:var(--soft); border-radius:10px }
+#atstudio .ats-skills pre { white-space:pre-wrap; font:inherit; color:var(--body) }
+#atstudio .ats-skills footer { padding:14px 20px; border-top:1px solid var(--line); justify-content:flex-end; flex-wrap:wrap }
+#atstudio .ats-skills button { padding:7px 10px; color:var(--ac); font-size:14px }
+#atstudio .ats-skills .primary { background:var(--lav); font-weight:600 }
+#atstudio .ats-skills button:disabled { opacity:.5 }
+#atstudio .ats-skills :is(.revoke,[role=alert]) { color:var(--red) }

@@ -18,6 +18,7 @@ type Props = {
   project: string
   folder?: string
   title: string
+  skills?: (close:()=>void, library:()=>void) => ReactNode
   profile: ReactNode
   projects: ReactNode
   timeline: ReactNode | ((open: (panel: Panel) => void) => ReactNode)
@@ -64,6 +65,7 @@ type Props = {
 }
 
 export function Workbench(props: Props) {
+  const [skillsOpen,setSkillsOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('browser')
   const [view, setView] = useState<'both' | 'focus' | 'chat'>('both')
   const [collapsed, setCollapsed] = useState(false)
@@ -135,7 +137,7 @@ export function Workbench(props: Props) {
     }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenu(null)
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+      if (!skillsOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault()
         start()
       }
@@ -146,7 +148,7 @@ export function Workbench(props: Props) {
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', key)
     }
-  }, [setPrompt, props.onNew])
+  }, [setPrompt, props.onNew, skillsOpen])
   function open(next: Panel) {
     props.navigate?.()
     setPanel(next)
@@ -160,6 +162,10 @@ export function Workbench(props: Props) {
     <div id="atstudio" style={{ colorScheme: props.theme }} data-view={view} data-no-nav={collapsed || undefined} data-drawer={drawer || undefined}>
       <div className="ats-frame" data-wb="frame" data-ready={props.ready ?? true}>
         {props.modal}
+        {skillsOpen && props.skills?.(() => setSkillsOpen(false), () => {
+          setSkillsOpen(false)
+          open('library')
+        })}
         {drawer && <button className="ats-scrim" aria-label="关闭导航" onClick={() => setDrawer(false)} />}
         <aside onClick={() => setDrawer(false)} className="ats-nav" data-wb="nav">
           <div className="ats-brand" data-wb="brand">
@@ -201,7 +207,8 @@ export function Workbench(props: Props) {
             {recent && !props.mode && <button className="ats-n" onClick={() => props.navigate?.(recent)}>
               <Icon name={recent} />继续上次{recent === 'image' ? '图片' : '视频'}创作
             </button>}
-            <button className="ats-n" disabled title="尚未开放">
+            <button className="ats-n" disabled={!props.skills} title={props.skills ? undefined : '请先打开工作台项目'}
+              onClick={() => { setDrawer(false); setSkillsOpen(true) }}>
               <Icon name="blocks" />
               技能中心
             </button>

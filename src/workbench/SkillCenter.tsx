@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from 'react'
+import type { DocumentEntry, SkillDocument, SkillGrant } from './runtime/contracts'
+import { compile } from './documents/compile'
+import './skillCenter.css'
+
+type Props = {
+  session:string; project:string; task:string; name:string
+  close:()=>void; library:()=>void
+}
+export function SkillCenter({session,project,task,name,close,library}:Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [entries,setEntries] = useState<DocumentEntry[]>([])
+  const [refs,setRefs] = useState<string[]>([])
+  const [grant,setGrant] = useState<SkillGrant|null>(null)
+  const [preview,setPreview] = useState<SkillDocument[]>([])
+  const [busy,setBusy] = useState(true)
+  const [error,setError] = useState('')
+  const bridge = window.workbench!
+  const scope = [session, task, project] as const
+  useEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    let live = true
+    Promise.all([
+      bridge.projectDocuments(session,task,project,{kind:'list'}),
+      bridge.projectSkill(session,task,project,{kind:'status'}),
+    ]).then(([rows,current]) => {
+      if (!live) return
+      setEntries(rows)
+      setGrant(current)
+      setRefs(current?.refs ?? [])
+    }).catch(() => { if (live) setError('资料读取失败，请重新打开技能中心。') })
+      .finally(() => { if (live) setBusy(false) })
+    return () => { live = false; element.close() }
+  },[bridge,session,task,project])
+
+  async function change() {
+    setBusy(true)
+    setError('')
+    setPreview([])
+    try {
+      if (grant) {
+        await bridge.projectSkill(...scope,{kind:'revoke',token:grant.token})
+        setGrant(null)
+        setRefs([])
+      } else {
+        setGrant(await bridge.projectSkill(...scope,{kind:'grant',refs}))
+      }
+    } catch {
+      setError('授权状态未确认，请重新打开技能中心并检查资料大小。')
+    } finally { setBusy(false) }
+  }
+  async function run(format?:'docx'|'xlsx') {
+    if (!grant) return
+    setBusy(true)
+    setError('')
+    try {
+      // Recheck the live grant on every download, even after a successful preview.
+      const docs = await bridge.projectSkill(...scope,{kind:'run',token:grant.token})
+      if (!dialog.current?.open) return
+      if (!format) return setPreview(docs)
+      try {
+        const bytes = compile(docs, format)
+        const link = document.createElement('a')
+        link.download = '项目资料汇编-' + Date.now() + '.' + format
+        link.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
+        try { link.click() } finally { setTimeout(() => URL.revokeObjectURL(link.href),30000) }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '导出失败，请减少所选资料。')
+      }
+    } catch {
+      setPreview([])
+      setError('授权已失效或资料不可用，请重新打开技能中心。')
+    } finally { setBusy(false) }
+  }
+
+  return <dialog ref={dialog} className="ats-skills" aria-labelledby="skill-title" onCancel={close}>
+    <header><strong id="skill-title">技能中心</strong><button onClick={close} aria-label="关闭技能中心">关闭</button></header>
+    <section>
+      <div className="ats-skill-meta"><span>内置 · 本地运行</span><b>{grant ? '已启用' : '未启用'}</b></div>
+      <h2>项目资料汇编</h2>
+      <p>将「{name}」的文字资料按勾选顺序汇编成 Word，或按来源、行号、正文导出 Excel。</p>
+      <p>仅读取勾选的副本，不联网、不调用模型。切换任务或重启后需重新授权。</p>
+      <div className="ats-skill-meta"><strong>文字资料 · {refs.length} / 8</strong>
+        {!grant && <button onClick={library}>去素材库添加</button>}</div>
+      {!entries.length && !busy && !error && <p>还没有文字资料。请先在素材库添加 TXT、MD、CSV 或 JSON 文件。</p>}
+      <div className="ats-skill-files">{entries.map(item =>
+        <label key={item.ref}><input type="checkbox" checked={refs.includes(item.ref)}
+          disabled={busy || !!grant || (refs.length >= 8 && !refs.includes(item.ref))}
+          onChange={e => setRefs(e.target.checked ? [...refs,item.ref] : refs.filter(ref => ref !== item.ref))}/>
+          <span>{item.name}</span><small>{item.length} 字符</small></label>)}</div>
+      <small>合计最多 128 KiB，导出最多 4096 行。撤权会清空预览，已下载的文件保留。</small>
+      {preview.length > 0 && <article aria-label="汇编预览">{preview.map((doc,i) =>
+        <div key={i}><strong>{i+1}. {doc.name}</strong><pre>{doc.text}</pre></div>)}</article>}
+      {error && <p role="alert">{error}</p>}
+    </section>
+    <footer>
+      <button disabled={busy || !refs.length} className={grant ? 'revoke' : 'primary'} onClick={change}>
+        {grant ? '撤销授权' : '授权所选资料并启用'}</button>
+      {grant && <button className="primary" disabled={busy} onClick={()=>run()}>生成预览</button>}
+      {!!preview.length && <>
+        <button disabled={busy} onClick={()=>run('docx')}>下载 Word</button>
+        <button disabled={busy} onClick={()=>run('xlsx')}>下载 Excel</button>
+      </>}
+    </footer>
+  </dialog>
+}
