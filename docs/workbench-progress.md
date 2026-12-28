@@ -6,10 +6,13 @@
 
 | 项目 | 最近一次核对结果 |
 | --- | --- |
-| 核对日期 | 2026-12-27，本地时间 |
-| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver13\启动工作台.cmd`。从 p075-bridge 正常切换到 `57496d7`，沿用 PhaseTwo，窗口响应。未部署或正式发布。 |
-| 最新真实验收 | [第十三次](workbench-p075.md) 使用 `fe984dc` 与 GPT-6.3 Astra，三类功能 3/3、完整交付 2/3，订单到 60 次缺 README 和最终答复。153 次 HTTP 200，910294 Token，验证后 98 次 394017 Token。联测已关闭。 |
-| 最新回归 | `57496d7` 补入 README 状态、连续查阅后的单步收尾选择和检索片段去重。全量 197 文件 2838 通过、3 跳过，构建、原生核心 32 项、打包桌面 6 项通过。上线效果待验证，P08 继续暂停。 |
+| 核对日期 | 2026-12-28，本地时间 |
+| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver14\启动工作台.cmd`。已启动 `c7e3a50`，沿用 PhaseTwo 资料，窗口响应。未部署或正式发布。 |
+| 最新回归 | `01fb013` 限制重复核验并保留简短证据，`c7e3a50` 修正复验摘要。197 文件 2843 项通过、3 跳过，构建、原生核心 32 项、打包桌面 6 项通过。两次修正尚未在线复测，P08 暂停。 |
+| 最新真实验收 | [第十四次](workbench-p075.md) 先两次复测订单，收尾 21 → 12 次，再用 `7808b21` 与 GPT-6.3 Astra 全面验收。功能和自主交付 3/3，99 次请求 724991 Token，收尾 47 次 200999 Token。库存低报复验范围。计费联测已关闭。 |
+| 第十三次入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver13\启动工作台.cmd`。从 p075-bridge 正常切换到 `57496d7`，沿用 PhaseTwo，窗口响应。未部署或正式发布。 |
+| 第十三次真实验收 | [第十三次](workbench-p075.md) 使用 `fe984dc` 与 GPT-6.3 Astra，三类功能 3/3、完整交付 2/3，订单到 60 次缺 README 和最终答复。153 次 HTTP 200，910294 Token，验证后 98 次 394017 Token。联测已关闭。 |
+| 第十三次回归 | `57496d7` 补入 README 状态、连续查阅后的单步收尾选择和检索片段去重。全量 197 文件 2838 通过、3 跳过，构建、原生核心 32 项、打包桌面 6 项通过。上线效果待验证，P08 继续暂停。 |
 | 上次调用链入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-bridge\启动工作台.cmd`。从 p075-permission 正常切换到 `fe984dc`，沿用 PhaseTwo，窗口响应。未部署、未正式发布。 |
 | 固定回包对照 | [调用链与对照](workbench-p075.md)。固定回包、原生核心和真实临时工程，26 次请求体估算 77135 → 55439 Token，验证后 17 次 50063 → 36734。未实测线上费用和收尾轮数变化。 |
 | 调用链回归 | 197 文件 2833 通过、3 跳过，构建通过。原生核心 30+2、打包桌面 6 项通过，164 文件及 5 个改动模块核对通过。核心版本和哈希未变。P08 暂停。 |
@@ -251,7 +254,7 @@
 
 ## 下一次开始
 
-继续 P07.5，暂停 P08。先读[第十三次验收](workbench-p075.md)，运行 `node --test --test-name-pattern="native handoff" scripts/workbench/codex-host.integration.mjs` 和 `npx vitest run src/workbench/runtime/continuity.test.ts src/workbench/runtime/codexStream.test.ts`。优先用订单复测第 12 次测试构建通过后的长循环，核对是否自主交付 README、完成计划与最终答复。记录聚焦触发、恢复工具和每次验证的范围，新一轮真实联测需新授权，不沿用本轮剩余额度。未达到 3/3、平均收尾不超过 5 次和收尾用量减半目标。
+继续 P07.5，暂停 P08。先看[第十四次验收](workbench-p075.md)，执行 `npx vitest run src/workbench/runtime/continuity.test.ts src/workbench/runtime/codexStream.test.ts` 和 `node --test scripts/workbench/codex-host.integration.mjs`。优先核对库存文档后指定测试与构建的汇报范围、订单重复恢复核验，排查搜索在首次双通过前的输入量。新一轮真实联测需新授权，不沿用旧入口。保持自主交付 3/3，收尾平均 15.7 次，目标不超过 5 次且合计不超过 57721 Token。
 
 ### 更早的阶段记录
 
