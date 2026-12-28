@@ -315,11 +315,14 @@ export function planClip(model: string, seconds: number) {
 
 ## C6 · 安全导出与办公工具
 
+- [x] 2026-12-28 · P08 首批。使用现有 fflate 从用户授权的纯文字副本生成新 DOCX、XLSX。Word 保留来源标题、段落和制表符，Excel 按来源、行号、正文分列，全部写成普通文字。单次最多 8 份、128 KiB、4096 行。通过 ZIP 内部关系和独立 python-docx、openpyxl 回读，覆盖「云岫春茶」、中文、特殊字符、文本 10 和 20 转数值合计 30、等号文本未变成公式。验证库只放在本地测试目录，不进入安装包。
+- [ ] 本批为从文字生成副本。后续隔离读取外部文档，处理数值表格、幻灯片与文本型 PDF，验证独立应用打开结果和格式异常。文件名策略单测不代表已接入外部导入。
+
 - [x] 2026-12-26 · Windows NTFS 官网导出经独立确认后在单个事务中新建四份文件。仅支持约定文件名和绑定素材，不覆盖或撤销已有文件。
 
 **改动点**　`electron/workbench/media/export.cjs`、`electron/workbench/documents/policy.cjs`、`office.cjs`、`pdf.cjs`、`documents.test.cjs`，后三个文件与 `policy.cjs` 同目录。若采用下列依赖，同步更新 `package.json`、`package-lock.json` 与正式桌面打包白名单。
 
-- [ ] 先在 `documents.test.cjs` 约束导出名称，执行 `node --test electron/workbench/documents/documents.test.cjs`，预期找不到 `./policy.cjs`。
+- [x] 先在 `documents.test.cjs` 约束导出名称，执行 `node --test electron/workbench/documents/documents.test.cjs`，预期找不到 `./policy.cjs`。
 
 ```js
 const test = require('node:test')

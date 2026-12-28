@@ -632,9 +632,12 @@ module.exports = { actionable }
 
 ## R8　MCP、Skills 与工具授权
 
+- [x] 2026-12-28 · P08 首批。内置「项目资料汇编」绑定当前会话、项目和任务。主进程只读取授权的不可变副本，每次运行核对授权号与项目。撤权、切换任务或移除已选资料使旧授权失效。没有为技能开放命令、写项目、网络或模型工具。注册表交集函数单独测试，当前内置技能直接通过资料存储核对项目。
+- [ ] 统一外部注册表、受限 MCP 接入、安装生命周期及媒体技能仍待完成。
+
 **新建** `electron/workbench/tools/registry.cjs`、`electron/workbench/mcp.cjs`、`electron/workbench/skills.cjs`。
 
-- [ ] 编写 `src/workbench/runtime/registry.test.ts` 并执行 `npx vitest run src/workbench/runtime/registry.test.ts`，首轮缺模块。
+- [x] 编写 `src/workbench/runtime/registry.test.ts` 并执行 `npx vitest run src/workbench/runtime/registry.test.ts`，首轮缺模块。
 
 ```ts
 import { createRequire } from 'node:module'
@@ -645,7 +648,8 @@ it('技能不能扩大项目授权', () => {
 })
 ```
 
-- [ ] 在 `registry.cjs` 求授权交集并复跑，最终动作仍经过 R2 审批。
+- [x] 在 `registry.cjs` 求授权交集并复跑。
+- [ ] 外部工具的最终动作仍须经过 R2 审批。
 
 ```js
 function effective(requested, project, installed) {
