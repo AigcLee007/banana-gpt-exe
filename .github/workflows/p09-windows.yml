@@ -1,0 +1,28 @@
+name: P09 Windows interruption
+on:
+  push:
+    branches: [codex/workbench-v1]
+    paths:
+      - .github/workflows/p09-windows.yml
+      - scripts/workbench/interrupt-fixture.*
+permissions:
+  contents: read
+jobs:
+  interruption:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- updateRecovery desktopUpdateController
+      - run: node scripts/workbench/interrupt-fixture.cjs
+      - name: Stop mid-copy and verify controlled reinstall
+        run: ./scripts/workbench/interrupt-fixture.ps1
