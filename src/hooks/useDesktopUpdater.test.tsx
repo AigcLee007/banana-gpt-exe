@@ -151,6 +151,15 @@ describe('native update lifecycle', () => {
     expect(result.pending).toBe(false)
   })
 
+  it('offers a fresh download instead of retrying a damaged installer', async () => {
+    await mount()
+    await act(async () => listener({status:'downloaded', currentVersion:'1', version:'2'}))
+    bridge.install = vi.fn().mockResolvedValue({ok:false, retryDownload:true, message:'请重新下载'})
+    await act(async () => result.install())
+    expect(result.state).toMatchObject({status:'error',errorStage:'download',error:'请重新下载'})
+    expect(result.pending).toBe(false)
+  })
+
   it('keeps installation visible and blocks actions until an asynchronous install error', async () => {
     await mount()
     await act(async () => listener(downloaded))

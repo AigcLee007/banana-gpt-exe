@@ -24,6 +24,24 @@ function publicError(error) {
   return '更新失败，请稍后重试。'
 }
 
+// The download cache can change between receipt and the user's install click.
+// Never expose its path to the renderer. This checks integrity against the
+// downloaded manifest and does not replace publisher signature verification.
+async function verifyInstaller(updater, receipt) {
+  const { createHash } = require('node:crypto')
+  const { lstat } = require('node:fs/promises')
+  const { createReadStream } = require('node:fs')
+  const { file, sha512, size } = receipt
+  if (!file || file !== updater.installerPath || !sha512 || !/\.exe$/i.test(file)) throw Error('checksum')
+  const before = await lstat(file)
+  if (!before.isFile() || (size != null && size !== before.size)) throw Error('checksum')
+  const hash = createHash('sha512')
+  for await (const chunk of createReadStream(file)) hash.update(chunk)
+  const after = await lstat(file)
+  if (file !== updater.installerPath || !after.isFile() || after.ino !== before.ino ||
+      after.mtimeMs !== before.mtimeMs || after.size !== before.size || hash.digest('base64') !== sha512) throw Error('checksum')
+}
+
 /** State machine independent of Electron, so download and install guards can be tested. */
 function createUpdateController({ updater, currentVersion, enabled = true, hasLocalRun = () => false }) {
   let state = { status: enabled ? 'idle' : 'unsupported', currentVersion }
@@ -34,6 +52,7 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
   let intervalTimer = null
   let disposed = false
   let downloadedVersion = null
+  let receipt = null, verifying = false
   const listeners = new Set()
   const handlers = []
   updater.autoDownload = false
@@ -90,6 +109,11 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
     publish({ percent: Number.isFinite(info.percent) ? Math.min(100, Math.max(0, info.percent)) : 0, transferred: info.transferred, total: info.total })
   })
   on('update-downloaded', info => {
+    if (state.status === 'installing') return
+    const installer = info.files?.find(file => /\.exe(?:$|\?)/i.test(file.url))
+    receipt = 'installerPath' in updater || info.downloadedFile ? {
+      file:info.downloadedFile, sha512:installer?.sha512 || info.sha512, size:installer?.size,
+    } : null
     downloadedVersion = info.version
     if (state.status !== 'installing') publish({ status: 'downloaded', version: info.version, notes: releaseNotes(info) || state.notes, percent: 100, error: undefined, errorStage: undefined })
   })
@@ -100,10 +124,36 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
     setBusy(value) { busy = value !== false },
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener) },
     async install() {
-      if (!enabled || disposed || !downloadedVersion || !['downloaded', 'error'].includes(state.status)) return { ok: false, message: '更新尚未下载完成。' }
+      if (!enabled || disposed || verifying || !downloadedVersion || !['downloaded', 'error'].includes(state.status)) return { ok: false, message: '更新尚未下载完成。' }
       if (busy || hasLocalRun()) return { ok: false, message: '当前有任务或上传进行中，请完成后再重启更新。' }
+      if (receipt) {
+        const target = receipt
+        verifying = true
+        try {
+          await verifyInstaller(updater, target)
+        } catch {
+          if (target === receipt && !disposed) {
+            // The updater otherwise trusts its same-process cache on retry.
+            const helper = updater.downloadedUpdateHelper
+            if (target.file && helper?.file === target.file) {
+              try { await helper.clear() } catch { /* fail closed even if locked */ }
+            }
+            if (target === receipt) {
+              receipt = null
+              downloadedVersion = null
+              publish({ status:'error', errorStage:'download', error:'安装包缺失或校验失败，请重新下载。', percent:0 })
+            }
+          }
+          return {ok:false, message:'安装包缺失或校验失败，请重新下载。', retryDownload:true}
+        } finally { verifying = false }
+        if (disposed || target !== receipt || busy || hasLocalRun() || !['downloaded','error'].includes(state.status))
+          return {ok:false, message:'任务或更新状态已变化，请稍后重试。'}
+      }
       publish({ status: 'installing', error: undefined, errorStage: undefined })
-      try { updater.quitAndInstall(false, true); return { ok: true } }
+      try {
+        updater.quitAndInstall(false, true)
+        return state.status === 'installing' ? { ok: true } : { ok:false, message:state.error }
+      }
       catch (error) { fail(error, 'install'); return { ok: false, message: publicError(error) } }
     },
     start() {

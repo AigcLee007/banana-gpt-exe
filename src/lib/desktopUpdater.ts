@@ -16,7 +16,7 @@ export interface DesktopUpdater {
   getState(): Promise<DesktopUpdateState>
   check(): Promise<DesktopUpdateState>
   download(): Promise<DesktopUpdateState>
-  install(): Promise<{ ok: boolean; message?: string }>
+  install(): Promise<{ ok: boolean; message?: string; retryDownload?: boolean }>
   setBusy(busy: boolean): Promise<void>
   onState(listener: (state: DesktopUpdateState) => void): () => void
 }

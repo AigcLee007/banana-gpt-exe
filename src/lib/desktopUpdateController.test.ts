@@ -1,6 +1,9 @@
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 const require = createRequire(import.meta.url)
@@ -97,6 +100,44 @@ describe('native desktop updater', () => {
     expect(controller.getState().status).toBe('installing')
     await controller.check(); await controller.download()
     expect(updater.checkForUpdates).not.toHaveBeenCalled()
+  })
+  it('returns failure if the native updater emits an error before returning', async () => {
+    const { controller, updater } = setup()
+    updater.emit('update-downloaded', {version:'2'})
+    updater.quitAndInstall.mockImplementationOnce(()=>{updater.emit('error',new Error('native failure'))})
+    controller.setBusy(false)
+    expect((await controller.install()).ok).toBe(false)
+    expect(controller.getState().errorStage).toBe('install')
+  })
+  it('checks cached bytes again, blocks concurrent installs and recovers after a clean download', async () => {
+    const root = mkdtempSync(join(tmpdir(),'aittco-update-check-'))
+    try {
+      const path = join(root,'setup.exe')
+      const { controller, updater } = setup()
+      const clear = vi.fn(async()=>{})
+      Object.assign(updater,{installerPath:path,downloadedUpdateHelper:{file:path,clear}})
+      const info = {version:'2',downloadedFile:path,files:[{url:'setup.exe',size:4,
+        sha512:createHash('sha512').update('good').digest('base64')}]}
+      controller.setBusy(false)
+      updater.emit('update-downloaded',info)
+      writeFileSync(path,'oops')
+      expect((await controller.install()).ok).toBe(false)
+      expect(controller.getState()).toMatchObject({status:'error',errorStage:'download'})
+      expect(clear).toHaveBeenCalledOnce()
+      expect(updater.quitAndInstall).not.toHaveBeenCalled()
+      expect((await controller.install()).ok).toBe(false)
+      await controller.download()
+      writeFileSync(path,'good')
+      updater.emit('update-downloaded',info)
+      const attempt = controller.install()
+      controller.setBusy(true)
+      expect((await attempt).ok).toBe(false)
+      controller.setBusy(false)
+      const first = controller.install()
+      expect((await controller.install()).ok).toBe(false)
+      expect((await first).ok).toBe(true)
+      expect(updater.quitAndInstall).toHaveBeenCalledOnce()
+    } finally { rmSync(root,{recursive:true,force:true}) }
   })
   it('surfaces asynchronous native install errors and allows a later explicit retry', async () => {
     const { updater, controller } = setup()

@@ -40,7 +40,7 @@ export function useDesktopUpdater() {
     try {
       if (kind === 'install') {
         const result = await installDesktopUpdate(bridge, readBusy)
-        if (!result.ok && !readBusy()) receive({ ...stateRef.current!, currentVersion: stateRef.current?.currentVersion ?? '', status: 'error', errorStage: 'install', error: result.message })
+        if (!result.ok && !readBusy()) receive({ ...stateRef.current!, currentVersion: stateRef.current?.currentVersion ?? '', status: 'error', errorStage: 'retryDownload' in result && result.retryDownload ? 'download' : 'install', error: result.message })
       } else {
         if (kind === 'check') receive({ currentVersion: stateRef.current?.currentVersion ?? '', status: 'checking' })
         const next = await bridge[kind]()
