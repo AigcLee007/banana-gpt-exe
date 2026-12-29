@@ -7,10 +7,10 @@
 | 项目 | 最近一次核对结果 |
 | --- | --- |
 | 核对日期 | 2026-12-29，本地时间 |
-| 当前阶段 | P09 Windows 隔离安装、升级及手动回退已通过，Mac 双架构实装与发布签收待办。P07.5 冻结，暂停真实模型验收和 Token 专项。 |
-| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p09-upgrade\启动工作台.cmd`。已运行 `482f8fa`，窗口响应，沿用 `p09-compat\UserData`。旧体验包保留，切换版本前正常退出。Windows x64 免安装、未签名，体验版关闭线上升级。未部署、未发布、未切换清单。 |
-| 最新修正 | `electron/desktop-updater.cjs` 安装前复核路径、文件状态、大小和 SHA-512，校验后再查任务。损坏触发重新下载，安装器同步报错不再返回成功。同步更新渲染端重试入口。见[隔离安装记录](superpowers/plans/2026-12-23-workbench-delivery.md)。 |
-| 最新回归 | 全量 200 文件 2859 通过、3 跳过。构建成功，核心与平台配置 7 项，WSL 发布回退测试 6 项，预检关闭发布。包内 184 文件、原生核心及打包版技能中心和跨版本资料 2 项通过。 |
+| 当前阶段 | P09 已验证 Windows 空间不足拦截、安装交接中断提示与隔离重装。Mac 双架构核心静态检查完成，实装和发布签收待办。P07.5 继续冻结。 |
+| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p09-recovery\启动工作台.cmd`，沿用 `p09-compat\UserData`，窗口正常响应。上一版 `p09-upgrade` 保留。Windows x64 未签名免安装体验包，线上更新关闭。版本号仍为 `0.4.6-banana.28`。未部署、未发布、未切换清单。 |
+| 最新修正 | `d3a02c7` 更新器检查磁盘并记录安装交接状态。`b8a32be`、`2598979` 在卸载前检查解压和安装空间。`721e1f2` 核对双架构核心及 Mac 验收环境。见[故障演练](superpowers/plans/2026-12-23-workbench-delivery.md)。 |
+| 最新回归 | 全量 201 文件 2861 通过、3 跳过，构建成功。平台核心 8 项、WSL 发布回退 6 项通过，预检关闭发布。包内 185 文件、核心与技能中心、旧资料升级两项桌面测试通过。 |
 | P08 实现 | `01952a2`、`8f4ed5b` 实现[四格式读写](superpowers/plans/2026-12-23-workbench-media.md)。在「素材库 → 添加文档」导入文字副本，在「技能中心」勾选并授权，生成预览后下载。可选 PNG 首页配图。`3acf9d0` 接入[本地 MCP](superpowers/plans/2026-12-23-workbench-runtime.md)。连接后点统计，关闭断开，撤权失效。只开放固定统计工具。 |
 | P09 实现 | `9ee618e` 在主进程阻止文档转换及 MCP 工作期间安装更新。`aa35653` 支持从旧应用切到打包版。旧版由冻结提交 `c7e3a50` 单独构建，临时资料冷启动验证通过。见[兼容记录](superpowers/plans/2026-12-23-workbench-delivery.md)。 |
 | 上轮回归 | npm test 200 文件 2856 通过、3 跳过。随后修正第三方格式兼容并复跑构建、文档和迁移桌面验收。文件策略 2 项，历史、迁移及视频恢复共 15 项，文档重启、技能中心、跨版本共 3 项通过。包内 184 文件和 Codex 核心核对通过，打包版复跑技能中心与旧资料升级 2 项，四份下载独立回读通过。 |
@@ -263,7 +263,7 @@
 
 ## 下一次开始
 
-继续 P09。在 macOS arm64 和 x64 上验证 DMG 手动覆盖、签名和资料恢复。Windows 补磁盘不足、安装中断恢复。复跑 `npx vitest run src/lib/desktopUpdateController.test.ts src/hooks/useDesktopUpdater.test.tsx src/lib/desktopRelease.test.js`、`node --test scripts/workbench/binaries.test.mjs` 和 `node scripts/desktop-release-preflight.mjs`。保持 P07.5 冻结，不启动真实模型验收或正式发布。
+继续 P09。在 Mac arm64 和 Intel 原生环境执行 DMG 覆盖安装、签名、启动和资料恢复。Windows 在可还原虚拟机验证安装写入一半断电、残留文件和空间动态耗尽。旧程序已移除时先用可信安装包手动恢复，不承诺自动回滚。保持 P07.5 冻结，暂停真实模型验收和正式发布。
 
 ### 更早的阶段记录
 

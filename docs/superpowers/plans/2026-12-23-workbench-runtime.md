@@ -668,7 +668,8 @@ module.exports = { effective }
 
 - [x] 2026-12-29 · `9ee618e` 在主进程统计文档转换、MCP 连接及调用，渲染层报告空闲也不能覆盖。测试用模拟更新器确认忙时拒绝，撤权后丢弃迟到结果，显式重试才走安装。连接空闲不阻止更新。
 - [x] 2026-12-29 · `482f8fa` 安装前复核文件，阻止并发安装和校验期间开始的任务。损坏缓存要求重新下载，同步报错和异步失败均有回归。
-- [ ] Windows 隔离安装和手动回退通过，安装中断恢复和 Mac 双架构实装仍待验证。
+- [x] 2026-12-29 · 更新器按卷估算下载、临时和安装空间，安装前复查。写入交接记录后模拟退出，旧版启动要求重新检查并确认，新版启动清除记录。NSIS 空间拦截及隔离重装通过。
+- [ ] 安装文件写入中途断电的自动恢复、Mac 双架构实装待验。
 
 **新建** `electron/workbench/recovery.cjs`、`electron/workbench/locks.cjs`。**修改** `electron/main.cjs`、`electron/desktop-updater.cjs`、`src/lib/desktopUpdater.ts`、`src/lib/desktopWorkActivity.ts`、`src/lib/desktopUpdateController.test.ts`。
 
