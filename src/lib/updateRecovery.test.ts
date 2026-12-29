@@ -67,3 +67,38 @@ it('blocks low space twice and resumes an interrupted install only after a fresh
     expect(existsSync(join(profile, 'pending-install.json'))).toBe(false)
   } finally { rmSync(profile, { recursive:true, force:true }) }
 })
+
+it('resumes a flushed handoff exactly once without replaying an installer', async () => {
+  const profile = mkdtempSync(join(tmpdir(), 'handoff-'))
+  const pending = join(profile, 'pending-install.json.tmp')
+  vi.useFakeTimers()
+  try {
+    const recovery = createRecovery(profile, profile, profile)
+    writeFileSync(pending, JSON.stringify({ from:'1', to:'2' }))
+    const updater = Object.assign(new EventEmitter(), {
+      checkForUpdates:vi.fn(), quitAndInstall:vi.fn(),
+    })
+    const start = () => createUpdateController({ updater, currentVersion:'1', recovery })
+    const controller = start()
+    expect(controller.getState().interrupted).toBe(true)
+    controller.start()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(updater.checkForUpdates).toHaveBeenCalledOnce()
+    expect(updater.quitAndInstall).not.toHaveBeenCalled()
+    controller.dispose()
+    const next = start()
+    next.start()
+    await next.check()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(updater.checkForUpdates).toHaveBeenCalledTimes(2)
+    updater.emit('update-not-available')
+    expect(existsSync(pending)).toBe(false)
+    next.dispose()
+    writeFileSync(pending, '{')
+    expect(recovery.interrupted('1')).toBe(false)
+    expect(existsSync(pending)).toBe(false)
+  } finally {
+    vi.useRealTimers()
+    rmSync(profile, { recursive:true, force:true })
+  }
+})

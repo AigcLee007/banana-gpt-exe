@@ -47,6 +47,10 @@ function checkSpace(install, temp, cache, size, measure = disk) {
 
 function createRecovery(profile, install, temp, measure = disk) {
   const marker = path.join(profile, 'pending-install.json')
+  const pending = marker + '.tmp'
+  function remove(file) {
+    try { fs.unlinkSync(file) } catch { /* a locked record must not prevent startup */ }
+  }
   return {
     async beforeDownload(updater, size) {
       const helper = await updater.getOrCreateDownloadHelper()
@@ -55,20 +59,31 @@ function createRecovery(profile, install, temp, measure = disk) {
     beforeInstall(from, to, size) {
       checkSpace(install, temp, null, size, measure)
       try {
-        fs.writeFileSync(marker + '.tmp', JSON.stringify({ from, to }), { flush: true })
-        fs.renameSync(marker + '.tmp', marker)
+        remove(pending)
+        fs.writeFileSync(pending, JSON.stringify({ from, to }), { flag: 'wx', flush: true })
+        fs.renameSync(pending, marker)
       } catch { throw new UpdateGuardError('无法保存安装恢复记录，请检查磁盘空间和写入权限后重试。') }
     },
     interrupted(version) {
-      try {
-        const { from, to } = JSON.parse(fs.readFileSync(marker, 'utf8'))
-        if (from === version && typeof to === 'string' && to !== version) return true
-      } catch (error) { if (error.code === 'ENOENT') return false }
+      // A shutdown between flush and rename can leave only the temporary
+      // record. It can request a normal feed check, never supply a URL or path.
+      for (const file of [pending, marker]) {
+        try {
+          const stat = fs.lstatSync(file)
+          if (!stat.isFile() || stat.size > 1024) continue
+          const { from, to } = JSON.parse(fs.readFileSync(file, 'utf8'))
+          if (to === version) break
+          if (from === version && typeof to === 'string' && to.length > 0) return true
+        } catch (error) {
+          if (error.code && error.code !== 'ENOENT') return false
+        }
+      }
       this.clear()
       return false
     },
     clear() {
-      try { fs.unlinkSync(marker) } catch { /* stale state must never block startup */ }
+      remove(pending)
+      remove(marker)
     },
   }
 }

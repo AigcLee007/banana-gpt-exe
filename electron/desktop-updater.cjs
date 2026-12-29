@@ -50,7 +50,7 @@ function createUpdateController({ updater, currentVersion, recovery, enabled = t
   let state = { status: enabled ? 'idle' : 'unsupported', currentVersion }
   if (enabled && recovery?.interrupted(currentVersion)) {
     state = { currentVersion, status:'error', errorStage:'check', interrupted:true,
-      error:'上次安装未完成，已继续使用当前版本。请重新检查更新，确认后再安装。' }
+      error:'上次安装未完成，已继续使用当前版本。将自动检查更新，安装前会再次请你确认。' }
   }
   let downloadSize
   let busy = true // Fail closed until the renderer reports all active work.
@@ -89,6 +89,8 @@ function createUpdateController({ updater, currentVersion, recovery, enabled = t
   async function check() {
     if (!enabled || disposed || ['downloading', 'downloaded', 'installing'].includes(state.status)) return getState()
     if (checking) return checking
+    clearTimeout(startupTimer)
+    startupTimer = null
     publish({ status: 'checking', interrupted: false, error: undefined, errorStage: undefined })
     checking = Promise.resolve().then(() => updater.checkForUpdates())
       .catch(error => fail(error, 'check'))
@@ -176,8 +178,8 @@ function createUpdateController({ updater, currentVersion, recovery, enabled = t
     },
     start() {
       if (!enabled || disposed || startupTimer || intervalTimer) return
-      if (!state.interrupted) startupTimer = setTimeout(() => { startupTimer = null; void check() }, 10000)
-      intervalTimer = setInterval(() => { if (!state.interrupted) void check() }, 4 * 60 * 60 * 1000)
+      startupTimer = setTimeout(() => { startupTimer = null; void check() }, 10000)
+      intervalTimer = setInterval(() => { void check() }, 4 * 60 * 60 * 1000)
       startupTimer.unref?.(); intervalTimer.unref?.()
     },
     dispose() {
