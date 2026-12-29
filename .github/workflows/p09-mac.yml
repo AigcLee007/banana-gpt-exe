@@ -13,12 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-          - arch: x64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+        # A capacity retry can target Apple Silicon alone. Normal changes run both.
+        arch: ${{ fromJSON(contains(github.event.head_commit.message, '[p09-arm64]') && '["arm64"]' || '["arm64","x64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'macos-latest' || 'macos-15-intel' }}
     timeout-minutes: 22
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
