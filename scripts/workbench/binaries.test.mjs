@@ -1,3 +1,4 @@
+import { verifyMacCore } from './mac-core.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
@@ -128,4 +129,28 @@ test('concurrent menu checks of the same core share a single verification', asyn
     unlinkSync(path)
     rmdirSync(directory)
   }
+})
+
+test('macOS core must match the requested CPU and be an executable', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mac-core-'))
+  const file = join(directory, 'codex')
+  try {
+    const header = Buffer.alloc(32)
+    header.writeUInt32LE(0xfeedfacf)
+    for (const [target, other, cpu] of [
+      ['darwin-x64', 'darwin-arm64', 0x01000007],
+      ['darwin-arm64', 'darwin-x64', 0x0100000c],
+    ]) {
+      header.writeUInt32LE(cpu, 4)
+      header.writeUInt32LE(2, 12)
+      writeFileSync(file, header)
+      await verifyMacCore(file, target)
+      await assert.rejects(verifyMacCore(file, other), /Mach-O/)
+      header.writeUInt32LE(6, 12)
+      writeFileSync(file, header)
+      await assert.rejects(verifyMacCore(file, target), /Mach-O/)
+    }
+    writeFileSync(file, header.subarray(0, 8))
+    await assert.rejects(verifyMacCore(file, 'darwin-arm64'), /Mach-O/)
+  } finally { unlinkSync(file); rmdirSync(directory) }
 })

@@ -1,3 +1,4 @@
+import { verifyMacCore } from './mac-core.mjs'
 import { listPackage, extractFile } from '@electron/asar'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -34,7 +35,8 @@ if (!flavor) {
 }
 if (target || flavor) {
   const directory = binary.coreDirectory(dirname(resolve(archive)), target)
-  await binary.resolveCore(directory, target)
+  const core = await binary.resolveCore(directory, target)
+  if (target.startsWith('darwin-')) await verifyMacCore(core, target)
   assert.ok(readFileSync(join(directory, 'NOTICE.txt')).equals(readFileSync('build/codex-notice.txt')), 'Missing or changed Codex notice')
   console.log({ target, core: binary.pin(target).version, preview: flavor === 'preview' })
 }

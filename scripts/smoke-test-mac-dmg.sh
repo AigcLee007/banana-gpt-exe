@@ -6,6 +6,17 @@ if [[ $# -ne 1 || ! -f "$1" ]]; then
   exit 1
 fi
 
+arch=$(node -p 'process.arch')
+case "${EXPECTED_MAC_ARCH:-$arch}" in
+  arm64) cpu=arm64 ;;
+  x64) cpu=x86_64 ;;
+  *) echo 'Unsupported Mac architecture' >&2; exit 1 ;;
+esac
+if [[ "$arch" != "${EXPECTED_MAC_ARCH:-$arch}" || "$(uname -m)" != "$cpu" || "$(sysctl -in sysctl.proc_translated)" == 1 ]]; then
+  echo 'Expected a native Mac runner matching the requested DMG architecture' >&2
+  exit 1
+fi
+
 work_dir=$(mktemp -d)
 mount_dir="$work_dir/mount"
 mounted=false
@@ -41,7 +52,7 @@ lipo "$app/Contents/MacOS/$executable" -verify_arch "$(uname -m)"
 core="$app/Contents/Resources/workbench-core/codex"
 test -x "$core"
 lipo "$core" -verify_arch "$(uname -m)"
-node scripts/workbench/check-packed.mjs "$app/Contents/Resources/app.asar" "darwin-$(node -p 'process.arch')"
+node scripts/workbench/check-packed.mjs "$app/Contents/Resources/app.asar" "darwin-$arch"
 "$core" --version
 touch "$work_dir/launch.log"
 "$app/Contents/MacOS/$executable" --enable-logging=stderr --user-data-dir="$work_dir/profile" >"$work_dir/launch.log" 2>&1 &

@@ -120,6 +120,8 @@ jobs:
           AITTCO_CORE_TARGET: darwin-${{ matrix.arch }}
       - name: Verify signature and launch the app from the finished DMG
         run: bash scripts/smoke-test-mac-dmg.sh release/*.dmg
+        env:
+          EXPECTED_MAC_ARCH: ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-macos-${{ matrix.arch }}
