@@ -92,7 +92,7 @@ function registerConnection(ipc, getMain, getConnection) {
     officeDocument: ['officeDocument', args => args.length === 4 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && require('./documents/host.cjs').validate(args[3])],
     projectSkill: ['projectSkill', args => args.length === 4 && task(args.slice(0, 2)) &&
-      validLocalId(args[2]) && ['status','grant','run','revoke'].includes(args[3]?.kind)],
+      validLocalId(args[2]) && ['status','grant','run','revoke','mcpConnect','mcpRun','mcpClose'].includes(args[3]?.kind)],
     projectDocuments: ['projectDocuments', args => args.length === 4 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['add','list','read','remove'].includes(args[3]?.kind)],
     listProjectAssets: ['listProjectAssets', args => args.length === 3 && task(args.slice(0, 2)) &&

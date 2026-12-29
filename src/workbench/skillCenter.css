@@ -25,3 +25,6 @@
 #atstudio .ats-skills .primary { background:var(--lav); font-weight:600 }
 #atstudio .ats-skills button:disabled { opacity:.5 }
 #atstudio .ats-skills :is(.revoke,[role=alert]) { color:var(--red) }
+#atstudio .ats-skills .ats-local-tool { padding:14px; margin-top:14px; background:var(--soft); border-radius:10px }
+#atstudio .ats-skills .ats-local-tool p { margin-bottom:2px }
+#atstudio .ats-skills input[type=file] { min-width:0; max-width:55% }

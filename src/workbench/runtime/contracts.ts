@@ -152,7 +152,10 @@ export type ImagePost = {
 export type ImageFrame = {b64:string; partial:boolean; index?:number}
 export type ProjectDocument = { ref:string; name:string; text:string; created:number; source:string }
 export type SkillGrant = { token: string; refs: string[] }
-export type SkillAction = {kind:'status'} | {kind:'grant'; refs:string[]} | {kind:'run'|'revoke'; token:string}
+export type LocalTool = {id:string; name:string}
+export type TextCount = {lines:number; characters:number}
+export type SkillAction = {kind:'mcpConnect'; token:string} | {kind:'mcpRun'|'mcpClose'; token:string; id:string} |
+  {kind:'status'} | {kind:'grant'; refs:string[]} | {kind:'run'|'revoke'; token:string}
 export type SkillDocument = Pick<ProjectDocument, 'name'|'text'>
 export type DocumentEntry = Omit<ProjectDocument,'text'> & { length:number }
 export type DocumentAction = {kind:'list'} | {kind:'read'|'remove'; ref:string} | {kind:'add'; name:string; text:string}
@@ -166,7 +169,8 @@ export interface WorkbenchBridge {
     {kind:'read'; name:string; bytes:Uint8Array} | {kind:'export'; token:string; format:'pptx'|'pdf'; cover?:Uint8Array}):
     Promise<{error?:string; text?:string; bytes?:Uint8Array}>
   projectSkill<A extends SkillAction>(session:string, task:string, project:string, action:A):
-    Promise<A extends {kind:'run'} ? SkillDocument[] : A extends {kind:'grant'} ? SkillGrant : SkillGrant | null>
+    Promise<A extends {kind:'mcpConnect'} ? LocalTool : A extends {kind:'mcpRun'} ? TextCount[] :
+      A extends {kind:'run'} ? SkillDocument[] : A extends {kind:'grant'} ? SkillGrant : SkillGrant | null>
   projectDocuments<A extends DocumentAction>(session:string, task:string, project:string, action:A):
     Promise<A extends {kind:'list'} ? DocumentEntry[] : A extends {kind:'read'} ? ProjectDocument : A extends {kind:'remove'} ? boolean : string>
   imageAccount(): Promise<{accountId:string; mask:string}>

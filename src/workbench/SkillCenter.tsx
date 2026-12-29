@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { DocumentEntry, SkillDocument, SkillGrant } from './runtime/contracts'
+import type { DocumentEntry, SkillDocument, SkillGrant, TextCount, LocalTool } from './runtime/contracts'
 import { compile } from './documents/compile'
 import './skillCenter.css'
 
@@ -13,6 +13,8 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
   const [refs,setRefs] = useState<string[]>([])
   const [grant,setGrant] = useState<SkillGrant|null>(null)
   const [preview,setPreview] = useState<SkillDocument[]>([])
+  const [tool,setTool] = useState<LocalTool>()
+  const [counts,setCounts] = useState<TextCount[]>([])
   const [cover,setCover] = useState<File>()
   const [busy,setBusy] = useState(true)
   const [error,setError] = useState('')
@@ -35,11 +37,41 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
     return () => { live = false; element.close() }
   },[bridge,session,task,project])
 
+  useEffect(() => {
+    if (!tool || !grant) return
+    return () => {
+      void bridge.projectSkill(session,task,project,{kind:'mcpClose',token:grant.token,id:tool.id}).catch(()=>{})
+    }
+  },[bridge,session,task,project,grant,tool])
+
+  async function localTool() {
+    if (!grant) return
+    setBusy(true)
+    setError('')
+    const token = grant.token
+    try {
+      if (tool) {
+        setCounts(await bridge.projectSkill(...scope,{kind:'mcpRun',id:tool.id,token}))
+      } else {
+        const connected = await bridge.projectSkill(...scope,{kind:'mcpConnect',token})
+        if (!dialog.current?.open) {
+          await bridge.projectSkill(...scope,{kind:'mcpClose',token,id:connected.id})
+        } else setTool(connected)
+      }
+    } catch {
+      setError('本地工具不可用或已断开，请检查授权后重新连接。')
+      setTool(undefined)
+      setCounts([])
+    } finally { setBusy(false) }
+  }
+
   async function change() {
     setBusy(true)
     setError('')
     setPreview([])
     setCover(undefined)
+    setTool(undefined)
+    setCounts([])
     try {
       if (grant) {
         await bridge.projectSkill(...scope,{kind:'revoke',token:grant.token})
@@ -96,7 +128,7 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
       <p>仅读取勾选的副本，不联网、不调用模型。切换任务或重启后需重新授权。</p>
       <div className="ats-skill-meta"><strong>文字资料 · {refs.length} / 8</strong>
         {!grant && <button onClick={library}>去素材库添加</button>}</div>
-      {!entries.length && !busy && !error && <p>还没有文字资料。请先在素材库添加 TXT、MD、CSV 或 JSON 文件。</p>}
+      {!entries.length && !busy && !error && <p>还没有文字资料。请先在素材库添加文档。</p>}
       <div className="ats-skill-files">{entries.map(item =>
         <label key={item.ref}><input type="checkbox" checked={refs.includes(item.ref)}
           disabled={busy || !!grant || (refs.length >= 8 && !refs.includes(item.ref))}
@@ -114,6 +146,13 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
             setError('请使用 2 MiB 以内的 PNG 图片')
           } else { setCover(file); setError('') }
         }}/></label>}
+      {grant && <div className="ats-local-tool">
+        <strong>本地 MCP · 文字统计</strong>
+        <p>仅在点击统计时将所选正文交给随应用提供的本地进程。关闭面板或撤权后断开。</p>
+        <button disabled={busy} onClick={localTool}>{tool ? '统计所选文字' : '连接本地 MCP'}</button>
+        {tool && <button onClick={()=>{ setTool(undefined); setCounts([]) }}>断开 MCP</button>}
+        {counts.map((item,i)=><div key={i}>{entries.find(e=>e.ref===grant.refs[i])?.name} · {item.lines} 行 · {item.characters} 字符</div>)}
+      </div>}
       {error && <p role="alert">{error}</p>}
     </section>
     <footer>

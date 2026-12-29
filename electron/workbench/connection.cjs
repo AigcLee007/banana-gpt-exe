@@ -126,6 +126,8 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
     const previous = owner.toolScope
+    owner.mcp?.client.close()
+    owner.mcp = undefined
     owner.skillRun?.abort()
     owner.generated = new Map()
     owner.documentSkill = task ? require('./skills.cjs').documentSkill(ref =>
@@ -273,6 +275,35 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       activeStorage(session)
       if (!task || task !== workspace.task || !project || project !== workspace.project ||
           !workspace.liveTasks.has(JSON.stringify([project, task]))) throw Error('STALE_PROFILE')
+      if (['mcpConnect','mcpRun','mcpClose'].includes(action?.kind)) {
+        const owner = workspace
+        if (owner.documentSkill({kind:'status'})?.token !== action.token || !action.token) throw Error('STALE_PROFILE')
+        if (action.kind === 'mcpConnect') {
+          if (Object.keys(action).sort().join(',') !== 'kind,token') throw Error('BAD_REQUEST')
+          owner.mcp?.client.close()
+          const client = require('./mcp.cjs').connect(owner.skillRun.signal)
+          const id = require('node:crypto').randomUUID()
+          owner.mcp = {client,id}
+          return client.ready.then(name=>{
+            if (owner.mcp?.id !== id || !client.active()) throw Error('STALE_PROFILE')
+            return {id,name}
+          })
+        }
+        const current = owner.mcp
+        if (!current || !current.client.active() || current.id !== action.id ||
+            Object.keys(action).sort().join(',') !== 'id,kind,token') throw Error('STALE_PROFILE')
+        if (action.kind === 'mcpClose') {
+          current.client.close()
+          owner.mcp = undefined
+          return null
+        }
+        const docs = owner.documentSkill({kind:'run', token:action.token})
+        return current.client.run(docs,['aittco-local-text/text_statistics']).then(result=>{
+          activeStorage(session)
+          if (owner.mcp !== current || !current.client.active()) throw Error('STALE_PROFILE')
+          return result
+        })
+      }
       const result = workspace.documentSkill(action)
       if (action.kind === 'grant' || action.kind === 'revoke') {
         workspace.skillRun?.abort()
