@@ -19,7 +19,7 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 22
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'true'
@@ -38,14 +38,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Build old DMG
+      - name: Install old dependencies
         working-directory: previous
         run: |
-          npm ci
-          npm run desktop:dist:mac:${{ matrix.arch }}
-      - name: Build candidate DMG
+          npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-audit
+      - name: Build old DMG
+        working-directory: previous
+        run: npm run desktop:dist:mac:${{ matrix.arch }}
+      - name: Install candidate dependencies
         run: |
-          npm ci
-          npm run desktop:dist:mac:${{ matrix.arch }}
+          npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-audit
+      - name: Build candidate DMG
+        run: npm run desktop:dist:mac:${{ matrix.arch }}
       - name: Install both DMGs and verify offline migration
         run: bash scripts/workbench/mac-migration.sh

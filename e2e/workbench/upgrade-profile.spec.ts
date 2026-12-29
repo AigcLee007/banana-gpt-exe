@@ -45,7 +45,11 @@ test('previous workbench profile keeps draft, document, category, favourite and 
         await page.reload()
       }
       const button = (name:string) => page.getByRole('button',{name,exact:true})
-      await expect(page.locator('[data-wb="model"]')).toContainText(/GPT-6/i,{timeout:30000})
+      // The regular DMG has no preview models. Check the persisted account
+      // directly on both launches instead of inferring it from a model label.
+      await expect.poll(() => page.evaluate(() => window.workbench!.connectionStatus()))
+        .toMatchObject({ persistent:true, mask:'••••1234' })
+      if (!stage) await expect(page.locator('[data-wb="model"]')).toContainText('GPT-6',{timeout:30000})
       const draft = page.getByLabel('任务输入')
       const tab = page.getByRole('tab',{name:'素材'})
       if (old) {
