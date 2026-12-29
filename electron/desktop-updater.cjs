@@ -1,3 +1,4 @@
+const { UpdateGuardError } = require('./update-recovery.cjs')
 const FEED_BASE = 'https://m.aittco.com/downloads/updates'
 
 function getUpdateFeed(platform, arch) {
@@ -17,6 +18,8 @@ function releaseNotes(info) {
 }
 
 function publicError(error) {
+  if (error instanceof UpdateGuardError) return error.message
+  if (error?.code === 'ENOSPC' || /ENOSPC|no space left/i.test(error?.message)) return '磁盘空间不足，请清理空间后重试。'
   const text = String(error?.message || error)
   if (/signature|sha512|checksum|certificate|code.?sign/i.test(text)) return '更新包校验失败，请稍后重试或联系支持人员。'
   if (/404|ERR_UPDATER_LATEST_VERSION_NOT_FOUND/i.test(text)) return '更新文件尚未就绪，请稍后重试。'
@@ -43,8 +46,13 @@ async function verifyInstaller(updater, receipt) {
 }
 
 /** State machine independent of Electron, so download and install guards can be tested. */
-function createUpdateController({ updater, currentVersion, enabled = true, hasLocalRun = () => false }) {
+function createUpdateController({ updater, currentVersion, recovery, enabled = true, hasLocalRun = () => false }) {
   let state = { status: enabled ? 'idle' : 'unsupported', currentVersion }
+  if (enabled && recovery?.interrupted(currentVersion)) {
+    state = { currentVersion, status:'error', errorStage:'check', interrupted:true,
+      error:'上次安装未完成，已继续使用当前版本。请重新检查更新，确认后再安装。' }
+  }
+  let downloadSize
   let busy = true // Fail closed until the renderer reports all active work.
   let checking = null
   let downloading = null
@@ -81,7 +89,7 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
   async function check() {
     if (!enabled || disposed || ['downloading', 'downloaded', 'installing'].includes(state.status)) return getState()
     if (checking) return checking
-    publish({ status: 'checking', error: undefined, errorStage: undefined })
+    publish({ status: 'checking', interrupted: false, error: undefined, errorStage: undefined })
     checking = Promise.resolve().then(() => updater.checkForUpdates())
       .catch(error => fail(error, 'check'))
       .then(getState).finally(() => { checking = null })
@@ -93,17 +101,25 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
     if (!state.version || !['available', 'error'].includes(state.status)) return getState()
     publish({ status: 'downloading', percent: 0, error: undefined, errorStage: undefined })
     // Assign before executing the updater, so duplicate available events cannot start twice.
-    downloading = Promise.resolve().then(() => updater.downloadUpdate())
+    downloading = Promise.resolve().then(async () => {
+      if (recovery) await recovery.beforeDownload(updater, downloadSize)
+      if (!disposed && state.status === 'downloading') return updater.downloadUpdate()
+    })
       .catch(error => fail(error, 'download'))
       .then(getState).finally(() => { downloading = null })
     return downloading
   }
   on('update-available', info => {
     if (['downloading', 'downloaded', 'installing'].includes(state.status)) return
+    downloadSize = info.files?.find(file => /\.exe(?:$|\?)/i.test(file.url))?.size
     publish({ status: 'available', version: info.version, notes: releaseNotes(info), error: undefined })
     void download()
   })
-  on('update-not-available', () => { if (!['downloading', 'downloaded', 'installing'].includes(state.status)) publish({ status: 'not-available', error: undefined }) })
+  on('update-not-available', () => {
+    if (['downloading', 'downloaded', 'installing'].includes(state.status)) return
+    recovery?.clear()
+    publish({ status: 'not-available', error: undefined })
+  })
   on('download-progress', info => {
     if (state.status !== 'downloading') return
     publish({ percent: Number.isFinite(info.percent) ? Math.min(100, Math.max(0, info.percent)) : 0, transferred: info.transferred, total: info.total })
@@ -149,6 +165,8 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
         if (disposed || target !== receipt || busy || hasLocalRun() || !['downloaded','error'].includes(state.status))
           return {ok:false, message:'任务或更新状态已变化，请稍后重试。'}
       }
+      try { recovery?.beforeInstall(currentVersion, downloadedVersion, receipt?.size) }
+      catch (error) { fail(error, 'install'); return { ok:false, message:publicError(error) } }
       publish({ status: 'installing', error: undefined, errorStage: undefined })
       try {
         updater.quitAndInstall(false, true)
@@ -158,8 +176,8 @@ function createUpdateController({ updater, currentVersion, enabled = true, hasLo
     },
     start() {
       if (!enabled || disposed || startupTimer || intervalTimer) return
-      startupTimer = setTimeout(() => { startupTimer = null; void check() }, 10000)
-      intervalTimer = setInterval(() => { void check() }, 4 * 60 * 60 * 1000)
+      if (!state.interrupted) startupTimer = setTimeout(() => { startupTimer = null; void check() }, 10000)
+      intervalTimer = setInterval(() => { if (!state.interrupted) void check() }, 4 * 60 * 60 * 1000)
       startupTimer.unref?.(); intervalTimer.unref?.()
     },
     dispose() {

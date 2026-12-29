@@ -9,6 +9,7 @@ export interface DesktopUpdateState {
   transferred?: number
   total?: number
   error?: string
+  interrupted?: boolean
   errorStage?: 'check' | 'download' | 'install'
 }
 

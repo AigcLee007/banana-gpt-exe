@@ -24,7 +24,7 @@ export function useDesktopUpdater() {
     setState(next)
     // Manual checks open the dialog in perform(). A scheduled check should
     // not interrupt workbench input when the update feed is unreachable.
-    if (window.desktopWorkbenchEnabled === true && next.status === 'error' && next.errorStage === 'check') return
+    if (window.desktopWorkbenchEnabled === true && next.status === 'error' && next.errorStage === 'check' && !next.interrupted) return
     // Minimizing a download keeps progress quiet; completion asks for consent again.
     if (['available', 'downloaded', 'installing', 'error'].includes(next.status)
       && (previous?.status !== next.status || previous.version !== next.version ||

@@ -280,6 +280,8 @@ app.whenReady().then(() => {
     : new EventEmitter()
   desktopUpdates = createUpdateController({
     updater, currentVersion: app.getVersion(), enabled: updateEnabled,
+    recovery: updateEnabled ? require('./update-recovery.cjs').createRecovery(
+      app.getPath('userData'), path.dirname(process.execPath), app.getPath('temp')) : null,
     hasLocalRun: () => Boolean(runtime?.active() || connection?.hasActiveTasks()),
   })
   desktopUpdates.subscribe(state => {
