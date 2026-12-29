@@ -315,8 +315,16 @@ export function planClip(model: string, seconds: number) {
 
 ## C6 · 安全导出与办公工具
 
+### 2026-12-29 · P08 本地文档
+
+- [x] `01952a2`、`8f4ed5b`。素材库「添加文档」支持 DOCX、XLSX、PPTX、文本型 PDF，保存提取的 UTF-8 文字副本。技能中心下载 Word、Excel、PPTX 和 PDF，PPTX 首页可指定一张 2 MiB 内、边长不超过 4096 的 PNG。只生成新文件。Excel 导出按来源、行号、正文写为文字，读入时保留数值的原始文本，不计算公式或还原格式。
+- [x] 独立 Electron 沙箱无预加载或 Node 权限，只放行本地解析页面和打包脚本。输入上限 8 MiB、输出文字 128 KiB、超时 15 秒，Office 限 512 项、声明解压总计 24 MiB、单项 8 MiB、4096 行，PDF、工作表和幻灯片最多 100 页或张。拒绝损坏、宏、外链、超限、公式和加密等样本。空保护标记和打印机元数据可兼容。扫描 PDF 提示先做 OCR。
+- [x] 使用现有 fflate、浏览器 DOMParser 和 Chromium 打印。新增构建依赖 pptxgenjs 4.0.1（MIT，约 373 KB）和 pdfjs-dist 5.4.624（Apache-2.0，主模块约 445 KB、工作模块约 1030 KB、Adobe 字符映射约 1571 KB）。按需加载，相关许可随 dist/licenses 保留，不分发系统字体。Windows 实测，Mac 待补。
+- [x] 运行 `node --test electron/workbench/documents/documents.test.cjs` 和 `e2e/workbench/skill-center.spec.ts`。独立 python-docx、openpyxl、python-pptx、PyMuPDF 库回读四种输出并反向生成第三方样本。验证云岫春茶、销量 10 与 20、三页幻灯片和首页配图 2:1 比例、两页中文 PDF。未做 Office、Acrobat 人工排版签收。
+- [ ] 复杂表格和版式往返、任意样式编辑、扫描识别不在本批。后续核对平台差异和更多异常样本。
+
 - [x] 2026-12-28 · P08 首批。使用现有 fflate 从用户授权的纯文字副本生成新 DOCX、XLSX。Word 保留来源标题、段落和制表符，Excel 按来源、行号、正文分列，全部写成普通文字。单次最多 8 份、128 KiB、4096 行。通过 ZIP 内部关系和独立 python-docx、openpyxl 回读，覆盖「云岫春茶」、中文、特殊字符、文本 10 和 20 转数值合计 30、等号文本未变成公式。验证库只放在本地测试目录，不进入安装包。
-- [ ] 本批为从文字生成副本。后续隔离读取外部文档，处理数值表格、幻灯片与文本型 PDF，验证独立应用打开结果和格式异常。文件名策略单测不代表已接入外部导入。
+- [x] 首批之后已接入隔离读取和独立库回读，详见上文。
 
 - [x] 2026-12-26 · Windows NTFS 官网导出经独立确认后在单个事务中新建四份文件。仅支持约定文件名和绑定素材，不覆盖或撤销已有文件。
 

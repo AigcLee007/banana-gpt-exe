@@ -6,11 +6,15 @@
 
 | 项目 | 最近一次核对结果 |
 | --- | --- |
-| 核对日期 | 2026-12-28，本地时间 |
-| 当前阶段 | P07.5 正式冻结，详见[维护记录](workbench-p075.md)。暂停真实模型验收和 Token 专项优化。恢复 P08 C6、R8。以下历次记录中的暂停指令已被本决定取代。 |
+| 核对日期 | 2026-12-29，本地时间 |
+| 当前阶段 | P08 基础文档和随包 MCP 已通过 Windows 离线验收。P09 兼容与升级验证进行中。P07.5 冻结，暂停真实模型验收和 Token 专项，旧记录仅供追溯。 |
+| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p09-compat\启动工作台.cmd` 使用单独的 UserData 目录。Windows x64 免安装、未签名，未切换日常资料。旧目录本机未找到。未部署、未发正式安装包、未切换清单。 |
+| P08 实现 | `01952a2`、`8f4ed5b` 实现[四格式读写](superpowers/plans/2026-12-23-workbench-media.md)。在「素材库 → 添加文档」导入文字副本，在「技能中心」勾选并授权，生成预览后下载。可选 PNG 首页配图。`3acf9d0` 接入[本地 MCP](superpowers/plans/2026-12-23-workbench-runtime.md)。连接后点统计，关闭断开，撤权失效。只开放固定统计工具。 |
+| P09 实现 | `9ee618e` 在主进程阻止文档转换及 MCP 工作期间安装更新。`aa35653` 支持从旧应用切到打包版。旧版由冻结提交 `c7e3a50` 单独构建，临时资料冷启动验证通过。见[兼容记录](superpowers/plans/2026-12-23-workbench-delivery.md)。 |
+| 本轮回归 | npm test 200 文件 2856 通过、3 跳过。随后修正第三方格式兼容并复跑构建、文档和迁移桌面验收。文件策略 2 项，历史、迁移及视频恢复共 15 项，文档重启、技能中心、跨版本共 3 项通过。包内 184 文件和 Codex 核心核对通过，打包版复跑技能中心与旧资料升级 2 项，四份下载独立回读通过。 |
 | P08 首批 | `76ad13c` 主进程按选中的项目资料授权，`00d6dca` 文字生成 DOCX、XLSX，`03a7fbd` 技能中心。素材库添加文字后，打开技能中心 → 勾选并授权 → 生成预览 → 下载 Word 或 Excel → 撤销授权。切换任务、移除选中资料或重启使授权失效。不自动发送到对话。 |
-| 当前体验入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver14\启动工作台.cmd`。已启动 `c7e3a50`，沿用 PhaseTwo 资料，窗口响应。未部署或正式发布。 |
-| P08 验证 | 全量 199 文件 2849 通过、3 跳过，构建通过，文件名策略 1 项、Windows 离线 Electron 技能中心 1 项通过。下载两份文件由独立库回读。未接真实模型，未重打体验包、未部署、未发布。当前体验入口仍是 P07.5。 |
+| 冻结版历史入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver14\启动工作台.cmd`。已启动 `c7e3a50`，沿用 PhaseTwo 资料，窗口响应。未部署或正式发布。 |
+| P08 验证 | 全量 199 文件 2849 通过、3 跳过，构建通过，文件名策略 1 项、Windows 离线 Electron 技能中心 1 项通过。下载两份文件由独立库回读。未接真实模型，未重打体验包、未部署、未发布。当时体验入口为 P07.5。 |
 | P07.5 冻结前回归 | `01fb013` 限制重复核验并保留简短证据，`c7e3a50` 修正复验摘要。197 文件 2843 项通过、3 跳过，构建、原生核心 32 项、打包桌面 6 项通过。两次修正尚未在线复测，已冻结。 |
 | 最新真实验收 | [第十四次](workbench-p075.md) 先两次复测订单，收尾 21 → 12 次，再用 `7808b21` 与 GPT-6.3 Astra 全面验收。功能和自主交付 3/3，99 次请求 724991 Token，收尾 47 次 200999 Token。库存低报复验范围。计费联测已关闭。 |
 | 第十三次入口 | `%LOCALAPPDATA%\AittcoWorkbench\p075-deliver13\启动工作台.cmd`。从 p075-bridge 正常切换到 `57496d7`，沿用 PhaseTwo，窗口响应。未部署或正式发布。 |
@@ -257,7 +261,7 @@
 
 ## 下一次开始
 
-继续 P08 [C6](superpowers/plans/2026-12-23-workbench-media.md) 和 [R8](superpowers/plans/2026-12-23-workbench-runtime.md)。先为外部 DOCX、XLSX 样本和损坏、超限、宏、外链反例补 `node --test electron/workbench/documents/documents.test.cjs`，再接入隔离读取与表格数值。PPTX、文本型 PDF 和受限 MCP 仍待开发。桌面复跑 `e2e/workbench/skill-center.spec.ts`。不启动真实模型验收或 Token 专项。
+继续 P09，优先安排隔离测试源 Windows NSIS 安装升级和失败回退、macOS 双架构手动覆盖。先执行 `npx vitest run src/lib/desktopUpdateController.test.ts src/lib/desktopUpdater.test.ts src/lib/desktopWorkActivity.test.ts`。使用旧构建根目录设置 `WORKBENCH_PREVIOUS_APP`，新包程序设置 `WORKBENCH_PACKED_EXE`，运行 `npx playwright test --config e2e/workbench/playwright.config.ts upgrade-profile.spec.ts skill-center.spec.ts`。保留真实安装和回退证据前不签收 P09。P08 的第三方 MCP、远程连接和跨平台签收仍待完成。保持 P07.5 冻结，不发起真实模型验收。
 
 ### 更早的阶段记录
 
