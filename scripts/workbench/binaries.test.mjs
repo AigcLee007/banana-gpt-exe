@@ -155,7 +155,7 @@ test('macOS core must match the requested CPU and be an executable', async () =>
   } finally { unlinkSync(file); rmdirSync(directory) }
 })
 
-test('Windows packaging replaces the unstable stack pair in a private template copy', async () => {
+test('Windows packaging removes the unstable user directory probe in a private template copy', async () => {
   const { readFileSync } = await import('node:fs')
   const nsis = (await import('app-builder-lib/out/targets/nsis/nsisUtil.js')).default
   const { useStableInstaller } = (await import('../../build/nsis-template.cjs')).default
@@ -168,5 +168,8 @@ test('Windows packaging replaces the unstable stack pair in a private template c
   assert.equal(readFileSync(join(source,'multiUser.nsh'),'utf8'),original)
   const fixed = readFileSync(join(copy,'multiUser.nsh'),'utf8')
   assert.doesNotMatch(fixed, /System::Store/)
-  assert.match(fixed, /Push \$1\s+Push \$2[\s\S]+SHGetKnownFolderPath[\s\S]+Pop \$2\s+Pop \$1/)
+  assert.doesNotMatch(fixed, /SHGetKnownFolderPath/)
+  assert.ok(fixed.includes('StrCpy $0 "$LocalAppData\\Programs"'))
+  assert.ok(fixed.includes('StrCpy $INSTDIR $perUserInstallationFolder'))
+  assert.ok(fixed.includes('!insertmacro GetDParameter $R0'))
 })
