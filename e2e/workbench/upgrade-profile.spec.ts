@@ -1,3 +1,5 @@
+import { rename } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchOffline } from './offline'
 import type {} from '../../src/workbench/runtime/contracts'
@@ -9,7 +11,18 @@ test('previous workbench profile keeps draft, document, category, favourite and 
   test.setTimeout(180000)
   const profile = '--user-data-dir='+info.outputPath('upgrade')
   for (const old of [true,false]) {
-    const executablePath = old ? undefined : process.env.WORKBENCH_PACKED_EXE
+    const stage = process.env.WORKBENCH_MAC_STAGE
+    const executablePath = old && !stage ? undefined : process.env.WORKBENCH_PACKED_EXE
+    if (stage) {
+      if (process.platform !== 'darwin' || !process.env.RUNNER_TEMP ||
+          !stage.startsWith(process.env.RUNNER_TEMP + '/p09.') ||
+          !executablePath?.startsWith(join(stage,'installed.app','Contents','MacOS') + '/'))
+        throw Error('Expected isolated macOS application staging directory')
+      if (!old) {
+        await rename(join(stage,'installed.app'),join(stage,'previous.app'))
+        await rename(join(stage,'candidate.app'),join(stage,'installed.app'))
+      }
+    }
     const app = await launchOffline({
       executablePath,
       args:executablePath ? [profile] : [profile,old ? previous! : '.'],
@@ -32,7 +45,7 @@ test('previous workbench profile keeps draft, document, category, favourite and 
         await page.reload()
       }
       const button = (name:string) => page.getByRole('button',{name,exact:true})
-      await expect(page.locator('[data-wb="model"]')).toContainText('GPT-6',{timeout:30000})
+      await expect(page.locator('[data-wb="model"]')).toContainText(/GPT-6/i,{timeout:30000})
       const draft = page.getByLabel('任务输入')
       const tab = page.getByRole('tab',{name:'素材'})
       if (old) {

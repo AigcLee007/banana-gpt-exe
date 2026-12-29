@@ -1,0 +1,51 @@
+name: P09 Mac migration
+on:
+  push:
+    branches: [codex/workbench-v1]
+    paths:
+      - .github/workflows/p09-mac.yml
+      - e2e/workbench/upgrade-profile.spec.ts
+      - scripts/workbench/mac-migration.sh
+permissions:
+  contents: read
+jobs:
+  migration:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ELECTRON_BUILDER_ALLOW_UNRESOLVED_DEPENDENCIES: 'true'
+      EXPECTED_MAC_ARCH: ${{ matrix.arch }}
+      AITTCO_CORE_TARGET: darwin-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c7e3a501ee9ccff231fa4b7cfceed6c5a9f3ffb5
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build old DMG
+        working-directory: previous
+        run: |
+          npm ci
+          npm run desktop:dist:mac:${{ matrix.arch }}
+      - name: Build candidate DMG
+        run: |
+          npm ci
+          npm run desktop:dist:mac:${{ matrix.arch }}
+      - name: Install both DMGs and verify offline migration
+        run: bash scripts/workbench/mac-migration.sh
