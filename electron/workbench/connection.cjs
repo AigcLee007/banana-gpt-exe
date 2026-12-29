@@ -175,6 +175,13 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     return { ...display(current()), authorized, models, ...(preview && { previewNames: [...previewNames] }) }
   }
 
+  // Include pending sandbox and stdio work in the updater's main-process
+  // guard, even while the renderer reports idle or changes projects.
+  let pendingTools = 0
+  async function trackTool(start) {
+    pendingTools++
+    try { return await start() } finally { pendingTools-- }
+  }
   const { agentsFor, ...agent } = createTaskAgent({
     routes, core, previewIds: new Set(candidates.map(row => row.modelId)), selected: id => selectedKey('text', id),
     projectAssets, confirmSite: options => folder?.confirmSite?.(options),
@@ -199,6 +206,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
   })
   return {
     ...agent,
+    hasActiveTasks: () => pendingTools > 0 || agent.hasActiveTasks(),
     principal: () => current()?.credentialRef ?? 'local',
     exampleTask() {
       if (!workspace?.toolScope) return undefined
@@ -284,7 +292,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
           const client = require('./mcp.cjs').connect(owner.skillRun.signal)
           const id = require('node:crypto').randomUUID()
           owner.mcp = {client,id}
-          return client.ready.then(name=>{
+          return trackTool(()=>client.ready).then(name=>{
             if (owner.mcp?.id !== id || !client.active()) throw Error('STALE_PROFILE')
             return {id,name}
           })
@@ -298,7 +306,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
           return null
         }
         const docs = owner.documentSkill({kind:'run', token:action.token})
-        return current.client.run(docs,['aittco-local-text/text_statistics']).then(result=>{
+        return trackTool(()=>current.client.run(docs,['aittco-local-text/text_statistics'])).then(result=>{
           activeStorage(session)
           if (owner.mcp !== current || !current.client.active()) throw Error('STALE_PROFILE')
           return result
@@ -319,7 +327,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       const exporting = action.kind === 'export'
       const docs = exporting ? current.documentSkill({kind:'run',token:action.token}) : undefined
       const signal = exporting ? current.skillRun.signal : current.toolScope.signal
-      const result = await require('./documents/host.cjs').convert(action, docs, signal)
+      const result = await trackTool(()=>require('./documents/host.cjs').convert(action, docs, signal))
       activeStorage(session)
       if (signal.aborted || !current.liveTasks.has(JSON.stringify([project,task]))) throw Error('STALE_PROFILE')
       return result

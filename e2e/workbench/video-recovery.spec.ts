@@ -258,9 +258,14 @@ for (const mode of ['legacy', 'encrypted', 'reauthorize', 'interrupted', 'receip
       await page.getByRole('button', { name: '经典视频编辑器' }).click()
       await expect(page.locator('[data-video-workspace]')).toBeVisible()
       expect(await result()).toEqual(expected)
-      const calls = await app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls'))
-      expect(calls).toEqual([
-        ...(encrypted ? ['GET https://vip.aittco.com/v1/models'] : []),
+      // Account validation and each signed-in workspace mount query the model
+      // catalogue. Check these separately so asynchronous menu loading cannot
+      // mask a duplicated video submission, poll or download.
+      const catalog = 'GET https://vip.aittco.com/v1/models'
+      const recorded = () => app.evaluate(() => Reflect.get(globalThis, 'videoFixtureCalls') as string[])
+      await expect.poll(async () => (await recorded()).filter(c => c === catalog).length)
+        .toBe(!encrypted ? 0 : paused ? 2 : 3)
+      expect((await recorded()).filter(c => c !== catalog)).toEqual([
         ...(receipt ? ['POST https://vip.aittco.com/v1/videos'] : []),
         ...(interrupted
           ? ['GET https://vip.aittco.com/v1/videos/wrong', 'GET https://vip.aittco.com/v1/videos/taken']

@@ -1,0 +1,59 @@
+import { expect, test } from '@playwright/test'
+import { launchOffline } from './offline'
+import type {} from '../../src/workbench/runtime/contracts'
+
+// Build the previous revision in a separate folder. Never point this at a real profile.
+test('previous workbench profile keeps draft, document, category, favourite and account after upgrade', async ({},info) => {
+  const previous = process.env.WORKBENCH_PREVIOUS_APP
+  test.skip(!previous,'Requires a previous built Electron app directory')
+  test.setTimeout(180000)
+  const profile = '--user-data-dir='+info.outputPath('upgrade')
+  for (const old of [true,false]) {
+    const app = await launchOffline({
+      args:[profile,old ? previous! : '.'],
+      env:{...process.env,VITE_DEV_SERVER_URL:'',AITTCO_WORKBENCH:'1',AITTCO_WORKBENCH_AGENT_PREVIEW:'1'},
+    })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(30000)
+      await app.evaluate(({ BrowserWindow })=>{
+        BrowserWindow.getAllWindows()[0].setContentSize(1450,900)
+        globalThis.fetch = async url=>{
+          if (new URL(String(url)).pathname !== '/v1/models') throw Error('offline')
+          return Response.json({data:[{id:'gpt-6-astra'}]})
+        }
+      })
+      await page.route(/^https?:/,route=>route.abort())
+      await expect(page.locator('[data-wb="frame"]')).toBeVisible({timeout:30000})
+      if (old) {
+        await page.evaluate(()=>window.workbench!.connect('offline-upgrade-1234'))
+        await page.reload()
+      }
+      const button = (name:string) => page.getByRole('button',{name,exact:true})
+      await expect(page.locator('[data-wb="model"]')).toContainText('GPT-6',{timeout:30000})
+      const draft = page.getByLabel('任务输入')
+      const tab = page.getByRole('tab',{name:'素材'})
+      if (old) {
+        await expect(button('技能中心')).toBeDisabled()
+        await draft.fill('旧任务的未发送草稿')
+        await button('素材库').click()
+        await page.getByLabel('导入项目文件').setInputFiles({name:'brief.md',mimeType:'text/markdown',buffer:Buffer.from('云岫春茶')})
+        await page.getByLabel('选择brief.md',{exact:true}).check()
+        await page.getByLabel('批量分类').fill('春季')
+        await button('移入分类').click()
+        await button('批量收藏').click()
+        await expect(page.getByLabel('按分类筛选').locator('option',{hasText:'春季'})).toHaveCount(1)
+      } else {
+        await expect(button('技能中心')).toBeEnabled()
+        await expect(draft).toHaveValue('旧任务的未发送草稿')
+        if (await tab.getAttribute('aria-selected') !== 'true') await button('素材库').click()
+        await page.getByLabel('按分类筛选').selectOption({label:'春季'})
+        await button('只看收藏').click()
+        await page.getByText('brief.md',{exact:true}).click()
+        await expect(page.getByRole('region',{name:'项目文件'}).locator('pre')).toHaveText('云岫春茶')
+        await button('技能中心').click()
+        await expect(page.getByRole('dialog',{name:'技能中心'})).toContainText('未启用')
+      }
+    } finally { await app.close() }
+  }
+})

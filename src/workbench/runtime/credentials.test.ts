@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -1328,4 +1329,47 @@ it('validates native video payloads before dispatch and consumes an authenticate
   expect(requests[2][1]).toMatchObject({redirect:'manual',credentials:'omit'})
   expect(requests[2][1].headers).toBeUndefined()
   expect(JSON.stringify(result)).not.toContain(key)
+})
+
+it('blocks updates during office work and MCP, releases after cancellation and rejects stale sessions', async () => {
+  const local = createRequire(import.meta.url)
+  const { createConnection } = local('../../../electron/workbench/connection.cjs')
+  const { createUpdateController } = local('../../../electron/desktop-updater.cjs')
+  const { open } = fixture()
+  const conn = createConnection({ vault: open(), revoke() {}, request: async () => Response.json({data:[{id:'gpt-6-astra'}]}) })
+  const updater = Object.assign(new EventEmitter(), { quitAndInstall: vi.fn() })
+  const updates = createUpdateController({updater,currentVersion:'0.4.6-banana.27',enabled:true,hasLocalRun:conn.hasActiveTasks})
+  updater.emit('update-downloaded',{version:'0.4.6-banana.28'})
+  updates.setBusy(false)
+  const host = local('../../../electron/workbench/documents/host.cjs')
+  const convert = vi.spyOn(host,'convert').mockImplementation((_action,_docs,signal) =>
+    new Promise(resolve=>(signal as AbortSignal).addEventListener('abort',()=>resolve({text:'stale'}))))
+  try {
+    await conn.connect(key)
+    const {session} = conn.openWorkspace()
+    conn.saveWorkspace(session,{active:'t', projects:[{id:'p',name:'project'}],
+      tasks:[{id:'t',project:'p',draft:'',turns:[]}]})
+    const skill = (action:unknown) => conn.projectSkill(session,'t','p',action)
+    const ref = conn.projectDocuments(session,'t','p',{kind:'add',name:'x.txt',text:'云岫'})
+    const {token} = skill({kind:'grant',refs:[ref]})
+    const connecting = skill({kind:'mcpConnect',token})
+    expect((await updates.install()).ok).toBe(false)
+    const {id} = await connecting
+    const counting = skill({kind:'mcpRun',token,id})
+    expect((await updates.install()).ok).toBe(false)
+    expect(await counting).toEqual([{lines:1,characters:2}])
+    expect(conn.hasActiveTasks()).toBe(false)
+    const converting = conn.officeDocument(session,'t','p',{kind:'export',token,format:'pdf'})
+    expect((await updates.install()).ok).toBe(false)
+    expect(updater.quitAndInstall).not.toHaveBeenCalled()
+    skill({kind:'revoke',token})
+    await expect(converting).rejects.toThrow('STALE_PROFILE')
+    expect(()=>skill({kind:'mcpRun',token,id})).toThrow('STALE_PROFILE')
+    expect((await updates.install()).ok).toBe(true)
+    expect(updater.quitAndInstall).toHaveBeenCalledOnce()
+  } finally {
+    convert.mockRestore()
+    updates.dispose()
+    conn.close()
+  }
 })
