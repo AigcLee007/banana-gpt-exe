@@ -23,32 +23,36 @@ test('previous workbench profile keeps draft, document, category, favourite and 
         await rename(join(stage,'candidate.app'),join(stage,'installed.app'))
       }
     }
-    const app = await launchOffline({
+    const step = <T>(title:string, action:()=>Promise<T>) =>
+      test.step((old ? 'previous' : 'candidate')+' '+title, action, { timeout:45000 })
+    const app = await step('launch and install offline fixture', () => launchOffline({
       executablePath,
-      args:executablePath ? [profile] : [profile,old ? previous! : '.'],
+      // The two ad-hoc builds cannot interact with a macOS approval prompt
+      // on a hosted runner. Isolate the fixture from the login keychain.
+      args:stage ? [profile,'--use-mock-keychain'] : executablePath ? [profile] : [profile,old ? previous! : '.'],
       env:{...process.env,VITE_DEV_SERVER_URL:'',AITTCO_WORKBENCH:'1',AITTCO_WORKBENCH_AGENT_PREVIEW:'1'},
-    })
+    }))
     try {
       const page = await app.firstWindow()
       page.setDefaultTimeout(30000)
-      await app.evaluate(({ BrowserWindow })=>{
+      await step('prepare renderer', () => app.evaluate(({ BrowserWindow })=>{
         BrowserWindow.getAllWindows()[0].setContentSize(1450,900)
         globalThis.fetch = async url=>{
           if (new URL(String(url)).pathname !== '/v1/models') throw Error('offline')
           return Response.json({data:[{id:'gpt-6-astra'}]})
         }
-      })
+      }))
       await page.route(/^https?:/,route=>route.abort())
       await expect(page.locator('[data-wb="frame"]')).toBeVisible({timeout:30000})
       if (old) {
-        await page.evaluate(()=>window.workbench!.connect('offline-upgrade-1234'))
+        await step('persist fixture account', () => page.evaluate(()=>window.workbench!.connect('offline-upgrade-1234')))
         await page.reload()
       }
       const button = (name:string) => page.getByRole('button',{name,exact:true})
       // The regular DMG has no preview models. Check the persisted account
       // directly on both launches instead of inferring it from a model label.
-      await expect.poll(() => page.evaluate(() => window.workbench!.connectionStatus()))
-        .toMatchObject({ persistent:true, mask:'••••1234' })
+      await step('verify account', () => expect.poll(() => page.evaluate(() => window.workbench!.connectionStatus()))
+        .toMatchObject({ persistent:true, mask:'••••1234' }))
       if (!stage) await expect(page.locator('[data-wb="model"]')).toContainText('GPT-6',{timeout:30000})
       const draft = page.getByLabel('任务输入')
       const tab = page.getByRole('tab',{name:'素材'})
@@ -73,6 +77,6 @@ test('previous workbench profile keeps draft, document, category, favourite and 
         await button('技能中心').click()
         await expect(page.getByRole('dialog',{name:'技能中心'})).toContainText('未启用')
       }
-    } finally { await app.close() }
+    } finally { await step('exit', () => app.close()) }
   }
 })

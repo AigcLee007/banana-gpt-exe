@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-26
+            runner: macos-15
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
@@ -50,5 +50,5 @@ jobs:
           npm ci --registry=https://registry.npmjs.org --replace-registry-host=always --no-audit
       - name: Build candidate DMG
         run: npm run desktop:dist:mac:${{ matrix.arch }}
-      - name: Install both DMGs and verify offline migration
+      - name: Install both DMGs and verify migration with isolated test keychain
         run: bash scripts/workbench/mac-migration.sh
