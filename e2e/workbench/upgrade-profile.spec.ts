@@ -9,8 +9,10 @@ test('previous workbench profile keeps draft, document, category, favourite and 
   test.setTimeout(180000)
   const profile = '--user-data-dir='+info.outputPath('upgrade')
   for (const old of [true,false]) {
+    const executablePath = old ? undefined : process.env.WORKBENCH_PACKED_EXE
     const app = await launchOffline({
-      args:[profile,old ? previous! : '.'],
+      executablePath,
+      args:executablePath ? [profile] : [profile,old ? previous! : '.'],
       env:{...process.env,VITE_DEV_SERVER_URL:'',AITTCO_WORKBENCH:'1',AITTCO_WORKBENCH_AGENT_PREVIEW:'1'},
     })
     try {
