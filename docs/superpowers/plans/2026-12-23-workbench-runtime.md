@@ -667,7 +667,8 @@ module.exports = { effective }
 ## R9　恢复、中断、并发与升级保护
 
 - [x] 2026-12-29 · `9ee618e` 在主进程统计文档转换、MCP 连接及调用，渲染层报告空闲也不能覆盖。测试用模拟更新器确认忙时拒绝，撤权后丢弃迟到结果，显式重试才走安装。连接空闲不阻止更新。
-- [ ] 待补真实安装、回退和 macOS 双架构手动覆盖验证。
+- [x] 2026-12-29 · `482f8fa` 安装前复核文件，阻止并发安装和校验期间开始的任务。损坏缓存要求重新下载，同步报错和异步失败均有回归。
+- [ ] Windows 隔离安装和手动回退通过，安装中断恢复和 Mac 双架构实装仍待验证。
 
 **新建** `electron/workbench/recovery.cjs`、`electron/workbench/locks.cjs`。**修改** `electron/main.cjs`、`electron/desktop-updater.cjs`、`src/lib/desktopUpdater.ts`、`src/lib/desktopWorkActivity.ts`、`src/lib/desktopUpdateController.test.ts`。
 
