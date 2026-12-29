@@ -126,6 +126,7 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
     const task = data?.tasks.find(t => t.id === data.active)
     if (task && owner.task === task.id && owner.project === task.project) return
     const previous = owner.toolScope
+    owner.skillRun?.abort()
     owner.generated = new Map()
     owner.documentSkill = task ? require('./skills.cjs').documentSkill(ref =>
       owner.storage.documents(task.project, task.id, { kind: 'read', ref })) : undefined
@@ -272,7 +273,25 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       activeStorage(session)
       if (!task || task !== workspace.task || !project || project !== workspace.project ||
           !workspace.liveTasks.has(JSON.stringify([project, task]))) throw Error('STALE_PROFILE')
-      return workspace.documentSkill(action)
+      const result = workspace.documentSkill(action)
+      if (action.kind === 'grant' || action.kind === 'revoke') {
+        workspace.skillRun?.abort()
+        workspace.skillRun = action.kind === 'grant' ? new AbortController() : undefined
+      }
+      return result
+    },
+    async officeDocument(session, task, project, action) {
+      activeStorage(session)
+      const current = workspace
+      if (!task || task !== current.task || !project || project !== current.project ||
+          !current.liveTasks.has(JSON.stringify([project,task]))) throw Error('STALE_PROFILE')
+      const exporting = action.kind === 'export'
+      const docs = exporting ? current.documentSkill({kind:'run',token:action.token}) : undefined
+      const signal = exporting ? current.skillRun.signal : current.toolScope.signal
+      const result = await require('./documents/host.cjs').convert(action, docs, signal)
+      activeStorage(session)
+      if (signal.aborted || !current.liveTasks.has(JSON.stringify([project,task]))) throw Error('STALE_PROFILE')
+      return result
     },
     projectDocuments(session, task, project, action) {
       const storage = activeStorage(session)
@@ -280,7 +299,10 @@ function createConnection({ vault, request = globalThis.fetch, verified = requir
       const result = storage.documents(workspace.project, workspace.task, action)
       if (action.kind === 'remove' && result) {
         const grant = workspace.documentSkill({kind:'status'})
-        if (grant?.refs.includes(action.ref)) workspace.documentSkill({kind:'revoke', token:grant.token})
+        if (grant?.refs.includes(action.ref)) {
+          workspace.documentSkill({kind:'revoke', token:grant.token})
+          workspace.skillRun?.abort()
+        }
       }
       return result
     },

@@ -13,6 +13,7 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
   const [refs,setRefs] = useState<string[]>([])
   const [grant,setGrant] = useState<SkillGrant|null>(null)
   const [preview,setPreview] = useState<SkillDocument[]>([])
+  const [cover,setCover] = useState<File>()
   const [busy,setBusy] = useState(true)
   const [error,setError] = useState('')
   const bridge = window.workbench!
@@ -38,6 +39,7 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
     setBusy(true)
     setError('')
     setPreview([])
+    setCover(undefined)
     try {
       if (grant) {
         await bridge.projectSkill(...scope,{kind:'revoke',token:grant.token})
@@ -50,23 +52,34 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
       setError('授权状态未确认，请重新打开技能中心并检查资料大小。')
     } finally { setBusy(false) }
   }
-  async function run(format?:'docx'|'xlsx') {
+  async function run(format?:'docx'|'xlsx'|'pptx'|'pdf') {
     if (!grant) return
     setBusy(true)
     setError('')
     try {
       // Recheck the live grant on every download, even after a successful preview.
-      const docs = await bridge.projectSkill(...scope,{kind:'run',token:grant.token})
-      if (!dialog.current?.open) return
-      if (!format) return setPreview(docs)
+      let bytes:Uint8Array
       try {
-        const bytes = compile(docs, format)
+        if (format === 'pptx' || format === 'pdf') {
+          const png = format === 'pptx' && cover ? new Uint8Array(await cover.arrayBuffer()) : undefined
+          if (!dialog.current?.open) return
+          const result = await bridge.officeDocument(...scope,{kind:'export',token:grant.token,format,cover:png})
+          if (!result.bytes) { setError(result.error || '导出失败'); return }
+          bytes = result.bytes
+        } else {
+          const docs = await bridge.projectSkill(...scope,{kind:'run',token:grant.token})
+          if (!dialog.current?.open) return
+          if (!format) return setPreview(docs)
+          bytes = compile(docs, format)
+        }
+        if (!dialog.current?.open) return
         const link = document.createElement('a')
         link.download = '项目资料汇编-' + Date.now() + '.' + format
         link.href = URL.createObjectURL(new Blob([new Uint8Array(bytes)]))
         try { link.click() } finally { setTimeout(() => URL.revokeObjectURL(link.href),30000) }
       } catch (e) {
-        setError(e instanceof Error ? e.message : '导出失败，请减少所选资料。')
+        if (!(e instanceof Error) || e.message.includes('Error invoking')) throw e
+        setError(e.message)
       }
     } catch {
       setPreview([])
@@ -79,7 +92,7 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
     <section>
       <div className="ats-skill-meta"><span>内置 · 本地运行</span><b>{grant ? '已启用' : '未启用'}</b></div>
       <h2>项目资料汇编</h2>
-      <p>将「{name}」的文字资料按勾选顺序汇编成 Word，或按来源、行号、正文导出 Excel。</p>
+      <p>将「{name}」的文字资料按勾选顺序汇编成 Word、PPTX、PDF，或按来源、行号、正文导出 Excel。</p>
       <p>仅读取勾选的副本，不联网、不调用模型。切换任务或重启后需重新授权。</p>
       <div className="ats-skill-meta"><strong>文字资料 · {refs.length} / 8</strong>
         {!grant && <button onClick={library}>去素材库添加</button>}</div>
@@ -92,6 +105,15 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
       <small>合计最多 128 KiB，导出最多 4096 行。撤权会清空预览，已下载的文件保留。</small>
       {preview.length > 0 && <article aria-label="汇编预览">{preview.map((doc,i) =>
         <div key={i}><strong>{i+1}. {doc.name}</strong><pre>{doc.text}</pre></div>)}</article>}
+      {!!preview.length && <label>幻灯片首页配图（可选）
+        <input type="file" accept="image/png" disabled={busy} onChange={event=>{
+          const file = event.target.files?.[0]
+          if (file && file.size > 2097152) {
+            event.target.value = ''
+            setCover(undefined)
+            setError('请使用 2 MiB 以内的 PNG 图片')
+          } else { setCover(file); setError('') }
+        }}/></label>}
       {error && <p role="alert">{error}</p>}
     </section>
     <footer>
@@ -101,6 +123,8 @@ export function SkillCenter({session,project,task,name,close,library}:Props) {
       {!!preview.length && <>
         <button disabled={busy} onClick={()=>run('docx')}>下载 Word</button>
         <button disabled={busy} onClick={()=>run('xlsx')}>下载 Excel</button>
+        <button disabled={busy} onClick={()=>run('pptx')}>下载 PPTX</button>
+        <button disabled={busy} onClick={()=>run('pdf')}>下载 PDF</button>
       </>}
     </footer>
   </dialog>

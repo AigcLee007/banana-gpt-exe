@@ -162,6 +162,9 @@ export interface WorkbenchBridge {
   desktopAction?(session:string,task:string,request:{kind:'start';text:string;click:boolean}|{kind:'stop'|'pause'},
     onProgress?:(state:DesktopProgress)=>void):Promise<DesktopProgress|boolean>
   creationDraft(session:string, task:string, project:string, kind:'image'|'video'|'plan'|'canvas', value?:string): Promise<string|null>
+  officeDocument(session:string, task:string, project:string, action:
+    {kind:'read'; name:string; bytes:Uint8Array} | {kind:'export'; token:string; format:'pptx'|'pdf'; cover?:Uint8Array}):
+    Promise<{error?:string; text?:string; bytes?:Uint8Array}>
   projectSkill<A extends SkillAction>(session:string, task:string, project:string, action:A):
     Promise<A extends {kind:'run'} ? SkillDocument[] : A extends {kind:'grant'} ? SkillGrant : SkillGrant | null>
   projectDocuments<A extends DocumentAction>(session:string, task:string, project:string, action:A):

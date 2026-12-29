@@ -186,6 +186,7 @@ it('exposes no general IPC or raw Electron event and unsubscribes precisely', as
     'listModels',
     'listProjectAssets',
     'nextImage',
+    'officeDocument',
     'onEvent',
     'openFolderProject',
     'openWorkspace',

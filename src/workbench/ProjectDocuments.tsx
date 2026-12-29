@@ -28,10 +28,19 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
     setRemoving(false)
     try {
       if (file) {
-        if (!file.size || file.size > 131072 || !/\.(txt|md|csv|json)$/i.test(file.name)) throw Error()
-        const text = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+        const office = /\.(docx|xlsx|pptx|pdf)$/i.test(file.name)
+        if (!file.size || file.size > (office ? 8388608 : 131072)) {
+          setError('请选择非空文件，办公文档最大 8 MiB，文本最大 128 KiB。')
+          return
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer())
         if (id !== serial.current) return
-        await bridge.projectDocuments(session,task,project,{kind:'add',name:file.name,text})
+        const result = office ? await bridge.officeDocument(session,task,project,{kind:'read',name:file.name,bytes})
+          : {text:new TextDecoder('utf-8',{fatal:true}).decode(bytes)}
+        if (id !== serial.current) return
+        if (!result.text) { setError(result.error || '没有可用文字'); return }
+        const name = office ? file.name.slice(0,96)+'.txt' : file.name
+        await bridge.projectDocuments(session,task,project,{kind:'add',name,text:result.text})
       }
       if (remove) {
         const removed = await bridge.projectDocuments(session,task,project,{kind:'remove',ref:remove})
@@ -77,17 +86,17 @@ export function ProjectDocuments({session,project,task,append,create}:Props) {
       <button disabled={library.busy} onClick={() => library.combine('video', create)}>组合为视频提示词与首帧</button>
     </div>}
     <h3>素材库文字资料 · {entries.length} / 40</h3>
-    <input hidden ref={input} type="file" aria-label="导入项目文件" accept=".txt,.md,.csv,.json" onChange={e=>{
+    <input hidden ref={input} type="file" aria-label="导入项目文件" accept=".txt,.md,.csv,.json,.docx,.xlsx,.pptx,.pdf" onChange={e=>{
       const file = e.target.files?.[0]
       e.target.value = ''
       if (file) void refresh(file)
     }} />
     <div className="ats-folder-buttons">
-      <button disabled={pending || entries.length >= 40} onClick={()=>input.current?.click()}>添加文本文件</button>
+      <button disabled={pending || entries.length >= 40} onClick={()=>input.current?.click()}>添加文档</button>
       <button disabled={pending} onClick={()=>void refresh()}>刷新文件</button>
     </div>
     <p>已打开的项目文件夹可直接提问，无需在这里导入。额外资料保留在本机，可加入草稿或允许智能体本轮查阅并发给模型。</p>
-    <p>TXT、MD、CSV、JSON · UTF-8 · 每份最多 128 KB。</p>
+    <p>Word、Excel、PPTX、文本型 PDF（最多 8 MiB）只提取文字。也可添加 TXT、MD、CSV、JSON。每份文字最多 128 KiB。</p>
     {error && <small role="alert">{error}</small>}
     {!!entries.length && !rows.length && <small role="status">没有匹配的项目文件</small>}
     {rows.map(item=>{

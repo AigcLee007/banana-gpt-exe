@@ -304,6 +304,7 @@ export default defineConfig(({ command }) => {
       },
     ],
     base: './',
+    build: { rollupOptions: { input: { main: resolve('index.html'), office: resolve('office.html') } } },
     test: {
       include: ['src/**/*.{test,spec}.?(c|m)[jt]s?(x)', 'server/**/*.test.ts'],
       exclude: [...configDefaults.exclude, '**/.worktrees/**'],

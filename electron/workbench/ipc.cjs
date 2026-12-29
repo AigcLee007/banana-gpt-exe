@@ -89,6 +89,8 @@ function registerConnection(ipc, getMain, getConnection) {
     activeMediaScope: ['activeMediaScope', empty],
     creationDraft: ['creationDraft', args => args.length === 5 && task(args.slice(0,2)) && validLocalId(args[2]) &&
       ['image','video','plan','canvas'].includes(args[3]) && (args[4] === undefined || typeof args[4] === 'string' && args[4].length <= 300000)],
+    officeDocument: ['officeDocument', args => args.length === 4 && task(args.slice(0, 2)) &&
+      validLocalId(args[2]) && require('./documents/host.cjs').validate(args[3])],
     projectSkill: ['projectSkill', args => args.length === 4 && task(args.slice(0, 2)) &&
       validLocalId(args[2]) && ['status','grant','run','revoke'].includes(args[3]?.kind)],
     projectDocuments: ['projectDocuments', args => args.length === 4 && task(args.slice(0, 2)) &&
