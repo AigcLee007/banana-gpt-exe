@@ -91,6 +91,23 @@ test('local compilation reads only selected copies, exports and revokes', async 
       if (ext === 'pptx') await expect(docs.locator('pre')).toContainText('第 3 页')
       if (ext === 'pdf') await expect(docs.locator('pre')).toContainText('第 2 页')
     }
+    // Third-party packages can include inert printer metadata and empty
+    // protection tags. Confirm real numeric cells, then reject active protection.
+    const book = unzipSync(await readFile(info.outputPath('tea.xlsx')))
+    const workbook = strFromU8(book['xl/workbook.xml'])
+    book['xl/printerSettings/printerSettings1.bin'] = new Uint8Array([1])
+    book['xl/worksheets/sheet1.xml'] = strToU8('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row><c r="A1"><v>10</v></c><c r="B1"><v>20</v></c></row></sheetData></worksheet>')
+    for (const locked of [false,true]) {
+      const tag = locked ? '<workbookProtection lockStructure="1"/>' : '<workbookProtection/>'
+      book['xl/workbook.xml'] = strToU8(workbook.replace('<sheets>',tag+'<sheets>'))
+      await upload.setInputFiles({name:'sales.xlsx',mimeType:'application/octet-stream',buffer:Buffer.from(zipSync(book))})
+      await expect(button('添加文档')).toBeEnabled({timeout:20000})
+      if (locked) await expect(docs.getByRole('alert')).toBeVisible()
+      else {
+        await docs.getByText('sales.xlsx.txt',{exact:true}).click()
+        await expect(docs.locator('pre')).toContainText('10 20')
+      }
+    }
     const source = unzipSync(await readFile(info.outputPath('tea.docx')))
     const rel = '<Relationships><Relationship TargetMode="External" Target="https://invalid.example"/></Relationships>'
     for (const buffer of [Buffer.from('bad'),zipSync({...source,'word/vbaProject.bin':new Uint8Array(1)}),

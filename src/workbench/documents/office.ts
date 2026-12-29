@@ -22,15 +22,19 @@ export function readOffice(bytes:Uint8Array, kind:string) {
     if (names.size > 512 || total > 24*1024*1024 || entry.originalSize > 8*1024*1024) reject(large)
     if (!entry.compression && entry.size !== entry.originalSize) reject()
     if (name.endsWith('/') && !entry.originalSize) return false
+    // Office printers may contribute opaque, inert settings. Never inflate them.
+    if (/^(ppt|xl|word)\/printersettings\/printersettings\d+\.bin$/.test(name)) return false
     if (/(vbaproject|activex|externallinks|embeddings|customui|\.bin$|\.exe$|\.js$)/.test(name)) reject(unsafe)
     return /\.(xml|rels)$/.test(name)
   }})
   const parts = new Map<string,Document>()
   for (const [name,raw] of Object.entries(files)) {
     const source = new TextDecoder('utf-8',{fatal:true}).decode(raw)
-    if (/<!DOCTYPE|<!ENTITY|macroEnabled|vbaProject|<(\w+:)?(documentProtection|sheetProtection|workbookProtection|oleObject|altChunk|instrText)\b/i.test(source)) reject(unsafe)
+    if (/<!DOCTYPE|<!ENTITY|macroEnabled|vbaProject|<(\w+:)?(documentProtection|sheetProtection|oleObject|altChunk|instrText)\b/i.test(source)) reject(unsafe)
     const parsed = new DOMParser().parseFromString(source,'application/xml')
     if (all(parsed,'parsererror').length) reject()
+    // Some writers always emit an empty workbookProtection element.
+    if (all(parsed,'workbookProtection').some(el=>el.attributes.length>0 || el.children.length>0)) reject(unsafe)
     for (const link of all(parsed,'Relationship')) {
       const target = link.getAttribute('Target') || ''
       if (link.getAttribute('TargetMode')?.toLowerCase() === 'external' || /[:\\]|^\/\//.test(target)) reject(unsafe)

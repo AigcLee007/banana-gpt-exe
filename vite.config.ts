@@ -198,6 +198,15 @@ export default defineConfig(({ command }) => {
 
   return {
     plugins: [
+      {
+        name: 'office-notices',
+        generateBundle() {
+          for (const [name, file] of Object.entries({
+            'pdfjs': 'pdfjs-dist/LICENSE', 'adobe-cmaps': 'pdfjs-dist/cmaps/LICENSE',
+            'pptxgenjs': 'pptxgenjs/LICENSE', 'jszip': 'jszip/LICENSE.markdown',
+          })) this.emitFile({ type:'asset', fileName:'licenses/'+name+'.txt', source:readFileSync(resolve('node_modules',file)) })
+        },
+      },
       react(),
       {
         name: 'image-model-catalog-admin',

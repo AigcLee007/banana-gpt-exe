@@ -6,7 +6,8 @@ async function pdf(data:Uint8Array) {
   // @ts-expect-error The worker entry does not export TypeScript declarations.
   await import('pdfjs-dist/build/pdf.worker.min.mjs')
   const { getDocument } = await import('pdfjs-dist')
-  const job = getDocument({data, isEvalSupported:false, useWasm:false, useWorkerFetch:false,
+  const { LocalMaps } = await import('./maps')
+  const job = getDocument({data, CMapReaderFactory:LocalMaps, isEvalSupported:false, useWasm:false, useWorkerFetch:false,
     disableFontFace:true, stopAtErrors:true, maxImageSize:0})
   try {
     const doc = await job.promise
