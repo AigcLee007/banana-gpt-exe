@@ -1,12 +1,13 @@
-// Run only on a disposable GitHub Windows runner. Never use the production app ID.
+// Disposable fixture, isolated from all production application IDs.
 const { build, Platform, Arch } = require('electron-builder')
 const { join, resolve } = require('node:path')
 const { copyFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const assert = require('node:assert/strict')
 
 assert.equal(process.platform, 'win32')
-assert.equal(process.env.GITHUB_ACTIONS, 'true')
-const root = resolve(process.env.RUNNER_TEMP, 'p09-interrupt')
+const local = process.env.P09_LOCAL_LAB === '1'
+assert.ok(local || process.env.GITHUB_ACTIONS === 'true')
+const root = resolve(local ? 'output/workbench/p09review' : process.env.RUNNER_TEMP, 'p09-interrupt')
 const stage = join(root, 'stage')
 const name = 'P09InstallFixture'
 const binary = join(stage, name + '.exe')
