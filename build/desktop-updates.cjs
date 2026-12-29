@@ -18,6 +18,7 @@ for (const name of [
 
 module.exports = {
   ...build,
+  nsis: { ...build.nsis, include: 'build/windows-space.nsh' },
   ...(extraResources ? { extraResources } : {}),
   beforePack({ electronPlatformName, arch }) {
     if (!extraResources) throw Error('CODEX_UNAVAILABLE')
