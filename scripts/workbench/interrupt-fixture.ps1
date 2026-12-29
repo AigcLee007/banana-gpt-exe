@@ -20,7 +20,7 @@ Set-Content -LiteralPath $profile -Value 'P09 offline draft'
 $original = (Get-FileHash -LiteralPath $profile).Hash
 function Invoke-FixtureInstall([string]$installer) {
   $p = Start-Process -FilePath $installer -WindowStyle Hidden -ArgumentList "/S /D=$dest" -Wait -PassThru
-  if ($p.ExitCode -ne 0) { throw "Installer returned $($p.ExitCode)" }
+  if ($p.ExitCode -ne 0) { throw "$installer returned $($p.ExitCode)" }
 }
 Invoke-FixtureInstall "$root\old\fixture.exe"
 if ((Get-Content $payload) -ne '0.0.1' -or !(Test-Path $exe)) { throw 'Initial install failed' }

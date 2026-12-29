@@ -11,7 +11,8 @@ const root = resolve(local ? 'output/workbench/p09review' : process.env.RUNNER_T
 const stage = join(root, 'stage')
 const name = 'P09InstallFixture'
 const binary = join(stage, name + '.exe')
-const template = file => readFileSync(join('node_modules/app-builder-lib/templates/nsis', file), 'utf8')
+const templates = require('../../build/nsis-template.cjs').useStableInstaller()
+const template = file => readFileSync(join(templates, file), 'utf8')
 mkdirSync(join(stage, 'resources'), { recursive:true })
 copyFileSync(require('7zip-bin').path7za, binary)
 const script = join(root, 'interrupt.nsi')

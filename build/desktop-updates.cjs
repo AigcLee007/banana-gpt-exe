@@ -22,6 +22,8 @@ module.exports = {
   ...(extraResources ? { extraResources } : {}),
   beforePack({ electronPlatformName, arch }) {
     if (!extraResources) throw Error('CODEX_UNAVAILABLE')
+    if (electronPlatformName === 'win32')
+      require('./nsis-template.cjs').useStableInstaller()
     const { Arch } = require('electron-builder')
     if (target !== `${electronPlatformName}-${Arch[arch]}`) throw Error('CODEX_UNAVAILABLE')
   },

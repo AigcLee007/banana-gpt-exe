@@ -154,3 +154,19 @@ test('macOS core must match the requested CPU and be an executable', async () =>
     await assert.rejects(verifyMacCore(file, 'darwin-arm64'), /Mach-O/)
   } finally { unlinkSync(file); rmdirSync(directory) }
 })
+
+test('Windows packaging replaces the unstable stack pair in a private template copy', async () => {
+  const { readFileSync } = await import('node:fs')
+  const nsis = (await import('app-builder-lib/out/targets/nsis/nsisUtil.js')).default
+  const { useStableInstaller } = (await import('../../build/nsis-template.cjs')).default
+  const source = nsis.nsisTemplatesDir
+  const original = readFileSync(join(source,'multiUser.nsh'),'utf8')
+  const copy = useStableInstaller()
+  assert.notEqual(source, copy)
+  assert.equal(copy, useStableInstaller())
+  assert.equal(copy, nsis.nsisTemplatesDir)
+  assert.equal(readFileSync(join(source,'multiUser.nsh'),'utf8'),original)
+  const fixed = readFileSync(join(copy,'multiUser.nsh'),'utf8')
+  assert.doesNotMatch(fixed, /System::Store/)
+  assert.match(fixed, /Push \$1\s+Push \$2[\s\S]+SHGetKnownFolderPath[\s\S]+Pop \$2\s+Pop \$1/)
+})
